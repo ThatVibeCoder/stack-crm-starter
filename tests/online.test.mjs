@@ -37,7 +37,7 @@ before(async () => {
       process.exit(1);
     }
     if (process.env.REAL_TOOL) {
-      if (['login', 'whoami', 'logout'].includes(args[0])) process.exit(real('inherit', ...args).status);
+      if (['login', 'whoami', 'logout'].includes(args[0])) process.exit(real('inherit', ...args, ...(args[0] === 'login' ? ['--callback-host', '127.0.0.1', '--callback-port', process.env.BACK_TO] : [])).status);
       note('used ' + JSON.parse(real('pipe', 'auth', 'token', '--json').stdout).token);
     } else {
       if (args[0] === 'whoami') { if (!fs.existsSync(state)) process.exit(1); console.log('{"accounts":[{"id":"1","name":"One"}]}'); }
@@ -112,15 +112,21 @@ test("with Cloudflare's real tool: the person's own sign-in is never used or cha
   const files = () => readdirSync(home, { recursive: true }).sort();
   const was = files();
 
-  const env = { REAL_TOOL: '1', HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), LOCALAPPDATA: join(home, 'local'), XDG_CONFIG_HOME: join(home, 'xdg'), XDG_CACHE_HOME: join(folder, 'cache'),
+  // Its own port for the way back, so another run on this computer can't get in the way.
+  const free = createServer();
+  const port = await new Promise((resolve) => free.listen(0, '127.0.0.1', () => { const { port: found } = free.address(); free.close(() => resolve(found)); }));
+  const env = { REAL_TOOL: '1', BACK_TO: String(port), HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), LOCALAPPDATA: join(home, 'local'), XDG_CONFIG_HOME: join(home, 'xdg'), XDG_CACHE_HOME: join(folder, 'cache'),
     WRANGLER_AUTH_URL: `${at}/auth`, WRANGLER_TOKEN_URL: `${at}/token`, WRANGLER_REVOKE_URL: `${at}/revoke`, CLOUDFLARE_API_BASE_URL: `${at}/api` };
   let allowed = false;
   const { status, output } = await online(['practice', 'deploy'], env, (soFar) => {
-    const link = new RegExp(`${at}/auth\\?\\S+`).exec(soFar)?.[0];
+    const link = new RegExp(`(${at}/auth\\?\\S+)\\s`).exec(soFar)?.[1];
     if (!link || allowed) return;
     allowed = true; // the click on Allow: the browser goes back to the tool with a code
-    const { redirect_uri: back, state } = Object.fromEntries(new URL(link).searchParams);
-    fetch(`${back}?code=yes&state=${state}`, { redirect: 'manual' }).catch(() => {});
+    const { redirect_uri: usual, state } = Object.fromEntries(new URL(link).searchParams);
+    const back = `http://127.0.0.1:${port}${new URL(usual).pathname}?code=yes&state=${state}`;
+    // The tool prints the link just before it starts listening, so the first knock can be too early.
+    const click = (tries) => fetch(back, { redirect: 'manual' }).catch(() => tries && setTimeout(click, 100, tries - 1));
+    click(100);
   });
   await new Promise((resolve) => cloudflare.close(resolve));
 
