@@ -35,9 +35,12 @@ export async function reload() {
   if (!client || !older) return;
   // Something changed, so the history has a new line. Swap it in once it has loaded.
   const turn = ++pastAsked;
-  const fresh = theirHistory(Math.max(50, older.querySelectorAll('li').length));
-  const loaded = await fresh.loaded;
-  if (box !== main || !past || turn < pastShown) return;
+  let fresh, loaded;
+  do { // again if they asked for older lines while this was loading, or the press would be undone
+    fresh = theirHistory(past.wanted);
+    loaded = await fresh.loaded;
+    if (box !== main || !past || turn < pastShown) return;
+  } while (loaded && past.wanted > fresh.wanted);
   if (!loaded) { drawn = ''; return; } // keep the one on screen, and try again next time
   pastShown = turn;
   const before = past;
@@ -62,7 +65,10 @@ const editLead = (lead, only = {}, which = id) => openRecord('leads', leads.find
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
-const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}` });
+const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}`, say: (saved) => {
+  if (!saved.next_step && !saved.next_step_date) return lead.next_step || lead.next_step_date ? 'The step was taken off.' : 'Nothing was planned, because both boxes were empty.';
+  return stageOf(saved).kind === 'lost' ? `Saved, but ${saved.name} is in ${stageOf(saved).name} now, so the step doesn't show here.` : 'Saved.';
+} });
 const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;
   // Uses the version they were looking at, so it can never finish a newer step they haven't seen.

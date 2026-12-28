@@ -91,6 +91,38 @@ test('Find, Trash, the empty hint, a clash and going back all show the new names
   assert.deepEqual(page.errors, []);
 });
 
+test('a client\'s page goes by the kind of stage too: what is next, planning, their leads and a lost lead', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  const make = async (name, stage_id, step) => {
+    const lead = await api(page, 'POST', '/leads', { name, email: 'three.jobs@example.com' });
+    await api(page, 'PATCH', `/leads/${lead.id}`, { version: lead.version, changes: { stage_id: 'stage-won' } });
+    const won = (await api(page, 'GET', '/leads')).find((one) => one.id === lead.id);
+    const { error } = await api(page, 'PATCH', `/leads/${lead.id}`, { version: won.version, changes: { stage_id, ...step } });
+    assert.equal(error, undefined);
+    return won.client_id;
+  };
+  const id = await make('Finished Job', 'stage-won');
+  assert.equal(await make('Live Job', 'stage-new'), id);
+  assert.equal(await make('Gone Job', 'stage-lost', { next_step: 'Not shown' }), id);
+  await page.goto(`${base}/#client/${id}`);
+  const next = page.getByRole('region', { name: "What's next" });
+  await next.getByText('Nothing planned.').waitFor();
+  assert.equal(await next.getByText('Not shown').count(), 0, 'the lost lead, now called New, is left out');
+  const theirs = page.getByRole('region', { name: 'Leads', exact: true }).locator('button');
+  assert.deepEqual(await theirs.locator('strong').allTextContents(), ['Gone Job', 'Live Job', 'Finished Job'], 'in the order of the columns');
+  assert.deepEqual(await theirs.locator('.stage').allTextContents(), ['New', 'Won', 'Booked']);
+  assert.equal(new Set(await theirs.locator('.stage').evaluateAll((all) => all.map((one) => getComputedStyle(one, '::before').backgroundColor))).size, 3);
+
+  await next.getByRole('button', { name: 'Plan a next step' }).click();
+  await page.getByRole('heading', { name: 'Next step for Live Job' }).waitFor();
+  const live = (await api(page, 'GET', '/leads')).find((one) => one.name === 'Live Job');
+  await api(page, 'PATCH', `/leads/${live.id}`, { version: live.version, changes: { stage_id: 'stage-lost' } });
+  await page.getByLabel('Next step', { exact: true }).fill('Too late');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText("Saved, but Live Job is in New now, so the step doesn't show here.").waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
 test('every stage has its own color, and a long name fits on a phone', { skip }, async () => {
   const page = await open('staff', 'leads', PHONE);
   const dots = await page.locator('.column h2').evaluateAll((all) => all.map((one) => getComputedStyle(one, '::before').backgroundColor));

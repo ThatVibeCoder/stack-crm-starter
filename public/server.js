@@ -1,4 +1,6 @@
 // Talks to the server. Every failure becomes one plain sentence.
+import { current } from './ui.js';
+
 export class ServerError extends Error {
   constructor(message, status, details = {}) {
     super(message);
@@ -22,11 +24,24 @@ export function ask(method, path, body) {
   return answer;
 }
 
+// For opening one record to edit: it has to be the latest, however long our own save takes. Otherwise saving it
+// would blame "someone else" for what this person just did themselves.
+export const changesSoFar = () => changes;
+export const isSaving = () => sending.size > 0;
+export async function savesDone() { while (sending.size) await Promise.allSettled([...sending]); }
+
 // A list that was asked for before a save, but arrives after it, shows the old details, and the save looks lost.
-// So if anything was saved in the meantime, ask again.
+// So wait a moment for saves on their way, and if anything was saved in the meantime, ask again.
+// A slow save must not hold up the screen, though: after 2 seconds show what there is, and refresh when it ends.
 export async function getFresh(path) {
   for (;;) {
-    await Promise.allSettled([...sending]);
+    if (sending.size) {
+      let timer;
+      const saved = Promise.allSettled([...sending]);
+      const slow = await Promise.race([saved.then(() => false), new Promise((go) => { timer = setTimeout(go, 2000, true); })]);
+      clearTimeout(timer);
+      if (slow) saved.then(() => current.refresh()).catch(() => {});
+    }
     const before = changes;
     const data = await ask('GET', path);
     if (before === changes) return data;

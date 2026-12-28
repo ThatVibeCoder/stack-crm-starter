@@ -43,7 +43,10 @@ const find = () => openFind((table, record) => { if (table === 'clients') locati
 
 async function start() {
   try { me = await get('/me'); } catch (error) {
-    document.getElementById('main').replaceChildren(el('h1', {}, 'Not open'), el('p', {}, error.message));
+    // Signing in again needs the whole page. Anything else only needs another try.
+    const again = () => { if (error.status === 401) { location.reload(); return; } main.replaceChildren(el('p', { class: 'quiet' }, 'Opening...')); main.focus({ preventScroll: true }); start(); };
+    const main = document.getElementById('main');
+    main.replaceChildren(el('h1', {}, 'Not open'), el('p', {}, error.message), el('button', { type: 'button', onclick: again }, 'Try again'));
     return;
   }
   setStages(me.stages);
