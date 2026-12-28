@@ -1,6 +1,6 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
 import { button, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { get, patch } from './server.js';
+import { getFresh, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
@@ -9,6 +9,7 @@ let leads = [];
 let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
 let drag = null;       // the card in the air right now
 const saving = new Set();
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 let drawn = '';        // what is on screen now, to tell whether anything changed
 const state = () => today() + JSON.stringify(leads);
 
@@ -19,7 +20,11 @@ export async function boardScreen(container, person, shortcut) {
 
 export async function reload() {
   const here = main;
-  leads = await get('/leads'); // kept at once: a drop that happens while we wait must build on it, not be undone by it
+  const mine = ++asked;
+  const latest = await getFresh('/leads');
+  if (mine < newest) return;
+  newest = mine;
+  leads = latest; // kept at once: a drop that happens while we wait must build on it, not be undone by it
   await handsOff();
   if (here !== main) return;
   if (main.querySelector('.board') && drawn === state()) return;
@@ -175,7 +180,7 @@ async function drop(lead, { stage, before }) {
     put(lead.id, lead);
     toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);
     // Show what is really saved, in case someone else moved it or the answer got lost on the way.
-    get('/leads').then((latest) => { leads = latest; render(); }).catch(() => {});
+    reload().catch(() => {});
   } finally {
     saving.delete(lead.id);
     render();
