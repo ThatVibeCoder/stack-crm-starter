@@ -1,12 +1,12 @@
 // "Find anyone": looks through every lead and client from any screen.
-import { el, toast } from './ui.js';
+import { el, plain, toast } from './ui.js';
 import { get } from './server.js';
 
 const MOST = 12;
 const digits = (text) => text.replace(/\D/g, '');
 
 function matches(person, words) {
-  const text = [person.name, person.business, person.email].join(' ').toLowerCase();
+  const text = plain([person.name, person.business, person.email].join(' '));
   if (words.split(/\s+/).every((word) => text.includes(word))) return true;
   return /^[\d\s()+.-]+$/.test(words) && digits(words).length > 2 && digits(person.phone ?? '').includes(digits(words));
 }
@@ -23,7 +23,10 @@ export function openFind(openPerson) {
   function pick(person) { box.close(); openPerson(person.table, person.record); }
 
   function keys(event) {
-    if (event.isComposing || !shown.length) return;
+    if (event.isComposing) return;
+    // A search box spends the first Escape on clearing itself. One press should close this.
+    if (event.key === 'Escape') { event.preventDefault(); box.close(); return; }
+    if (!shown.length) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       at = (at + (event.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
@@ -38,7 +41,7 @@ export function openFind(openPerson) {
   }
 
   function draw() {
-    const words = input.value.trim().toLowerCase();
+    const words = plain(input.value.trim());
     const all = people && words ? people.filter(({ record }) => matches(record, words)) : [];
     shown = all.slice(0, MOST);
     list.replaceChildren(...shown.map((person, index) => el('div', { id: `found-${index}`, role: 'option', onclick: () => pick(person) },

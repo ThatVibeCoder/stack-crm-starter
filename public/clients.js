@@ -1,11 +1,11 @@
-import { button, closeDialog, day, el, heading, openDialog, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, day, el, heading, openDialog, plain, toast, today } from './ui.js';
 import { get, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
 import { VIEWS, address } from './views.js';
 
 let clients = [];
-let main, me, shortcut;
+let main, me, shortcut, list;
 let searched = '';
 export const clearSearch = () => { searched = ''; };
 
@@ -14,34 +14,50 @@ export async function clientsScreen(container, person, view) {
   const latest = await get('/clients');
   if (main !== container || shortcut !== view) return; // they moved on while this was loading
   clients = latest;
-  const about = VIEWS.clients[view]?.about;
-  const total = clients.filter(VIEWS.clients[view]?.has ?? (() => true)).length;
-  const isOwner = me.role === 'owner';
-  const list = el('div', { class: 'list' });
+  list = el('div', { class: 'list' });
   main.replaceChildren(
-    heading(view ? `${VIEWS.clients[view].label} clients` : 'Clients', `${about ? `${about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
-      isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
-      button('Add client', () => edit({}), 'main')),
+    top(),
     el('div', { class: 'filters' },
-      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: searched, oninput: (e) => { searched = e.target.value; draw(list); } }),
+      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: searched, oninput: (e) => { searched = e.target.value; draw(); } }),
       el('select', { 'aria-label': 'Status', onchange: (e) => { location.hash = address('clients', e.target.value); } },
         [['', 'Every status'], ...Object.entries(VIEWS.clients).map(([key, { label }]) => [key, label])].map(([key, label]) => el('option', { value: key, selected: key === view }, label)))),
     list);
-  draw(list);
+  draw();
 }
 
-const reload = () => location.hash.startsWith('#clients') && clientsScreen(main, me, shortcut);
+const inView = () => clients.filter(VIEWS.clients[shortcut]?.has ?? (() => true));
+
+function top() {
+  const view = VIEWS.clients[shortcut];
+  const total = inView().length;
+  const isOwner = me.role === 'owner';
+  return heading(view ? view.title ?? view.label : 'Clients', `${view?.about ? `${view.about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
+    isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
+    button('Add client', () => edit({}), 'main'));
+}
+
+// Gets the latest without losing the search, the scroll or the row someone is on.
+export async function reload() {
+  const [here, view] = [main, shortcut];
+  const latest = await get('/clients');
+  if (here !== main || view !== shortcut || !list?.isConnected) return;
+  clients = latest;
+  main.querySelector('.heading').replaceWith(top());
+  const row = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  draw();
+  if (row) list.querySelector(`[data-id="${row}"]`)?.focus({ preventScroll: true });
+}
 const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: reload });
 
-function draw(list) {
-  const words = searched.trim().toLowerCase();
-  const inView = clients.filter(VIEWS.clients[shortcut]?.has ?? (() => true));
-  const found = inView.filter((client) => [client.name, client.business, client.email, client.phone, client.service].join(' ').toLowerCase().includes(words));
+function draw() {
+  const words = plain(searched.trim());
+  const people = inView();
+  const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
   if (!found.length) {
-    list.replaceChildren(el('p', { class: 'empty' }, inView.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
+    list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', onclick: () => edit(client) },
+  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', 'data-id': client.id, onclick: () => edit(client) },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
     el('span', { class: 'service' }, client.service),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
@@ -72,7 +88,7 @@ function importDialog() {
           const done = await post('/import', { csv, expected: plan.counts.new });
           closeDialog();
           toast(`Added ${done.added} client${done.added === 1 ? '' : 's'}.`);
-          await reload();
+          await catchUpAfterSave(reload);
         } catch (error) {
           toast(error.message, true);
           if (error.status === 409) await preview(csv, older);

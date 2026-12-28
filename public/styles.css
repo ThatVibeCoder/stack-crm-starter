@@ -65,11 +65,11 @@ nav { display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .group.last { margin-top: auto; padding-bottom: 10px; }
 nav a { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 8px; color: var(--side-ink); text-decoration: none; }
 nav a:hover { background: var(--side-box); color: #fff; }
-nav a[aria-current] { background: var(--side-here); color: #fff; font-weight: 600; }
-nav a.inside { color: #fff; font-weight: 600; }
+nav a[aria-current=page], .folded nav a[aria-current] { background: var(--side-here); color: #fff; font-weight: 600; }
+nav a[aria-current=true] { color: #fff; font-weight: 600; }
 nav a.short { min-height: 32px; padding-left: 41px; font-size: 14px; }
 nav b { margin-left: auto; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--side-quiet); }
-nav a[aria-current] b { color: #fff; }
+nav a[aria-current=page] b { color: #fff; }
 .person { padding-top: 12px; border-top: 1px solid var(--side-line); }
 .person .letter { border-radius: 50%; background: #46567f; color: #fff; font-size: 14px; }
 #top, .shade { display: none; }
@@ -84,7 +84,7 @@ nav a[aria-current] b { color: #fff; }
   .folded :is(nav a, .find) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-.find-box { width: min(560px, calc(100vw - 32px)); margin-top: min(14vh, 120px); }
+.find-box { width: min(560px, calc(100vw - 32px)); --gap: min(14vh, 120px); margin-top: var(--gap); max-height: calc(100dvh - var(--gap) - 20px); }
 .find-top { position: sticky; top: 0; display: flex; gap: 8px; padding: 12px; background: var(--card); border-bottom: 1px solid var(--line); }
 .found { padding: 6px; }
 .found:empty, .found-note:empty { display: none; }
@@ -121,6 +121,7 @@ main { padding: 28px; }
 .grip { position: absolute; top: 0; right: 0; width: 36px; height: 44px; padding: 14px 12px 12px; touch-action: none; background: radial-gradient(circle at 2px 2px, #98a4b7 1.5px, transparent 1.8px) 0 0 / 6px 6px content-box; background-origin: content-box; }
 .ghost { position: fixed; top: 0; left: 0; z-index: 50; pointer-events: none; box-shadow: 0 10px 28px rgb(28 37 54 / .2); }
 .slot { border: 2px dashed #a9b7d3; border-radius: 10px; flex: none; }
+.dragging #side { pointer-events: none; }
 .dragging, .dragging * { cursor: grabbing !important; }
 
 .filters { display: grid; grid-template-columns: 1fr 180px; gap: 10px; margin-bottom: 14px; }
@@ -168,9 +169,10 @@ details.past summary { cursor: pointer; color: var(--quiet); }
 
 @media (max-width: 760px) {
   body { padding-left: 0; }
-  #side { width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s ease-out, visibility .2s; padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+  #side { width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s ease-out, visibility 0s .2s; padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
   .menu-open { overflow: hidden; }
-  .menu-open #side { visibility: visible; transform: none; }
+  /* Visible at once, not at the end of the slide, or it can't take the focus. */
+  .menu-open #side { visibility: visible; transform: none; transition: transform .2s ease-out; }
   .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 7; background: rgb(15 20 35 / .5); }
   nav a, nav a.short, #side .find, .add, .choices button { min-height: 44px; }
   .fold, .out, .add { width: 44px; height: 44px; }

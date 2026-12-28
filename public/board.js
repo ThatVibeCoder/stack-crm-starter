@@ -57,6 +57,7 @@ function card(lead) {
   return node;
 }
 
+const menuEdge = () => document.getElementById('side').getBoundingClientRect().right;
 const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: reload });
 
 // ---- dragging ----
@@ -93,6 +94,8 @@ function pickUp(event, node, lead) {
 
   // Shows where the card would land.
   function place() {
+    // Over the menu is not a place to drop. Letting go there puts the card back.
+    if (at.x < menuEdge()) { spot = null; slot.remove(); document.querySelector('.column.over')?.classList.remove('over'); return; }
     // Columns can be scrolled out of sight behind the menu, so only look where the board shows.
     const { left, right } = main.querySelector('.board').getBoundingClientRect();
     const x = Math.min(Math.max(at.x, left), right - 1);
@@ -113,7 +116,7 @@ function pickUp(event, node, lead) {
     const board = main.querySelector('.board');
     const edge = 56;
     const { left, right } = board.getBoundingClientRect();
-    const sideways = at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
+    const sideways = at.x < menuEdge() ? 0 : at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
     const upDown = at.y < 90 ? -1 : at.y > innerHeight - 100 ? 1 : 0;
     if (sideways) board.scrollLeft += sideways * step;
     if (upDown) scrollBy(0, upDown * step);

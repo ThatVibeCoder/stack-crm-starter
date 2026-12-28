@@ -82,7 +82,7 @@ test('client shortcuts, the status box and the address stay in step', { skip }, 
   await page.getByLabel('Status').selectOption('Past');
   await page.getByRole('heading', { name: 'Past clients' }).waitFor();
   assert.deepEqual(await names(page), ['Elle Quinn']);
-  assert.match(await page.locator('nav a[aria-current]').textContent(), /^Past/);
+  assert.match(await page.locator('nav a[aria-current=page]').textContent(), /^Past/);
   await page.goto(`${base}/#clients/constructor`);
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, '#clients');
@@ -180,4 +180,118 @@ test('on a phone: the menu slides in, closes three ways, and every screen fits',
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} is too wide`);
   }
   assert.deepEqual(page.errors, []);
+});
+
+const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
+const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
+
+test('Find fits on screen with many matches, ignores accents, and one Escape closes it', { skip }, async () => {
+  const page = await open('owner', 'team');
+  for (let i = 0; i < 14; i++) await api(page, 'POST', '/leads', { name: `Ren\u00e9e Many ${i}`, next_step_date: day(80) });
+  for (const [width, height] of [[1440, 900], [1440, 500], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.keyboard.press('/');
+    await page.getByRole('combobox', { name: 'Find anyone' }).fill('renee');
+    await page.getByText('2 more. Keep typing to narrow it down.').waitFor();
+    const box = await page.locator('.find-box').boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= height, `${width}x${height}: the box ends at ${box.y + box.height}`);
+    await page.locator('.found-note').scrollIntoViewIfNeeded();
+    const note = await page.locator('.found-note').boundingBox();
+    assert.ok(note.y + note.height <= height, `${width}x${height}: the last line can be reached`);
+    await page.keyboard.press('Escape');
+    await page.locator('.find-box').waitFor({ state: 'detached' });
+  }
+});
+
+test('on a phone, focus always lands somewhere you can see', { skip }, async () => {
+  const page = await open('owner', 'leads', PHONE);
+  const opener = page.getByRole('button', { name: 'Open the menu' });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(page), 'find');
+  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Find anyone' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.find-box').waitFor({ state: 'detached' });
+  assert.equal(await focused(page), 'open-menu', 'after Find');
+  await opener.click();
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.getByRole('button', { name: 'New lead' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  assert.equal(await focused(page), 'open-menu', 'after the add form');
+  await opener.click();
+  await page.getByRole('link', { name: 'History' }).click();
+  await page.getByRole('heading', { name: 'History' }).waitFor();
+  assert.equal(await focused(page), 'main', 'after picking a screen');
+});
+
+test('coming back to the window: the count and the client list agree, and the search stays', { skip }, async () => {
+  const page = await open('owner', 'clients/paused');
+  await page.getByLabel('Search clients').fill('window');
+  await api(page, 'POST', '/clients', { name: 'Other Window', status: 'Paused' });
+  await comeBack(page);
+  await page.locator('.row', { hasText: 'Other Window' }).waitFor();
+  assert.equal(await page.getByLabel('Search clients').inputValue(), 'window');
+  const shown = (await page.locator('.heading p').textContent()).match(/\d+/)[0];
+  await count(page, 'clients/paused', shown);
+});
+
+test('letting go of a card over the menu puts it back', { skip }, async () => {
+  const page = await open('owner');
+  const lead = await api(page, 'POST', '/leads', { name: 'Put Me Back', stage: 'Lost' });
+  await page.reload();
+  const card = page.locator('.card', { hasText: 'Put Me Back' });
+  await card.scrollIntoViewIfNeeded();
+  const from = await card.boundingBox();
+  const trash = await page.getByRole('link', { name: 'Trash' }).boundingBox();
+  await page.mouse.move(from.x + 40, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(trash.x + 50, trash.y + 10, { steps: 12 });
+  assert.equal(await page.locator('.slot').count(), 0, 'it must not promise a place');
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const now = (await api(page, 'GET', '/leads')).find((l) => l.id === lead.id);
+  assert.deepEqual([now.stage, now.version], ['Lost', lead.version]);
+  assert.equal(new URL(page.url()).hash, '#leads');
+});
+
+test('folded, inside a shortcut, the menu still shows where you are', { skip }, async () => {
+  const page = await open('owner', 'leads/due');
+  await page.getByRole('button', { name: 'Fold the menu' }).click();
+  const color = (name) => page.locator(`nav a.place[href="#${name}"]`).evaluate((a) => [a.getAttribute('aria-current'), getComputedStyle(a).backgroundColor]);
+  const [here, other] = [await color('leads'), await color('clients')];
+  assert.equal(here[0], 'true');
+  assert.notEqual(here[1], other[1]);
+});
+
+test('saving from the menu keeps your place, and says when someone does not fit the shortcut', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  for (let i = 0; i < 25; i++) await api(page, 'POST', '/clients', { name: `Long List ${i}` });
+  await page.reload();
+  await page.locator('.row', { hasText: 'Long List 24' }).waitFor();
+  await page.evaluate(() => scrollTo(0, 600));
+  const add = async (name) => {
+    await page.getByRole('button', { name: 'Add someone' }).click();
+    await page.getByRole('button', { name: 'New client' }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.locator('dialog button[type=submit]').click();
+  };
+  await add('Zed Placeholder');
+  await page.locator('.row', { hasText: 'Zed Placeholder' }).waitFor();
+  assert.equal(await page.evaluate(() => scrollY), 600);
+  await page.goto(`${base}/#clients/paused`);
+  await page.getByRole('heading', { name: 'Paused clients' }).waitFor();
+  await add('Not Paused');
+  await page.getByText("Saved. Not Paused doesn't fit Paused, so look in all clients.").waitFor();
+});
+
+test('when a save works but the screen cannot update, it says the save worked', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  await page.getByRole('button', { name: 'Add client' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Saved Once');
+  await page.route('**/api/clients', (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
+  await page.locator('dialog button[type=submit]').click();
+  await page.getByText('It is saved, but').waitFor();
+  await page.unroute('**/api/clients');
+  assert.equal((await api(page, 'GET', '/clients')).filter((c) => c.name === 'Saved Once').length, 1);
 });

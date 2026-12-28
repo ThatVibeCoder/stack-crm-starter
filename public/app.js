@@ -2,7 +2,7 @@
 import { el, toast } from './ui.js';
 import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
-import { clearSearch, clientsScreen } from './clients.js';
+import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
@@ -31,8 +31,9 @@ async function show() {
   }
 }
 
-// After a save that started in the menu or in Find, whichever screen is open catches up.
-const catchUp = () => (readAddress(SCREENS).name === 'leads' ? reloadBoard() : show());
+// Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
+const RELOAD = { leads: reloadBoard, clients: reloadClients, trash: show };
+const catchUp = () => RELOAD[readAddress(SCREENS).name]?.();
 const openPerson = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: catchUp });
 const find = () => openFind(openPerson);
 
@@ -46,17 +47,18 @@ async function start() {
     onAdd: (table) => openPerson(table, {}),
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
   });
-  addEventListener('hashchange', () => { closeMenu(false); show(); });
+  addEventListener('hashchange', () => { closeMenu(null); show(); });
   addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
-    closeMenu(false);
+    closeMenu();
     find();
   });
   // Coming back to this window picks up what others changed.
-  addEventListener('focus', () => {
+  addEventListener('focus', async () => {
     refreshCounts();
-    if (readAddress(SCREENS).name === 'leads') reloadBoard().catch((error) => toast(error.message, true));
+    if (readAddress(SCREENS).name === 'trash') return; // Empty Trash only deletes what was on screen, so don't change it underneath them
+    try { await catchUp(); } catch (error) { toast(error.message, true); }
   });
   refreshCounts();
   await show();

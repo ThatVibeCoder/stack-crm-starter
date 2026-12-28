@@ -28,10 +28,17 @@ export function toast(message, bad = false) {
 export const day = (value) => value && new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 export const moment = (value) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const money = (value) => `$${Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+// For searching: "renee" finds "Ren\u00e9e".
+export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const today = () => new Date().toLocaleDateString('en-CA');
 
 export function heading(title, about, ...actions) {
   return el('div', { class: 'heading' }, el('div', {}, el('h1', {}, title), about && el('p', { class: 'quiet' }, about)), el('div', { class: 'actions' }, actions));
+}
+
+// After a save, the screen catches up. If only that part fails, say the save worked, so nobody saves it twice.
+export async function catchUpAfterSave(run) {
+  try { await run(); } catch { toast("It is saved, but this screen couldn't update. Refresh the page to see it.", true); }
 }
 
 // Runs something when a button is pressed, and stops a double press from doing it twice.

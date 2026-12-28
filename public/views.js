@@ -19,10 +19,10 @@ export const VIEWS = {
     'no-next-step': { label: 'No next step', about: 'Nothing planned yet', has: (lead) => inPlay(lead) && !lead.next_step && !lead.next_step_date },
   },
   clients: {
-    active: { label: 'Active', has: (client) => client.status === 'Active' },
+    active: { label: 'Active', title: 'Active clients', has: (client) => client.status === 'Active' },
     renewing: { label: 'Renewing soon', about: `Late, or renewing in the next ${RENEW_DAYS} days`, has: (client) => client.status !== 'Past' && client.renewal_date !== '' && client.renewal_date <= inDays(RENEW_DAYS) },
-    paused: { label: 'Paused', has: (client) => client.status === 'Paused' },
-    past: { label: 'Past', has: (client) => client.status === 'Past' },
+    paused: { label: 'Paused', title: 'Paused clients', has: (client) => client.status === 'Paused' },
+    past: { label: 'Past', title: 'Past clients', has: (client) => client.status === 'Past' },
   },
 };
 
@@ -33,3 +33,10 @@ export function readAddress(screens) {
   return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };
 }
 export const address = (name, view) => (view ? `#${name}/${view}` : `#${name}`);
+
+// Someone saved while looking at a shortcut may not belong in it. Say so, or it looks lost.
+export function savedMessage(table, record) {
+  const [name, key] = location.hash.slice(1).split('/');
+  const view = name === table && Object.hasOwn(VIEWS[name], key ?? '') ? VIEWS[name][key] : null;
+  return view && !view.has(record) ? `Saved. ${record.name} doesn't fit ${view.label}, so look in all ${table}.` : 'Saved.';
+}

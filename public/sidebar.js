@@ -20,13 +20,17 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
   const link = (name, view, label) => el('a', {
     href: address(name, view), class: view ? 'short' : 'place', title: view ? null : label, 'data-count': view ? `${name}/${view}` : name,
-    onclick: () => { onSame(name, address(name, view) === location.hash); closeMenu(false); },
+    onclick: (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return; // opening another tab leaves this one alone
+      onSame(name, address(name, view) === location.hash);
+      closeMenu(main);
+    },
   }, !view && icon(name), el('span', {}, label), el('b', {}));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
   const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name]).map(([view, { label }]) => link(name, view, label)));
 
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
-    [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(false); onAdd(table); } }, label)));
+    [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
   const add = el('button', { type: 'button', class: 'add', 'aria-label': 'Add someone', title: 'Add someone', popoverTargetElement: choices }, icon('add'));
   choices.addEventListener('toggle', (event) => {
     if (event.newState !== 'open') return;
@@ -55,7 +59,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account}. ${copy}` : me.account }, letter(me.account)),
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
-      el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(false); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
+      el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
     el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
@@ -71,7 +75,8 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   // A narrow window starts folded, so the board gets the room. After that it is their choice.
   setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(false); name(); });
+  phone.addEventListener('change', () => { closeMenu(null); name(); });
+  side.addEventListener('scroll', () => choices.matches(':popover-open') && choices.hidePopover());
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
   addEventListener('saved', refreshCounts);
   document.body.classList.add('ready');
@@ -83,20 +88,23 @@ function openMenu() {
   document.getElementById('open-menu').setAttribute('aria-expanded', 'true');
   side.querySelector('.find').focus();
 }
-export function closeMenu(giveFocusBack = true) {
+// Focus has to land somewhere you can see: the menu button, or the screen that was just picked.
+export function closeMenu(focusOn = document.getElementById('open-menu')) {
   if (!document.body.classList.contains('menu-open')) return;
   document.body.classList.remove('menu-open');
   main.inert = false; topBar.inert = false;
-  const opener = document.getElementById('open-menu');
-  opener.setAttribute('aria-expanded', 'false');
-  if (giveFocusBack) opener.focus();
+  document.getElementById('open-menu').setAttribute('aria-expanded', 'false');
+  focusOn?.focus();
 }
 
 export function markPlace(name, view) {
   const here = address(name, view);
   for (const link of side.querySelectorAll('nav a')) {
-    if (link.getAttribute('href') === here) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
-    link.classList.toggle('inside', Boolean(view) && link.getAttribute('href') === `#${name}`);
+    const href = link.getAttribute('href');
+    // Inside a shortcut, its parent is marked too. When the menu is folded, that is the only one showing.
+    if (href === here) link.setAttribute('aria-current', 'page');
+    else if (href === `#${name}`) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
   }
 }
 
