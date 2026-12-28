@@ -22,6 +22,9 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - Most colors are at the top of `public/styles.css`, and most of the menu's are at the top of its part. A few are fixed further down, like the board's columns and the menu's plus button when you point at it. Change the ones at the top first, then look for leftovers. Check the words are still easy to read.
 - A new field usually touches: a file in `migrations/`, `src/fields.js`, `src/data.js`, the form and page in `public/`, import and export, and tests. The full copy picks up a new field by itself.
 - **A new table is NOT in the full copy, and `restore-check` won't notice, so a backup would quietly lose it.** Add it to `TABLES` in `src/fields.js`, and to "delete forever" if it holds anything about a person. Then export, restore, and look for it.
-- Active, Paused and Past are saved with each client, and the database only accepts those. Change what the screens show, never the saved name. A stage's name is only a name: code asks about its kind.
+- Active, Paused and Past are saved with each client, and the database only accepts those. Change what the screens show, never the saved name.
+  They're shown straight from the saved name in many places, so changing one leaves a mix. Put the new names in one shared place and have every screen ask it:
+  the menu (`public/views.js`), the add and edit form, the clients list, a client's page and its history, and search. Then look at each one.
+- A stage's name is only a name: code asks about its kind, through `public/stages.js`. There's no screen to rename one yet.
 - A small file of your own is easier to keep through updates than edits spread over many template files.
 - Something the owner decided goes in NOTES.md, with the reason.
