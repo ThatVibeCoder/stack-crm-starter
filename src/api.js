@@ -1,0 +1,58 @@
+// The list of things the screens can ask for. Rules about who may do what are in data.js.
+import { Refusal } from './refusal.js';
+
+const MAX_BODY = 1_500_000;
+
+const ROUTES = [
+  ['GET', '/api/me', ({ data, copy }) => ({ ...data.me(), copy })],
+
+  ['GET', '/api/clients', ({ data }) => data.listClients()],
+  ['POST', '/api/clients', ({ data, body }) => data.addClient(body)],
+  ['PATCH', '/api/clients/:id', ({ data, id, body }) => data.saveClient(id, body)],
+
+  ['GET', '/api/leads', ({ data }) => data.listLeads()],
+  ['POST', '/api/leads', ({ data, body }) => data.addLead(body)],
+  ['PATCH', '/api/leads/:id', ({ data, id, body }) => data.saveLead(id, body)],
+
+  ['GET', '/api/trash', ({ data }) => data.listTrash()],
+  ['POST', '/api/trash/empty', ({ data, body }) => data.emptyTrash(body)],
+  ['POST', '/api/clients/:id/trash', ({ data, id, body }) => data.moveToTrash('clients', id, body)],
+  ['POST', '/api/clients/:id/restore', ({ data, id, body }) => data.restore('clients', id, body)],
+  ['POST', '/api/clients/:id/erase', ({ data, id, body }) => data.erase('clients', id, body)],
+  ['POST', '/api/leads/:id/trash', ({ data, id, body }) => data.moveToTrash('leads', id, body)],
+  ['POST', '/api/leads/:id/restore', ({ data, id, body }) => data.restore('leads', id, body)],
+  ['POST', '/api/leads/:id/erase', ({ data, id, body }) => data.erase('leads', id, body)],
+
+  ['GET', '/api/history', ({ data, query }) => data.listHistory(query)],
+
+  ['POST', '/api/import/preview', ({ data, body }) => data.previewImport(body)],
+  ['POST', '/api/import', ({ data, body }) => data.runImport(body)],
+  ['POST', '/api/export', ({ data }) => data.exportAll()],
+
+  ['GET', '/api/team', ({ data }) => data.listTeam()],
+  ['POST', '/api/team', ({ data, body }) => data.addTeammate(body)],
+  ['PATCH', '/api/team/:id', ({ data, id, body }) => data.saveTeammate(id, body)],
+];
+
+export async function handleApi(request, data, copy) {
+  const url = new URL(request.url);
+  for (const [method, pattern, run] of ROUTES) {
+    const match = new RegExp(`^${pattern.replace(':id', '([\\w-]{1,64})')}$`).exec(url.pathname);
+    if (method !== request.method || !match) continue;
+    const body = method === 'GET' ? undefined : await readBody(request);
+    return Response.json(await run({ data, copy, body, id: match[1], query: Object.fromEntries(url.searchParams) }));
+  }
+  throw new Refusal(404, 'There is nothing at that address.');
+}
+
+async function readBody(request) {
+  // Another website can't send this header for a signed-in person, so it can't save on their behalf.
+  if (request.headers.get('x-client-board') !== '1') throw new Refusal(403, 'That request did not come from the app.');
+  if (Number(request.headers.get('content-length')) > MAX_BODY) throw new Refusal(413, 'That is too big to send at once.');
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Refusal(413, 'That is too big to send at once.');
+  let body;
+  try { body = JSON.parse(text); } catch { /* handled below */ }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Refusal(400, 'The app sent something it should not have.');
+  return body;
+}

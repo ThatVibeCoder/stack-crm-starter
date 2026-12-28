@@ -1,0 +1,157 @@
+// The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
+import { button, day, el, heading, money, toast, today } from './ui.js';
+import { get, patch } from './server.js';
+import { openRecord } from './form.js';
+
+let leads = [];
+let main, me;
+let drag = null;       // the card in the air right now
+const saving = new Set();
+
+export async function boardScreen(container, person) {
+  main = container; me = person;
+  await reload();
+}
+
+export async function reload() {
+  leads = await get('/leads');
+  render();
+}
+
+function render() {
+  if (drag || !main.isConnected || location.hash.slice(1).split('/')[0] !== 'leads') return;
+  const scroll = main.querySelector('.board')?.scrollLeft ?? 0;
+  const inPlay = leads.filter((lead) => !['Won', 'Lost'].includes(lead.stage));
+  const worth = inPlay.reduce((sum, lead) => sum + lead.value, 0);
+  const board = el('div', { class: 'board' }, me.stages.map(column));
+  main.replaceChildren(
+    heading('Leads', `${inPlay.length} in play, worth ${money(worth)}`, button('Add lead', () => edit({}), 'main')), board);
+  board.scrollLeft = scroll;
+}
+
+const inStage = (stage) => leads.filter((lead) => lead.stage === stage).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+
+function column(stage) {
+  const cards = inStage(stage);
+  return el('section', { class: `column ${stage.toLowerCase()}`, 'data-stage': stage, 'aria-label': stage },
+    el('h2', {}, stage, el('span', {}, String(cards.length))),
+    el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage === 'Won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
+}
+
+function card(lead) {
+  const late = lead.next_step_date && lead.next_step_date < today() && !['Won', 'Lost'].includes(lead.stage);
+  const node = el('article', { class: 'card', 'data-id': lead.id, 'aria-busy': String(saving.has(lead.id)) },
+    el('button', { type: 'button', class: 'open', onclick: () => edit(lead) },
+      el('strong', {}, lead.name),
+      (lead.value > 0 || lead.source) && el('span', { class: 'line' }, [lead.value > 0 && money(lead.value), lead.source].filter(Boolean).join(' from ')),
+      lead.next_step && el('span', { class: 'next' }, lead.next_step),
+      lead.next_step_date && el('span', { class: late ? 'when late' : 'when' }, `${late ? 'Was due' : 'By'} ${day(lead.next_step_date)}`)),
+    el('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }));
+  node.addEventListener('pointerdown', (event) => pickUp(event, node, lead));
+  return node;
+}
+
+const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: reload });
+
+// ---- dragging ----
+// With a mouse, grab a card anywhere. With a finger, use the dots, so swiping still scrolls the page.
+
+function pickUp(event, node, lead) {
+  const byHand = event.pointerType !== 'mouse';
+  if (event.button !== 0 || drag || saving.has(lead.id) || (byHand && !event.target.closest('.grip'))) return;
+  const from = { x: event.clientX, y: event.clientY };
+  const box = node.getBoundingClientRect();
+  let ghost = null, slot = null, spot = null, frame = 0, last = 0, at = from;
+
+  const move = (e) => {
+    if (e.pointerId !== event.pointerId) return;
+    at = { x: e.clientX, y: e.clientY };
+    if (!ghost) {
+      if (Math.hypot(at.x - from.x, at.y - from.y) < 6) return;
+      drag = lead.id;
+      getSelection()?.removeAllRanges();
+      ghost = node.cloneNode(true);
+      ghost.classList.add('ghost');
+      ghost.style.width = `${box.width}px`;
+      slot = el('div', { class: 'slot' });
+      slot.style.height = `${box.height}px`;
+      node.after(slot);
+      node.hidden = true;
+      document.body.append(ghost);
+      document.body.classList.add('dragging');
+      glide();
+    }
+    ghost.style.transform = `translate(${box.left + at.x - from.x}px, ${box.top + at.y - from.y}px)`;
+    place();
+  };
+
+  // Shows where the card would land.
+  function place() {
+    const columns = [...document.querySelectorAll('.column')];
+    const target = columns.find((c) => { const r = c.getBoundingClientRect(); return at.x >= r.left - 6 && at.x < r.right + 6; });
+    if (!target) return;
+    const others = [...target.querySelectorAll('.card')].filter((other) => other !== node);
+    const below = others.find((other) => { const r = other.getBoundingClientRect(); return at.y < r.top + r.height / 2; });
+    spot = { stage: target.dataset.stage, before: below?.dataset.id ?? null };
+    if (below) below.before(slot); else target.querySelector('.cards').append(slot);
+    columns.forEach((c) => c.classList.toggle('over', c === target));
+  }
+
+  // Near an edge, the board or the page scrolls so you can reach the next column.
+  function glide(time) {
+    const step = last && time ? Math.min(time - last, 50) * 0.55 : 0;
+    last = time ?? 0;
+    const board = main.querySelector('.board');
+    const edge = 56;
+    const sideways = at.x < edge ? -1 : at.x > innerWidth - edge ? 1 : 0;
+    const upDown = at.y < 90 ? -1 : at.y > innerHeight - 100 ? 1 : 0;
+    if (sideways) board.scrollLeft += sideways * step;
+    if (upDown) scrollBy(0, upDown * step);
+    if (sideways || upDown) place();
+    frame = requestAnimationFrame(glide);
+  }
+
+  const stop = (e) => {
+    if (e.type === 'keydown' ? e.key !== 'Escape' : e.pointerId !== event.pointerId) return;
+    for (const type of ['pointermove', 'pointerup', 'pointercancel', 'keydown']) removeEventListener(type, handlers[type]);
+    if (!ghost) return;
+    cancelAnimationFrame(frame);
+    ghost.remove();
+    document.body.classList.remove('dragging');
+    drag = null;
+    // The browser sends a click after a drag. Swallow that one so the card doesn't open.
+    const swallow = (click) => { click.preventDefault(); click.stopPropagation(); };
+    addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', swallow, { capture: true }), 50);
+    if (e.type === 'pointerup' && spot) drop(lead, spot); else render();
+  };
+  const handlers = { pointermove: move, pointerup: stop, pointercancel: stop, keydown: stop };
+  for (const [type, run] of Object.entries(handlers)) addEventListener(type, run);
+}
+
+async function drop(lead, { stage, before }) {
+  const column = inStage(stage).filter((other) => other.id !== lead.id);
+  const index = before ? column.findIndex((other) => other.id === before) : column.length;
+  const wasNext = inStage(lead.stage)[inStage(lead.stage).findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
+  if (stage === lead.stage && before === wasNext) { render(); return; } // dropped where it started
+
+  const low = column[index - 1]?.position ?? (column[index]?.position ?? 1024) - 1024;
+  const high = column[index]?.position ?? low + 2048;
+  const put = (id, version) => { leads = leads.map((other) => (other.id === id ? version : other)); };
+  put(lead.id, { ...lead, stage, position: (low + high) / 2 });
+  saving.add(lead.id);
+  render();
+  try {
+    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stage === lead.stage ? {} : { stage }, before_id: before });
+    put(lead.id, saved);
+    if (saved.made_client) toast(`${saved.made_client} is now a client too.`);
+  } catch (error) {
+    put(lead.id, lead);
+    toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);
+    // Show what is really saved, in case someone else moved it or the answer got lost on the way.
+    get('/leads').then((latest) => { leads = latest; render(); }).catch(() => {});
+  } finally {
+    saving.delete(lead.id);
+    render();
+  }
+}

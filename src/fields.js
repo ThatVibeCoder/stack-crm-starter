@@ -1,0 +1,67 @@
+// What a client, lead or teammate may contain, and how each value is checked.
+import { Refusal } from './refusal.js';
+
+export const STATUSES = ['Active', 'Paused', 'Past'];
+export const STAGES = ['New', 'Talking', 'Proposal', 'Won', 'Lost'];
+
+const text = (label, max, required = false) => (value) => {
+  if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
+  const clean = value.replaceAll('\0', '').trim();
+  if (required && !clean) throw new Refusal(400, `${label} can't be empty.`);
+  if (clean.length > max) throw new Refusal(400, `${label} is too long. The limit is ${max} characters.`);
+  return clean;
+};
+const email = (required = false) => (value) => {
+  const clean = text('Email', 254, required)(value).toLowerCase();
+  if (clean && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(clean)) throw new Refusal(400, `"${clean}" doesn't look like an email address.`);
+  return clean;
+};
+const oneOf = (label, choices) => (value) => {
+  if (!choices.includes(value)) throw new Refusal(400, `${label} must be one of: ${choices.join(', ')}.`);
+  return value;
+};
+const date = (label) => (value) => {
+  const clean = text(label, 10)(value);
+  if (!clean) return '';
+  const day = new Date(`${clean}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== clean) {
+    throw new Refusal(400, `${label} must be a real date, like 2027-03-15.`);
+  }
+  return clean;
+};
+const website = (value) => {
+  let clean = text('Website', 300)(value);
+  if (!clean) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(clean)) clean = `https://${clean}`;
+  if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(clean)) throw new Refusal(400, 'Website must look like example.com.');
+  return clean;
+};
+const money = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e9) throw new Refusal(400, 'Value must be a number, zero or more.');
+  return Math.round(value * 100) / 100;
+};
+
+export const CLIENT = {
+  name: text('Name', 120, true), business: text('Business', 120), email: email(), phone: text('Phone', 40),
+  website, service: text('Service', 120), status: oneOf('Status', STATUSES),
+  start_date: date('Start date'), renewal_date: date('Renewal date'), notes: text('Notes', 10_000),
+};
+export const LEAD = {
+  name: text('Name', 120, true), email: email(), source: text('Source', 120), stage: oneOf('Stage', STAGES),
+  value: money, next_step: text('Next step', 200), next_step_date: date('Next step date'), notes: text('Notes', 10_000),
+};
+export const TEAMMATE = {
+  name: text('Name', 120, true), email: email(true), role: oneOf('Role', ['owner', 'member']),
+  active: (value) => { if (typeof value !== 'boolean') throw new Refusal(400, 'Active must be on or off.'); return value ? 1 : 0; },
+};
+
+// Cleans what the browser sent. A field that isn't on the list, such as account_id, is refused.
+export function clean(fields, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Refusal(400, 'There was nothing to save.');
+  const out = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (!Object.hasOwn(fields, key)) throw new Refusal(400, `"${key.slice(0, 40)}" can't be set here.`);
+    out[key] = fields[key](value);
+  }
+  return out;
+}

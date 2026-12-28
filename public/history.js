@@ -1,0 +1,39 @@
+import { button, el, heading, moment } from './ui.js';
+import { get } from './server.js';
+
+const LABELS = {
+  name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
+  start_date: 'Start date', renewal_date: 'Renewal date', notes: 'Notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
+  next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
+};
+const say = (value) => (value === null || value === undefined || value === '' ? 'empty' : String(value));
+
+export async function historyScreen(main) {
+  main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
+}
+
+export function historyList(only) {
+  const list = el('ol', { class: 'history' });
+  const box = el('div', {}, list);
+  async function more(before = '') {
+    const query = new URLSearchParams({ ...only, before });
+    const page = await get(`/history?${query}`);
+    list.append(...page.items.map((item) => row(item, Boolean(only))));
+    if (!list.children.length) list.append(el('li', { class: 'quiet' }, 'Nothing yet.'));
+    if (page.more) {
+      const next = button('Show older', async () => { await more(page.items.at(-1).id); next.remove(); });
+      box.append(next);
+    }
+  }
+  more().catch((error) => box.append(el('p', { class: 'quiet' }, error.message)));
+  return box;
+}
+
+function row(item, short) {
+  const fields = item.action === 'changed' || item.action === 'moved'
+    ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
+  return el('li', {},
+    el('div', {}, el('strong', {}, item.actor_name), ` ${item.action}`, !short && ` ${item.record_type === 'account' ? 'everything' : item.record_name}`),
+    fields.map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(item.before?.[key])), ' to ', el('ins', {}, say(item.after[key])))),
+    el('time', { dateTime: item.created_at }, moment(item.created_at)));
+}

@@ -1,0 +1,25 @@
+# Notes
+
+## Decisions
+- One Cloudflare Worker, one D1 database per copy, Cloudflare Access for the login. No passwords in our code.
+- D1 can't hide rows by person. The rules live in `src/data.js`, and tests check them. Look at this again before any client gets a login.
+- The staff all see the same clients and leads. Owner only: import, export, team, delete forever.
+- Two current clients can't share an email. That is how repeats are caught, even when two people add at once.
+- Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
+- Moving a card up or down inside its column saves, but isn't written in the history.
+- Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
+- Plain JavaScript, no framework and no build step, so there is less to update.
+
+## Packages, and why
+- `jose`: checks the login token. It is the one Cloudflare's own guide uses. The only one that goes online.
+- `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
+- `miniflare`: Cloudflare's local database, for the tests. It comes with wrangler, so keep the two matched.
+- `playwright-core`: clicks through the app in Chrome for the tests.
+
+## Next
+- [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
+- [ ] Real clients only after every check at the end of SETUP.md passes.
+- [ ] Every Friday: download a full copy (Clients, Export).
+
+## Later, not now
+Client logins, email and calendar sync, invoices, automations, an email when the app breaks, a backup that runs itself.

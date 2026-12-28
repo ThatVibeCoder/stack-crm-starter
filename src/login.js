@@ -1,0 +1,41 @@
+// Works out who is asking. Anything missing, wrong or expired is refused.
+// How Cloudflare says to check its token:
+// https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
+import { Refusal } from './refusal.js';
+
+const TEAM_DOMAIN = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
+const AUD = /^[0-9a-f]{40,128}$/; // the long code Cloudflare gives each protected app
+const keySets = new Map(); // Cloudflare's public keys. jose fetches new ones when they rotate.
+
+export async function accessLogin(request, env) {
+  if (!TEAM_DOMAIN.test(env.TEAM_DOMAIN ?? '') || !AUD.test(env.POLICY_AUD ?? '')) {
+    throw new Refusal(401, 'The login for this app is not set up yet, so it is closed to everyone.');
+  }
+  if (!keySets.has(env.TEAM_DOMAIN)) {
+    keySets.set(env.TEAM_DOMAIN, createRemoteJWKSet(new URL(`${env.TEAM_DOMAIN}/cdn-cgi/access/certs`)));
+  }
+  const token = request.headers.get('cf-access-jwt-assertion');
+  return emailFromToken(token, keySets.get(env.TEAM_DOMAIN), env.TEAM_DOMAIN, env.POLICY_AUD);
+}
+
+export async function emailFromToken(token, keys, issuer, audience) {
+  if (!token) throw new Refusal(401, 'Please sign in.');
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(token, keys, {
+      issuer,
+      audience,
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'iat', 'email'],
+    }));
+  } catch (error) {
+    const badToken = error instanceof errors.JOSEError && !(error instanceof errors.JWKSTimeout) && error.code !== 'ERR_JOSE_GENERIC';
+    if (badToken) throw new Refusal(401, 'Your sign-in is not valid or has run out. Please sign in again.');
+    throw new Refusal(503, 'The login could not be checked just now, so nothing was opened. Try again in a minute.');
+  }
+  if (payload.type !== 'app' || typeof payload.email !== 'string' || !payload.email.includes('@')) {
+    throw new Refusal(401, 'Please sign in with your own email.');
+  }
+  return payload.email.trim().toLowerCase();
+}

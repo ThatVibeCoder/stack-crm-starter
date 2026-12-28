@@ -1,0 +1,90 @@
+// The add and edit form for clients and leads, including what happens when two people edit at once.
+import { button, closeDialog, el, openDialog, toast } from './ui.js';
+import { patch, post } from './server.js';
+import { historyList } from './history.js';
+
+const CLIENT_FIELDS = [
+  ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
+  ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'],
+  ['website', 'Website'], ['service', 'Service'],
+  ['status', 'Status', 'select', { options: ['Active', 'Paused', 'Past'] }], ['start_date', 'Start date', 'date'],
+  ['renewal_date', 'Renewal date', 'date'], ['notes', 'Notes', 'textarea', { wide: true }],
+];
+const LEAD_FIELDS = (stages, isNew) => [
+  ['name', 'Name', 'text', { required: true }], ['email', 'Email', 'email'],
+  ['stage', 'Stage', 'select', { options: isNew ? stages.filter((stage) => stage !== 'Won') : stages }], ['value', 'Value in dollars', 'number'],
+  ['source', 'Where they came from'], ['next_step_date', 'Next step date', 'date'],
+  ['next_step', 'Next step', 'text', { wide: true }], ['notes', 'Notes', 'textarea', { wide: true }],
+];
+
+export function openRecord(table, record, { stages, onSaved }) {
+  const one = table === 'clients' ? 'client' : 'lead';
+  const isNew = !record.id;
+  const fields = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
+  let base = record; // what this form started from
+  const warning = el('div', { class: 'warning', role: 'alert', hidden: true });
+  const inputs = {};
+
+  const grid = el('div', { class: 'grid' }, fields.map(([key, label, type = 'text', options = {}]) => {
+    const props = { id: `field-${key}`, name: key, required: options.required, autocomplete: 'off' };
+    if (type === 'select') inputs[key] = el('select', props, options.options.map((choice) => el('option', { value: choice }, choice)));
+    else if (type === 'textarea') inputs[key] = el('textarea', { ...props, rows: 4 });
+    else inputs[key] = el('input', { ...props, type, min: type === 'number' ? 0 : null, step: type === 'number' ? '0.01' : null });
+    inputs[key].value = record[key] ?? (key === 'value' ? 0 : key === 'status' ? 'Active' : key === 'stage' ? 'New' : '');
+    return el('label', { class: options.wide ? 'wide' : '' }, el('span', {}, label), inputs[key]);
+  }));
+
+  const typed = (key) => (key === 'value' ? Number(inputs[key].value || 0) : inputs[key].value.trim());
+  const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
+  const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
+
+  async function save(retry = true) {
+    warning.hidden = true;
+    try {
+      const saved = isNew
+        ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
+        : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
+      closeDialog();
+      toast(saved.made_client ? `Saved. ${saved.made_client} is now a client too.` : 'Saved.');
+      await onSaved(saved);
+    } catch (error) {
+      if (!error.current) throw error;
+      const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
+      // Only the card's place in the column moved, so there is nothing to choose between.
+      if (!differences.length && retry) { base = error.current; await save(false); return; }
+      showConflict(error, differences);
+    }
+  }
+
+  function showConflict(error, differences) {
+    warning.replaceChildren(
+      el('strong', {}, error.message),
+      el('p', {}, 'What is saved now:'),
+      el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
+      button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
+    );
+    warning.hidden = false;
+    warning.scrollIntoView({ block: 'nearest' });
+  }
+
+  const submit = el('button', { type: 'submit', class: 'main' }, isNew ? `Add ${one}` : 'Save');
+  const form = el('form', { novalidate: true, onsubmit: async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    submit.disabled = true;
+    try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
+  } }, warning, grid, el('div', { class: 'form-end' },
+    !isNew && button('Move to Trash', async () => {
+      await post(`/${table}/${record.id}/trash`, { version: base.version });
+      closeDialog();
+      toast(`${record.name} is in Trash. You can restore it there.`);
+      await onSaved(null);
+    }, 'danger-text'),
+    el('span', { class: 'push' }), submit));
+
+  const past = !isNew && el('details', { class: 'past', ontoggle: (event) => {
+    if (event.target.open) event.target.lastChild.replaceWith(historyList({ type: one, id: record.id }));
+  } }, el('summary', {}, 'History'), el('div'));
+
+  openDialog(isNew ? `New ${one}` : record.name, el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+}

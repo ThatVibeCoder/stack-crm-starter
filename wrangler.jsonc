@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The top part is only for your own computer. It has no login settings, so if it
+  // were ever published by mistake it would refuse everyone.
+  "name": "client-board-local",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  // run_worker_first: the login check runs before every file and page, not just the data.
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
+  "vars": { "COPY": "local", "TEAM_DOMAIN": "", "POLICY_AUD": "" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "client-board-local", "database_id": "local-only", "migrations_dir": "migrations" }
+  ],
+
+  "env": {
+    // The practice copy: online, made-up clients only.
+    "practice": {
+      "name": "client-board-practice",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": {
+        "COPY": "practice",
+        "TEAM_DOMAIN": "PASTE-TEAM-DOMAIN",
+        "POLICY_AUD": "PASTE-PRACTICE-AUD"
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "client-board-practice", "database_id": "PASTE-PRACTICE-DATABASE-ID", "migrations_dir": "migrations" }
+      ]
+    },
+    // The real copy: real clients. Only the owner runs commands on it.
+    "real": {
+      "name": "client-board-real",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": {
+        "COPY": "real",
+        "TEAM_DOMAIN": "PASTE-TEAM-DOMAIN",
+        "POLICY_AUD": "PASTE-REAL-AUD"
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "client-board-real", "database_id": "PASTE-REAL-DATABASE-ID", "migrations_dir": "migrations" }
+      ]
+    }
+  }
+}

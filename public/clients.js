@@ -1,0 +1,106 @@
+import { button, closeDialog, day, el, heading, openDialog, toast, today } from './ui.js';
+import { get, post } from './server.js';
+import { openRecord } from './form.js';
+
+let clients = [];
+let main, me;
+const filter = { words: '', status: 'All' };
+
+export async function clientsScreen(container, person) {
+  main = container; me = person;
+  clients = await get('/clients');
+  const isOwner = me.role === 'owner';
+  const list = el('div', { class: 'list' });
+  main.replaceChildren(
+    heading('Clients', null,
+      isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
+      button('Add client', () => edit({}), 'main')),
+    el('div', { class: 'filters' },
+      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: filter.words, oninput: (e) => { filter.words = e.target.value; draw(list); } }),
+      el('select', { 'aria-label': 'Status', onchange: (e) => { filter.status = e.target.value; draw(list); } },
+        ['All', 'Active', 'Paused', 'Past'].map((status) => el('option', { value: status, selected: status === filter.status }, status === 'All' ? 'Every status' : status)))),
+    list);
+  draw(list);
+}
+
+const reload = () => location.hash.startsWith('#clients') && clientsScreen(main, me);
+const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: reload });
+
+function draw(list) {
+  const words = filter.words.trim().toLowerCase();
+  const found = clients.filter((client) => (filter.status === 'All' || client.status === filter.status)
+    && [client.name, client.business, client.email, client.phone, client.service].join(' ').toLowerCase().includes(words));
+  if (!found.length) {
+    list.replaceChildren(el('p', { class: 'empty' }, clients.length ? 'No client matches that.' : 'No clients yet. Add the first one.'));
+    return;
+  }
+  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', onclick: () => edit(client) },
+    el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
+    el('span', { class: 'service' }, client.service),
+    el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
+    el('span', { class: `status ${client.status.toLowerCase()}` }, client.status))));
+}
+
+// ---- import ----
+
+function importDialog() {
+  const result = el('div', { 'aria-live': 'polite' });
+  const file = el('input', { type: 'file', accept: '.csv,text/csv', 'aria-label': 'CSV file', onchange: async () => {
+    try { if (file.files[0]) await preview(await file.files[0].text()); } catch (error) { result.replaceChildren(el('p', { class: 'warning' }, error.message)); }
+  } });
+
+  async function preview(csv) {
+    const plan = await post('/import/preview', { csv });
+    const words = { new: 'Will be added', repeat: 'Skipped, repeat', problem: 'Skipped, problem' };
+    result.replaceChildren(
+      el('p', {}, el('strong', {}, `${plan.counts.new} to add`), `, ${plan.counts.repeat} repeats and ${plan.counts.problem} with a problem. Nothing is saved yet.`),
+      plan.ignored.length > 0 && el('p', { class: 'quiet' }, `Columns that won't come in: ${plan.ignored.join(', ')}`),
+      el('div', { class: 'preview' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['Row', 'Name', 'Email', 'What happens'].map((head) => el('th', {}, head)))),
+        el('tbody', {}, plan.rows.map((item) => el('tr', { class: item.result }, el('td', {}, String(item.row)), el('td', {}, item.client.name || 'No name'), el('td', {}, item.client.email || ''),
+          el('td', {}, item.problem ? `${words[item.result]}. ${item.problem}` : words[item.result])))))),
+      plan.counts.new > 0 && el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(`Add ${plan.counts.new} client${plan.counts.new === 1 ? '' : 's'}`, async () => {
+        try {
+          const done = await post('/import', { csv, expected: plan.counts.new });
+          closeDialog();
+          toast(`Added ${done.added} client${done.added === 1 ? '' : 's'}.`);
+          await reload();
+        } catch (error) {
+          toast(error.message, true);
+          if (error.status === 409) await preview(csv);
+        }
+      }, 'main')));
+  }
+
+  openDialog('Import clients', el('div', {},
+    el('p', {}, 'Choose a spreadsheet saved as CSV. You see what would happen before anything is saved.'),
+    el('p', { class: 'quiet' }, 'The first row names the columns: Name, Business, Email, Phone, Website, Service, Status, Start date, Renewal date, Notes. ', el('a', { href: 'example-clients.csv', download: 'example-clients.csv' }, 'Get an example file')),
+    file, result));
+}
+
+// ---- export ----
+
+function exportDialog() {
+  openDialog('Export', el('div', {},
+    el('p', {}, 'The full copy has everything: clients, leads, Trash, team and history. Keep it somewhere private. It can be loaded back in.'),
+    el('p', {}, 'The spreadsheet has your current clients only, for looking at.'),
+    el('div', { class: 'form-end' }, el('span', { class: 'push' }),
+      button('Clients spreadsheet', async () => { save(`clients-${today()}.csv`, toCsv(await get('/clients')), 'text/csv'); }),
+      button('Full copy', async () => {
+        const copy = await post('/export');
+        save(`client-board-${today()}.json`, JSON.stringify(copy, null, 1), 'application/json');
+        toast(`Saved a copy with ${copy.counts.clients} clients and ${copy.counts.leads} leads, including Trash.`);
+      }, 'main'))));
+}
+
+function toCsv(rows) {
+  const columns = [['name', 'Name'], ['business', 'Business'], ['email', 'Email'], ['phone', 'Phone'], ['website', 'Website'], ['service', 'Service'], ['status', 'Status'], ['start_date', 'Start date'], ['renewal_date', 'Renewal date'], ['notes', 'Notes']];
+  const cell = (value) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+  return `\uFEFF${[columns.map(([, label]) => label).join(','), ...rows.map((row) => columns.map(([key]) => cell(String(row[key]))).join(','))].join('\r\n')}\r\n`;
+}
+
+function save(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

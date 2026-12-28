@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*wrangler*--env real*)",
+      "Bash(*wrangler*--env=real*)",
+      "Bash(*wrangler*-e real*)",
+      "Bash(*wrangler*-e=real*)",
+      "Bash(*wrangler*client-board-real*)",
+      "Bash(*CLOUDFLARE_ENV=real*)",
+      "Bash(*npm run real:*)",
+      "Bash(*online.mjs real*)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./.dev.vars)",
+      "Read(./.dev.vars.*)",
+      "Read(./backups/**)"
+    ],
+    "ask": [
+      "Bash(*wrangler*--remote*)",
+      "Bash(*wrangler*deploy*)",
+      "Bash(*wrangler*delete*)",
+      "Bash(*wrangler*time-travel restore*)",
+      "Bash(*npm run practice:*)",
+      "Bash(git push *)"
+    ]
+  }
+}

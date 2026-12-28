@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { after, before, test } from 'node:test';
+import { ROOT, loadSql, migrationFiles, readConfig } from '../scripts/lib.mjs';
+import { OTHER_BUSINESS, openApp } from './helpers.mjs';
+
+let app, zed;
+before(async () => { app = await openApp(); await loadSql(app.db, OTHER_BUSINESS); zed = await app.as('zed@example.com'); });
+after(() => app.close());
+
+test('staff are refused everything that is for the owner, on the server', async () => {
+  const trash = await app.staff.post('/clients/client-5/trash', { version: 1 });
+  assert.equal(trash.status, 200);
+  const tries = [
+    ['post', '/export', {}], ['post', '/import/preview', { csv: 'Name\nX' }], ['post', '/import', { csv: 'Name\nX', expected: 1 }],
+    ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' }],
+    ['get', '/team'], ['post', '/team', { name: 'A', email: 'a@example.com', role: 'owner' }],
+    ['patch', '/team/team-sam', { version: 1, changes: { role: 'owner' } }],
+  ];
+  for (const [method, path, body] of tries) assert.equal((await app.staff[method](path, body)).status, 403, `${method} ${path}`);
+  assert.equal((await app.staff.get('/trash')).body.items.length, 1, 'nothing was erased');
+  assert.equal((await app.staff.post('/clients/client-5/restore', { version: 2 })).status, 200, 'staff may restore');
+});
+
+test('one business can never see or touch another', async () => {
+  const before2 = await app.db.prepare("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id").all();
+  for (const path of ['/clients', '/leads', '/trash', '/history', '/team']) assert.doesNotMatch(JSON.stringify((await app.owner.get(path)).body), /Other |Zed/, path);
+  assert.doesNotMatch(JSON.stringify((await app.owner.post('/export', {})).body), /Other |Zed/);
+  assert.deepEqual((await zed.get('/clients')).body.map((c) => c.name), ['Other Client']);
+
+  const body = { version: 1, changes: { name: 'Taken' } };
+  assert.equal((await app.owner.patch('/clients/other-client', body)).status, 404);
+  assert.equal((await app.owner.patch('/leads/other-lead', body)).status, 404);
+  assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
+  for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
+  await app.owner.post('/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' });
+  assert.deepEqual((await app.owner.get('/history?type=client&id=other-client')).body.items, []);
+  assert.deepEqual((await app.db.prepare("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id").all()).results, before2.results);
+});
+
+test('the browser cannot choose the account, or any field that is not on the list', async () => {
+  for (const extra of [{ account_id: 'acct-2' }, { deleted_at: 'x' }, { version: 9 }, { id: 'mine' }, { client_id: 'other-client' }, { position: 1 }]) {
+    assert.equal((await app.owner.post('/clients', { name: 'Sneaky', ...extra })).status, 400);
+    assert.equal((await app.owner.patch('/leads/lead-1', { version: 1, changes: extra })).status, 400);
+  }
+  await assert.rejects(app.db.prepare("UPDATE leads SET client_id = 'other-client' WHERE id = 'lead-1'").run(), /FOREIGN KEY/, 'the database refuses it too');
+});
+
+test('only data.js talks to the database', () => {
+  for (const name of readdirSync(`${ROOT}src`)) {
+    const code = readFileSync(`${ROOT}src/${name}`, 'utf8');
+    if (name !== 'data.js') assert.doesNotMatch(code, /\.prepare\(|\.batch\(|\.exec\(\s*[`'"]\s*(select|insert|update|delete)/i, name);
+    const uses = code.match(/env\.DB/g)?.length ?? 0;
+    assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DB`);
+  }
+});
+
+test('there is always an owner who can sign in', async () => {
+  const me = (await app.owner.get('/team')).body.find((p) => p.id === 'team-olive');
+  assert.equal((await app.owner.patch('/team/team-olive', { version: me.version, changes: { active: false } })).status, 400);
+  assert.equal((await app.owner.patch('/team/team-olive', { version: me.version, changes: { role: 'member' } })).status, 400);
+  const second = (await app.owner.post('/team', { name: 'Uma Two', email: 'UMA@example.com', role: 'owner' })).body;
+  assert.equal(second.email, 'uma@example.com');
+  assert.equal((await app.owner.patch('/team/team-olive', { version: me.version, changes: { role: 'member' } })).status, 200);
+  assert.equal((await app.owner.get('/team')).status, 403, 'the new role counts at once');
+  const uma = await app.as('uma@example.com');
+  assert.equal((await uma.patch('/team/team-olive', { version: me.version + 1, changes: { role: 'owner' } })).status, 200);
+  assert.equal((await uma.post('/team', { name: 'Copy', email: 'sam@example.com', role: 'member' })).status, 409);
+});
+
+test('practice and real are separate, and nothing is open by default', () => {
+  const config = readConfig();
+  const { practice, real } = config.env;
+  const ids = [config, practice, real].map((c) => c.d1_databases[0]);
+  assert.equal(new Set(ids.map((d) => d.database_id)).size, 3);
+  assert.equal(new Set(ids.map((d) => d.database_name)).size, 3);
+  assert.equal(new Set([config, practice, real].map((c) => c.name)).size, 3);
+  assert.notEqual(practice.vars.POLICY_AUD, real.vars.POLICY_AUD);
+  assert.equal(config.assets.run_worker_first, true, 'the login check must run before files');
+  assert.equal(config.main, 'src/index.js');
+  for (const c of [config, practice, real]) assert.equal(c.preview_urls, false);
+});
+
+test('commands for the real copy stop when no person is typing', () => {
+  for (const job of ['db', 'owner', 'deploy']) {
+    const run = spawnSync(process.execPath, ['scripts/online.mjs', 'real', job, 'a@example.com', 'A', 'B'], { cwd: ROOT, input: 'yes, change the real one\n', encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /only be changed by the owner/);
+  }
+});
+
+test('database changes are numbered files in order', () => {
+  migrationFiles().forEach((name, i) => assert.match(name, new RegExp(`^${String(i + 1).padStart(4, '0')}_[a-z0-9_]+\\.sql$`)));
+});
+
+test('no keys, .env files or strange packages', () => {
+  const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n');
+  assert.ok(files.length > 20);
+  assert.deepEqual(files.filter((name) => /(^|\/)\.(env|dev\.vars)/.test(name)), []);
+  for (const name of files.filter((f) => f !== 'package-lock.json')) {
+    assert.doesNotMatch(readFileSync(`${ROOT}${name}`, 'utf8'), /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|github_pat|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}/, name);
+  }
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8'));
+  assert.deepEqual(Object.keys(dependencies), ['jose'], 'adding a package is a choice: update this list and say why in NOTES.md');
+  for (const version of Object.values({ ...dependencies, ...devDependencies })) assert.match(version, /^\d/, 'versions are pinned');
+});
