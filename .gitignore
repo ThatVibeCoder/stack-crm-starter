@@ -8,4 +8,8 @@ backups/
 .dev.vars.*
 *.csv
 !public/example-clients.csv
+client-board-*.json
+*.xlsx
+*.xls
+*.numbers
 .DS_Store
