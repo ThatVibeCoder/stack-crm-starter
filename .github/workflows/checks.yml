@@ -1,7 +1,7 @@
-# Runs the app's tests on GitHub's computers: on Linux each time a pull request is opened or updated, and on Windows, Mac
+# Runs the app's tests on GitHub's computers: on Linux when a pull request is opened or updated, and on Windows, Mac
 # and newer Nodes when someone starts it by hand (GitHub > Actions > Checks > Run workflow).
-# Who pays: public copies run free. Private copies use their owner's monthly allowance from GitHub. After that, runs stop
-# if there's no payment method on file. If there is one, GitHub charges it, up to any budget the owner has set.
+# Who pays: public copies run free. Private copies use their owner's monthly allowance from GitHub. After that, GitHub
+# can charge a payment method on file, unless the owner has set a budget that stops usage. With none on file, runs stop.
 # It has no real passwords or keys, can only read the code, and puts nothing online.
 name: Checks
 on:
