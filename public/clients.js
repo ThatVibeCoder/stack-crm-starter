@@ -1,5 +1,5 @@
 import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, openDialog, plain, toast, today } from './ui.js';
-import { get, post } from './server.js';
+import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
 import { VIEWS, address } from './views.js';
@@ -8,7 +8,7 @@ let clients = [];
 let main, me, shortcut, list;
 let searched = '';
 let drawn = '';           // what is on screen now, to tell whether anything changed
-let asked = 0;
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 export const clearSearch = () => { searched = ''; };
 
 export async function clientsScreen(container, person, view) {
@@ -42,8 +42,9 @@ function top() {
 export async function reload() {
   const here = main;
   const mine = ++asked;
-  const latest = await get('/clients');
-  if (mine !== asked || here !== main) return;
+  const latest = await getFresh('/clients');
+  if (mine < newest || here !== main) return;
+  newest = mine;
   clients = latest; // kept at once, so a click opens the newest version even before the redraw
   await handsOff();
   if (here === main && list?.isConnected && drawn !== state(clients)) redraw();

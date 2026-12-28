@@ -131,3 +131,62 @@ test('save someone and open them again at once: the new details show, even if th
   }
   assert.deepEqual(page.errors, []);
 });
+
+// Asks for the list now, but hands over those answers only when told to. Later ones come straight through.
+// Coming back to the window asks twice: once for the menu's counts and once for the screen.
+async function holdNextList(page, table) {
+  let letGo, got, asked = 0;
+  const until = new Promise((go) => { letGo = go; });
+  const ready = new Promise((go) => { got = go; });
+  await page.route(`**/api/${table}`, async (route) => {
+    if (route.request().method() !== 'GET' || ++asked > 2) { await route.fallback(); return; }
+    const response = await route.fetch();
+    if (asked === 2) got();
+    await until;
+    await route.fulfill({ response });
+  });
+  await comeBack(page);
+  await ready;
+  return { letGo: async () => { letGo(); await page.unrouteAll({ behavior: 'wait' }); await page.waitForTimeout(400); } };
+}
+
+test('a list asked for before a drag cannot put the card back when it arrives late', { skip }, async () => {
+  const page = await open('owner');
+  const lead = await api(page, 'POST', '/leads', { name: 'Late Answer', stage: 'Lost' });
+  await page.reload();
+  const card = page.locator('.card', { hasText: 'Late Answer' });
+  const inProposal = page.locator('.column[data-stage="Proposal"] .card', { hasText: 'Late Answer' });
+  await card.scrollIntoViewIfNeeded();
+  const from = await card.boundingBox();
+  const to = await page.locator('.column[data-stage="Proposal"]').boundingBox();
+  const held = await holdNextList(page, 'leads');
+  await page.mouse.move(from.x + 40, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, from.y + 20, { steps: 8 });
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await page.mouse.up();
+  await saved;
+  await inProposal.waitFor();
+  await held.letGo();
+  assert.equal(await inProposal.count(), 1, 'the card jumped back');
+  assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).stage, 'Proposal');
+});
+
+test('a list asked for before a save cannot bring the old details back', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  for (const [screen, table, target] of [['leads', 'leads', '.card .open'], ['clients', 'clients', '.row']]) {
+    await api(page, 'POST', `/${table}`, { name: `Before ${screen}` });
+    await page.goto(`${base}/#history`);
+    await page.goto(`${base}/#${screen}`);
+    await page.locator(target, { hasText: `Before ${screen}` }).waitFor();
+    const held = await holdNextList(page, table);
+    await page.locator(target, { hasText: `Before ${screen}` }).click();
+    await page.getByLabel('Name', { exact: true }).fill(`After ${screen}`);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator(target, { hasText: `After ${screen}` }).waitFor();
+    await held.letGo();
+    assert.equal(await page.locator(target, { hasText: `After ${screen}` }).count(), 1);
+    assert.equal(await page.locator(target, { hasText: `Before ${screen}` }).count(), 0);
+  }
+  assert.deepEqual(page.errors, []);
+});
