@@ -165,3 +165,53 @@ test('the one box that has to be filled in says so', { skip }, async () => {
     await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).tap();
   }
 });
+
+test('dragging a card back up is quick, and the outline stays in view', { skip }, async () => {
+  const page = await open('owner', 'leads', PHONE);
+  for (let i = 0; i < 26; i++) await api(page, 'POST', '/leads', { name: `Tall ${String(i).padStart(2, '0')}`, stage_id: 'stage-new' });
+  await page.reload();
+  const column = page.locator('.column[data-stage="stage-new"]');
+  await column.getByText('Tall 25').waitFor();
+  const grip = await column.locator('.card .grip').first().boundingBox();
+  const touch = await finger(page);
+  const x = grip.x + grip.width / 2;
+  await touch.down(x, grip.y + 20);
+  await touch.move(x, grip.y + 60);
+  await touch.move(x, await barTop(page) + 30);
+  await page.waitForFunction(() => scrollY > 500);
+  await page.evaluate(() => {
+    window.hidden = 0;
+    window.lost = 0; // how far the page jumped back down while going up
+    let before = scrollY;
+    const look = () => {
+      const slot = document.querySelector('.slot');
+      if (slot && slot.getBoundingClientRect().bottom <= document.getElementById('top').getBoundingClientRect().bottom) window.hidden++;
+      window.lost += Math.max(0, scrollY - before);
+      before = scrollY;
+      if (document.body.classList.contains('dragging')) requestAnimationFrame(look);
+    };
+    look();
+  });
+  await touch.move(x, 70);
+  await page.evaluate(() => { window.lost = 0; });
+  await page.waitForFunction(() => scrollY === 0);
+  assert.equal(await page.evaluate(() => window.hidden), 0, 'the outline never goes behind the top bar');
+  assert.ok(await page.evaluate(() => window.lost) < 30, 'the page never jumps back down');
+  await touch.up();
+  assert.deepEqual(page.errors, []);
+});
+
+test('with very large text, every screen still fits and the bar stays at the bottom', { skip }, async () => {
+  for (const width of [390, 320]) {
+    const page = await open('owner', 'leads', { ...PHONE, viewport: { width, height: 844 } });
+    await page.addInitScript(() => addEventListener('DOMContentLoaded', () => { document.documentElement.style.webkitTextSizeAdjust = '200%'; }));
+    await page.reload();
+    for (const [address, name] of [['leads', 'Leads'], ['clients', 'Clients'], ['client/client-4', 'Dev Hart'], ['history', 'History'], ['team', 'Team'], ['trash', 'Trash']]) {
+      await page.goto(`${base}/#${address}`);
+      await heading(page, name);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${address} is too wide at ${width}`);
+      const box = await page.locator('#bar').boundingBox();
+      assert.ok(box.y + box.height <= 845, `the bar is off the screen on ${address} at ${width}`);
+    }
+  }
+});

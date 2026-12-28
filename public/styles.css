@@ -99,7 +99,7 @@ main { padding: 28px; }
 .screen:not(.leads) { max-width: 1000px; margin: 0 auto; }
 .heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .heading p { margin: 4px 0 0; }
-.actions { display: flex; gap: 8px; align-items: center; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .actions select { width: auto; }
 .show-all { padding: 8px; }
 
@@ -125,6 +125,7 @@ main { padding: 28px; }
 .slot { border: 2px dashed #a9b7d3; border-radius: 10px; flex: none; }
 .dragging :is(#side, #bar) { pointer-events: none; }
 .dragging, .dragging * { cursor: grabbing !important; }
+:root:has(.dragging) { overflow-anchor: none; } /* or the browser scrolls back a little each time the outline moves */
 
 .filters { display: grid; grid-template-columns: 1fr 180px; gap: 10px; margin-bottom: 14px; }
 .list { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
