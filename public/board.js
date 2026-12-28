@@ -1,7 +1,7 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
 import { button, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { getFresh, isSaving, patch } from './server.js';
-import { openRecord } from './form.js';
+import { getFresh, isSaving, newestOf, patch } from './server.js';
+import { openRecord, sayIfInTrash } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
 import { stageOf } from './stages.js';
@@ -161,12 +161,14 @@ function pickUp(event, node, lead) {
   for (const [type, run] of Object.entries(handlers)) addEventListener(type, run);
 }
 
-async function drop(lead, { stageId, before }) {
-  const column = inStage(stageId).filter((other) => other.id !== lead.id);
+async function drop(shown, { stageId, before }) {
+  const column = inStage(stageId).filter((other) => other.id !== shown.id);
   const index = before ? column.findIndex((other) => other.id === before) : column.length;
-  const neighbors = visible(lead.stage_id);
-  const wasNext = neighbors[neighbors.findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
-  if (stageId === lead.stage_id && before === wasNext) { render(); return; } // dropped where it started
+  const neighbors = visible(shown.stage_id);
+  const wasNext = neighbors[neighbors.findIndex((other) => other.id === shown.id) + 1]?.id ?? null;
+  if (stageId === shown.stage_id && before === wasNext) { render(); return; } // dropped where it started
+  const lead = newestOf(shown);
+  if (sayIfInTrash(lead)) { render(); return; }
 
   const low = column[index - 1]?.position ?? (column[index]?.position ?? 1024) - 1024;
   const high = column[index]?.position ?? low + 2048;

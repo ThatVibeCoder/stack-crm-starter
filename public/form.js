@@ -1,6 +1,6 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
 import { button, catchUpAfterSave, closeDialog, el, keepKeyboard, leaveDialog, openDialog, toast } from './ui.js';
-import { get, isSaving, patch, post, saved as savesDone } from './server.js';
+import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
@@ -40,10 +40,16 @@ export async function whenSaved(table, record, run) {
   } catch (error) { if (waiting()) { closeDialog(); toast(error.message, true); } }
 }
 
+// For one we moved to Trash ourselves, still on screen until the list arrives.
+export function sayIfInTrash(record) {
+  if (record.deleted_at) toast(`${record.name} is in Trash. You can restore it there.`);
+  return Boolean(record.deleted_at);
+}
+
 // `stale`: the record may be older than the last save.
 export function openRecord(table, record, { stale, ...options }) {
   if (record.id && (stale || isSaving(record.id))) whenSaved(table, record, (latest) => openForm(table, latest, options));
-  else openForm(table, record, options);
+  else if (!sayIfInTrash(newestOf(record))) openForm(table, newestOf(record), options);
 }
 
 // `just` asks for a few of the boxes, in that order, such as only the next step and its date.

@@ -30,6 +30,11 @@ const savesOf = (id) => [...sending].filter(([, path]) => path.split('/').includ
 export const isSaving = (id) => savesOf(id).length > 0;
 export async function saved(id) { while (isSaving(id)) await Promise.allSettled(savesOf(id)); }
 
+// The newest copy each of our own saves brought back. Until its list arrives, a screen can still hold the one from before,
+// and using that would blame "someone else" for what this person just did. A change by someone else is never in here, so it is still caught.
+const ours = new Map();
+export const newestOf = (record) => { const mine = ours.get(record.id); return mine?.version > record.version ? mine : record; };
+
 // A list that was asked for before a save, but arrives after it, shows the old details, and the save looks lost.
 // So wait a moment for saves on their way, and if anything was saved in the meantime, ask again.
 // A slow save must not hold up the screen, though: after 2 seconds show what there is, and refresh when it ends.
@@ -76,6 +81,7 @@ async function send(method, path, body) {
   if (!response.ok || data === null) {
     throw new ServerError(data?.error ?? "The app didn't answer properly. Refresh and check before trying again.", response.status, data ?? {});
   }
+  if (method !== 'GET' && data.id && !(ours.get(data.id)?.version > data.version)) ours.set(data.id, data);
   // Something may have been saved, so the menu counts again.
   if (method !== 'GET') dispatchEvent(new Event('saved'));
   return data;
