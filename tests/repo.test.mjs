@@ -30,29 +30,34 @@ function put(folder, name, contents = 'x') {
   writeFileSync(join(folder, name), contents);
 }
 
-// A full copy says what it is at the top. If that part is gone, its rows still give it away: only a
-// full copy has both of these, and the app's code never writes them in quotes with a colon.
-function looksLikeFullCopy(contents) {
-  const text = contents.toString('latin1').replaceAll('\0', ''); // also reads files saved as UTF-16
-  return /"format"\s*:\s*"client-board-export/.test(text) || (/"account_id"\s*:/.test(text) && /"staff_notes"\s*:/.test(text));
+// A full copy says what it is at the top. If that part is gone, its rows still give it away. Either
+// way there must be a real row, with the date it was made, so a list of field names is fine.
+// A zip can't be read here, so every zip counts, whatever its name. Excel files are zips too.
+function couldHoldClients(contents) {
+  const raw = contents.toString('latin1');
+  if (/^PK(\x03\x04|\x05\x06|\x07\x08)/.test(raw)) return true;
+  const text = raw.replaceAll('\0', ''); // also reads files saved as UTF-16
+  return /"created_at"\s*:\s*"\d{4}-/.test(text)
+    && (/"format"\s*:\s*"client-board-export/.test(text) || (/"account_id"\s*:\s*"/.test(text) && /"staff_notes"\s*:\s*"/.test(text)));
 }
 
 // Everything git has saved or staged, plus everything the next save would pick up.
-function fullCopiesIn(folder, scratch) {
+function clientFilesIn(folder, scratch) {
   git(folder, 'checkout-index', '--all', '--force', `--prefix=${scratch.replaceAll('\\', '/')}/`);
   const files = names(git(folder, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'));
   return files.filter((name) => [scratch, folder].some((place) => {
     const path = join(place, name);
-    return lstatSync(path, { throwIfNoEntry: false })?.isFile() && looksLikeFullCopy(readFileSync(path));
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() && couldHoldClients(readFileSync(path));
   }));
 }
 
 const BLOCKED = [
   'client-board-2026-12-28.json', 'client-board-2026-12-28 (1).json', 'client-board-2026-12-29.JSON',
   'client-board-2026-12-28.json.crdownload', 'client-board-2026-12-28.json.part', 'client-board-2026-12-28.json.zip',
+  'CLIENT-BOARD-2026-12-28 (1).JSON', 'clients-2026-12-28.json', 'clients-2026-12-28.csv.TMP', 'Clients-2026-12-29.CSV.bak',
   'one.csv', 'two.CSV', 'three.Csv', 'one.tsv', 'two.TSV', 'one.tab', 'one.xls', 'two.XLS', 'one.xlsx', 'two.XLSX', 'one.xlsm', 'one.xlsb',
   'one.xlt', 'one.xltx', 'one.xltm', 'one.ods', 'two.ODS', 'one.fods', 'one.ots', 'one.numbers', 'two.Numbers',
-  'one.zip', 'two.ZIP', 'one.7z', 'one.rar', 'one.tar', 'one.tar.gz', 'one.tgz', 'Unconfirmed 123.crdownload', 'one.download', 'one.part', 'one.partial',
+  'one.zip', 'two.ZIP', 'one.7z', 'one.rar', 'one.tar', 'one.tar.gz', 'one.tgz', 'Unconfirmed 123.crdownload', 'one.download', 'one.part', 'one.partial', 'one.tmp',
   'public/clients.csv', 'notes/deep/clients.XLSX', 'backups/anything.sql',
 ];
 const ALLOWED = ['public/example-clients.csv', 'package.json', 'wrangler.jsonc', 'scripts/made-up-data.sql', 'migrations/0002_next.sql', 'public/logo.png', 'CHANGES.md'];
@@ -70,7 +75,7 @@ for (const ignoreCase of ['false', 'true']) {
   });
 }
 
-test('a full copy is found whatever it is called', { skip: noGit }, async (t) => {
+test('a full copy or a zip is found whatever it is called', { skip: noGit }, async (t) => {
   const app = await openApp();
   let copy;
   try { copy = (await app.owner.post('/export', {})).body; } finally { await app.close(); }
@@ -86,13 +91,17 @@ test('a full copy is found whatever it is called', { skip: noGit }, async (t) =>
     'only-clients.json': JSON.stringify(copy.tables.clients),
     'utf-16.txt': Buffer.from(text, 'utf16le'),
     'staged-then-emptied.json': text,
+    'zipped.txt': Buffer.from('PK\x03\x04 and the rest'),
   };
   for (const [name, contents] of Object.entries(found)) put(folder, name, contents);
-  put(folder, 'fine.json', '{"format":"something else","clients":[]}');
+  const fields = ['account_id', 'staff_notes', 'created_at'];
+  put(folder, 'fine-1.json', JSON.stringify(Object.fromEntries(fields.map((name) => [name, { type: 'string' }]))));
+  put(folder, 'fine-2.json', JSON.stringify({ format: copy.format, ...Object.fromEntries(fields.map((name) => [name, 'TEXT'])) }));
+  put(folder, 'fine-3.txt', 'PK is short for primary key');
   git(folder, 'add', '--all');
   put(folder, 'staged-then-emptied.json', '');
   put(folder, 'not-added-yet.json', text);
-  assert.deepEqual(fullCopiesIn(folder, throwaway(t)), [...Object.keys(found), 'not-added-yet.json'].sort());
+  assert.deepEqual(clientFilesIn(folder, throwaway(t)), [...Object.keys(found), 'not-added-yet.json'].sort());
 });
 
 test('no real clients are in this folder\'s git', { skip: noGit }, (t) => {
@@ -101,6 +110,6 @@ test('no real clients are in this folder\'s git', { skip: noGit }, (t) => {
     + 'so ask Claude to take it out of those too. If it was already pushed, treat it as seen by anyone who can open that repo.';
   const byName = names(git(ROOT, 'ls-files', '-z', '--cached', '--ignored', '--exclude-per-directory=.gitignore'));
   assert.equal(byName.length, 0, `Git is keeping files that could hold real clients: ${byName.join(', ')}\n${help}`);
-  const byContents = fullCopiesIn(ROOT, throwaway(t));
-  assert.equal(byContents.length, 0, `A full copy of your clients is about to be saved, or already is, in git: ${byContents.join(', ')}\n${help}`);
+  const byContents = clientFilesIn(ROOT, throwaway(t));
+  assert.equal(byContents.length, 0, `These are in git, or about to be, and look like a full copy of your clients or a zip that could hold one: ${byContents.join(', ')}\n${help}`);
 });

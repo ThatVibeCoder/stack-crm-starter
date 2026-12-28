@@ -10,10 +10,13 @@ backups/
 # Files that could hold real clients. [cC] matches small and capital letters, because
 # git on some computers treats .CSV and .csv as different. tests/repo.test.mjs checks this list.
 # Full copies from the app, also zipped or half downloaded:
-client-board-*.[jJ][sS][oO][nN]
-client-board-*.[jJ][sS][oO][nN].*
+[cC][lL][iI][eE][nN][tT]-[bB][oO][aA][rR][dD]-*.[jJ][sS][oO][nN]
+[cC][lL][iI][eE][nN][tT]-[bB][oO][aA][rR][dD]-*.[jJ][sS][oO][nN].*
+[cC][lL][iI][eE][nN][tT][sS]-*.[jJ][sS][oO][nN]
+[cC][lL][iI][eE][nN][tT][sS]-*.[jJ][sS][oO][nN].*
 # Spreadsheets:
 *.[cC][sS][vV]
+*.[cC][sS][vV].*
 *.[tT][sS][vV]
 *.[tT][aA][bB]
 *.[xX][lL][sS]
@@ -35,7 +38,9 @@ client-board-*.[jJ][sS][oO][nN].*
 *.[dD][oO][wW][nN][lL][oO][aA][dD]
 *.[pP][aA][rR][tT]
 *.[pP][aA][rR][tT][iI][aA][lL]
-# The app's own made-up example:
+*.[tT][mM][pP]
+# The app's own made-up example. Git skips blocked files without saying so. To allow another
+# made-up file, add a line like this one for it, below everything above:
 !public/example-clients.csv
 
 .DS_Store
