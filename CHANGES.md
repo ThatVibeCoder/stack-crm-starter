@@ -1,14 +1,7 @@
-# Changes
-Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
-folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
+# Changes to the template
+Newest first. This is what changed in Stack CRM itself. What you changed in your own copy goes in NOTES.md.
 
-## 1. A menu down the side (December 28, 2026)
-- The menu moved from the top to the side. It folds to icons, and slides in on a phone.
-- Shortcuts with counts: Due soon, No next step, Active, Renewing soon, Paused, Past.
-- Find anyone from any screen: press `/` or use the search box in the menu.
-- Add a lead or client from any screen with the plus button.
+Your copy never updates itself. When there is a newer version, its steps are written here.
 
-For Claude: screens only. No database, login or package change.
-New: `public/sidebar.js`, `views.js`, `find.js`, `icons.js`, `tests/menu.test.mjs`.
-Changed: `public/app.js`, `board.js`, `clients.js`, `server.js`, `index.html`, `styles.css`.
-Addresses now hold the shortcut, like `#leads/due`.
+## 0.1.0
+The first version.
