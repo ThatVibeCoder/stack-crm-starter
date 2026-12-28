@@ -1,11 +1,12 @@
 // The shortcuts under Leads and Clients. The menu counts them and the screens show them,
 // from the same rule, so a count always matches its list.
 import { today } from './ui.js';
+import { stageOf } from './stages.js';
 
 const DUE_DAYS = 7;
 const RENEW_DAYS = 60;
 
-export const inPlay = (lead) => !['Won', 'Lost'].includes(lead.stage);
+export const inPlay = (lead) => stageOf(lead).kind === 'open';
 
 function inDays(count) {
   const date = new Date();
@@ -29,6 +30,7 @@ export const VIEWS = {
 // "#clients/paused" is the Clients screen showing the Paused shortcut.
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
+  if (name === 'client') return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' }; // "#client/<id>" is one client's page
   if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };
   return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };
 }
