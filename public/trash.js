@@ -1,15 +1,34 @@
-import { ask, button, el, heading, keepKeyboard, moment, toast } from './ui.js';
-import { get, post } from './server.js';
+import { ask, button, el, handsOff, heading, keepKeyboard, moment, toast } from './ui.js';
+import { get, isSaving, newestOf, post } from './server.js';
 import { stageOf } from './stages.js';
 
-export async function trashScreen(main, me) {
+let main, me;
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
+
+export async function trashScreen(container, person) {
+  main = container; me = person;
+  await load();
+}
+
+async function load() {
+  const here = main;
+  const mine = ++asked;
   const { items } = await get('/trash');
+  if (mine < newest) return;
+  newest = mine;
+  await handsOff();
+  if (mine === newest && here === main) draw(items);
+}
+
+// They may have left and come back while something was saving, so this is for whichever Trash is open now.
+async function again() {
+  if (!location.hash.startsWith('#trash')) return;
+  await load();
+  keepKeyboard();
+}
+
+function draw(items) {
   const isOwner = me.role === 'owner';
-  const again = async () => {
-    if (!location.hash.startsWith('#trash')) return;
-    await trashScreen(main, me);
-    keepKeyboard();
-  };
   const forever = 'This can\'t be undone in the app. Their details are blanked in the history too.';
 
   main.replaceChildren(
@@ -28,6 +47,7 @@ export async function trashScreen(main, me) {
           await again();
         }), 'danger-text'),
         button('Restore', async () => {
+          if (isSaving(item.id) || newestOf(item) !== item) { toast(`${item.name} is already on the way back.`); return; }
           await post(`/${item.type}/${item.id}/restore`, { version: item.version });
           toast(`${item.name} is back.`);
           await again();
