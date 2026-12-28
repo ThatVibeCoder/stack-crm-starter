@@ -1,9 +1,9 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, el, openDialog, toast } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, el, leaveDialog, openDialog, toast } from './ui.js';
 import { patch, post } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
-import { savedMessage } from './views.js';
+import { address, savedMessage } from './views.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -78,7 +78,9 @@ export function openRecord(table, record, { stages, onSaved }) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, grid, el('div', { class: 'form-end stay' },
+  } }, warning, record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
+  } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
     !isNew && button('Move to Trash', async () => {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
       closeDialog();

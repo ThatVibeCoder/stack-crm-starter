@@ -25,7 +25,7 @@ export function historyList(only) {
       box.append(next);
     }
   }
-  more().catch((error) => box.append(el('p', { class: 'quiet' }, error.message)));
+  box.loaded = more().then(() => true, (error) => { box.append(el('p', { class: 'quiet' }, error.message)); return false; });
   return box;
 }
 

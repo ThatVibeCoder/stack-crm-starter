@@ -61,9 +61,10 @@ export function keepFocus(box, redraw) {
   const id = on?.closest('[data-id]')?.dataset.id;
   const label = on?.textContent;
   redraw();
-  if (!on || on.isConnected) return;
+  if (!on || document.activeElement === on) return;
+  if (on.isConnected) { on.focus({ preventScroll: true }); return; }
   const person = id && [...box.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id);
-  const same = id ? (person?.matches('button') ? person : person?.querySelector('button')) : [...box.querySelectorAll('.heading :is(button, a)')].find((node) => node.textContent === label);
+  const same = id ? (person?.matches('button, a') ? person : person?.querySelector('button, a')) : [...box.querySelectorAll('button, a')].find((node) => node.textContent === label);
   same?.focus({ preventScroll: true });
 }
 
@@ -81,6 +82,7 @@ export function openDialog(title, content, isDirty = () => false) {
   const dialog = document.getElementById('dialog');
   document.body.append(document.getElementById('toast'));
   const mayClose = () => !isDirty() || confirm('Close without saving what you typed?');
+  dialog.mayClose = mayClose;
   dialog.oncancel = (event) => { if (!mayClose()) event.preventDefault(); };
   dialog.replaceChildren(
     el('div', { class: 'dialog-top' }, el('h2', { id: 'dialog-title' }, title),
@@ -88,6 +90,13 @@ export function openDialog(title, content, isDirty = () => false) {
     el('div', { class: 'dialog-body' }, content),
   );
   if (!dialog.open) dialog.showModal();
+}
+// For a link inside a dialog: closes it, unless they'd rather keep what they typed.
+export function leaveDialog() {
+  const dialog = document.getElementById('dialog');
+  if (!dialog.mayClose()) return false;
+  closeDialog();
+  return true;
 }
 export function closeDialog() {
   document.body.append(document.getElementById('toast'));

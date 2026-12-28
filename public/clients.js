@@ -9,7 +9,10 @@ let main, me, shortcut, list;
 let searched = '';
 let drawn = '';           // what is on screen now, to tell whether anything changed
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
-export const clearSearch = () => { searched = ''; };
+let opened = '';           // whose page they went to, so coming back lands on the same row
+export const clearSearch = () => { searched = ''; opened = ''; };
+// Where "back" goes from a client's page: the list they came from.
+export const lastList = () => ({ href: address('clients', shortcut), label: VIEWS.clients[shortcut]?.title ?? VIEWS.clients[shortcut]?.label ?? 'All clients' });
 
 export async function clientsScreen(container, person, view) {
   main = container; me = person; shortcut = view;
@@ -25,6 +28,9 @@ export async function clientsScreen(container, person, view) {
         [['', 'Every status'], ...Object.entries(VIEWS.clients).map(([key, { label }]) => [key, label])].map(([key, label]) => el('option', { value: key, selected: key === view }, label)))),
     list);
   draw();
+  const row = opened && [...list.children].find((node) => node.dataset.id === opened);
+  if (row) { row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true }); }
+  opened = '';
 }
 
 const inView = () => clients.filter(VIEWS.clients[shortcut]?.has ?? (() => true));
@@ -35,7 +41,7 @@ function top() {
   const isOwner = me.role === 'owner';
   return heading(view ? view.title ?? view.label : 'Clients', `${view?.about ? `${view.about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
     isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
-    button('Add client', () => edit({}), 'main'));
+    button('Add client', add, 'main'));
 }
 
 // Gets the latest without losing the search, the scroll, a click or the row someone is on.
@@ -45,17 +51,13 @@ export async function reload() {
   const latest = await getFresh('/clients');
   if (mine < newest || here !== main) return;
   newest = mine;
-  clients = latest; // kept at once, so a click opens the newest version even before the redraw
+  clients = latest;
   await handsOff();
   if (here === main && list?.isConnected && drawn !== state(clients)) redraw();
 }
 const redraw = () => keepFocus(main, () => { main.querySelector('.heading').replaceWith(top()); draw(); });
 
-const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
-  // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
-  if (saved && clients.some((other) => other.id === saved.id)) { clients = clients.map((other) => (other.id === saved.id ? saved : other)); if (list?.isConnected) redraw(); }
-  return reload();
-} });
+const add = () => openRecord('clients', {}, { stages: me.stages, onSaved: reload });
 
 // The date counts too: overnight, someone can become late without being changed.
 const state = (rows) => today() + JSON.stringify(rows);
@@ -69,7 +71,7 @@ function draw() {
     list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', 'data-id': client.id, onclick: () => edit(clients.find((other) => other.id === client.id) ?? client) },
+  list.replaceChildren(...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
     el('span', { class: 'service' }, client.service),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
