@@ -1,114 +1,126 @@
-# Putting it online
+<!-- DRAFT, December 28, 2026. `npm run check`, `practice:setup` and `real:setup` are planned, not built. Nobody has done steps 3 to 7. -->
+# Setting it up
 
-Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first.
+Easiest: open this folder in Claude Code and type `/setup`, or in Codex and type `$setup`. It takes you through this page one
+step at a time. You can stop anywhere: do the same thing next time and it carries on.
 
-**What has been checked:** everything on your own computer. **Nobody has clicked through steps 2 to 8 with this app.**
-They come from Cloudflare's own guides, read on December 28, 2026. Buttons may have moved. If a screen doesn't match, stop
-and ask Claude to look up the current page.
+**What you'll have:** a web address where your team signs in with their email and sees your leads and clients. The accounts,
+the database and any bills are yours.
 
-**Cost:** Cloudflare's free plan covers a small team (Access is free up to 50 people). Turning on the login asks for a
-card, even on the free plan. If a screen shows a price, stop and read it before you agree.
+**You need:** a GitHub account, a Cloudflare account, a Neon account, and Claude Code or Codex. Cloudflare asks for a card, even on
+its free plan. If a screen shows a price, stop and read it before you agree.
+
+**What has been checked:** everything on your own computer. **Not steps 3 to 7.** They come from the companies' own guides,
+read on December 28, 2026. Buttons may have moved. If a screen doesn't match, stop and ask Claude or Codex to look up the
+current page.
+
+**Where am I?** `npm run check` says what's done and names the next step. It changes nothing.
 
 ## 1. Try it on your computer
-Run `npm start`, then `npm test` in a second window.
-**You should see:** the board opens with made-up leads, and the tests end with `fail 0` and `skipped 0`.
+Run `npm start`, then `npm test` in a second window. Click around: these are made-up people, so you can't break anything.
+**You should see:** the board opens, and the tests end with `fail 0` and `skipped 0`.
 
-## 2. Connect your computer to Cloudflare
-Run `npx wrangler login`. A browser page opens. Choose the right account and allow it.
-**You should see:** "Successfully logged in". Check the account name with `npx wrangler whoami`.
+This is a fine place to stop for the day.
 
-## 3. Choose your workers.dev name, then make two databases
-Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
-goes in every address you publish. To pick your own, select **Change** next to **Your subdomain**. If you already have a live
-app at a workers.dev address, leave the name alone: changing it changes that app's address too.
-**You should see:** a name ending in `.workers.dev`. Without one, step 4 stops and sends you back here.
+## 2. Say what your business is
+Claude or Codex asks a few questions and writes the answers in [BUSINESS.md](BUSINESS.md): your name, what you sell, how a
+lead becomes a client, and who's on the team. No clients in it.
 
-Now the databases:
+## 3. Make your databases, at Neon
+A database is where your leads and clients are kept. You make two: one for practice, one for real.
+1. Sign up at [console.neon.tech](https://console.neon.tech). The free plan doesn't ask for a card.
+2. Choose **New Project**. Name it `practice`, pick the region nearest you, leave **Postgres database** on and **Neon Auth** off, then **Create project**.
+3. Choose **Connect**, leave **Connection pooling** on, and copy the address. It starts with `postgresql://`.
+4. Save it in your password manager, named "practice".
+5. Do 2 to 4 again, with the name `real`.
+
+**Each address has its password in it.** Paste it only in your own Terminal window, when a command asks. Never in a chat, a file or
+GitHub. If Neon offers to connect to Claude or Codex, say no.
+
+## 4. Make your Cloudflare account
+Cloudflare runs the app and checks who may come in.
+1. Sign up at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Open **Workers & Pages**. The first visit sets up a name ending in `.workers.dev`, which goes in your web address. To pick your own,
+   select **Change** next to **Your subdomain**. If you already have an app at a workers.dev address, leave it alone: changing it changes that app's address too.
+3. Open **Zero Trust**. Choose a team name and the **Free** plan, and enter a card.
+4. **Zero Trust > Integrations > Identity providers > Add new identity provider > One-time PIN.** This emails your team a code to sign in with.
+
+## 5. Put practice online
+Claude or Codex has a fresh agent check the app, then saves it to git. Then, **in your own Terminal window**, not inside Claude Code or Codex:
 ```
-npx wrangler d1 create client-board-practice --update-config=false
-npx wrangler d1 create client-board-real --update-config=false
+npm run practice:setup
 ```
-The second one has to be typed by you: Claude is blocked from touching anything called real.
-**You should see:** a `database_id` after each one. In `wrangler.jsonc`, put the first in place of
-`PASTE-PRACTICE-DATABASE-ID` and the second in place of `PASTE-REAL-DATABASE-ID`. They must be different.
+It asks for the practice database's address (nothing shows as you paste), your email, your name and your business name. Then it:
+1. fills the database, and puts the app online, closed to everyone
+2. waits while you turn on the login:
+   - **Workers & Pages > stack-crm-practice > Access > Protect this Worker behind Access.** Choose **All traffic**, then **Cloudflare account**, then **Apply Access**.
+     Only this one: "Protect all Workers" would put a login on your other sites.
+   - **Zero Trust > Access controls > Applications > Edit** on the new one. Change its policy: action **Allow**, include **Emails**, and list
+     each teammate's exact email. Not "Email domain" with gmail.com: that lets in everyone with a Gmail address. Make sure **One-time PIN** is on.
+3. connects the app to that login, puts it online again, and checks that a stranger is turned away
 
-## 4. Fill the practice database and publish it, closed
-```
-npm run practice:db
-npm run practice:owner
-npm run practice:deploy
-```
-The middle one asks for the email you'll sign in with, your name and your business name. If Claude runs it, it needs them
-on the same line: `npm run practice:owner -- you@example.com "Your Name" "Your Business"`.
-**You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
-app is closed to everybody, you too.
+**You should see:** "a signed-out visitor is sent to the login page". Your browser opens twice, to allow each publish. If it
+stops, run the same command again: it skips what's done.
 
-## 5. Turn on Cloudflare's login
-1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Zero Trust**. The first time, choose a team name and
-   the **Free** plan, and enter a card.
-2. **Zero Trust > Integrations > Identity providers > Add new identity provider > One-time PIN.** Without this, people
-   need their own Cloudflare account to sign in.
-3. **Workers & Pages > client-board-practice > Access > Protect this Worker behind Access.** Choose **All traffic**. For
-   the policy choose **Cloudflare account** for now, then **Apply Access**.
-   - Protect only this one. Don't use "Protect all Workers": it would put a login on your other sites.
-   - Don't choose "Email domain" with gmail.com. That lets in everyone with a Gmail address.
-4. **Zero Trust > Access controls > Applications**, then **Edit** on the new one. Change its policy: action **Allow**,
-   include **Emails**, and list each teammate's exact email. Under login methods, make sure **One-time PIN** is on.
-
-**You should see:** the address now shows a Cloudflare sign-in page that offers to email a code.
-
-## 6. Tell the app about the login
-1. On that same application, under **Additional settings**, copy the **Application Audience (AUD) Tag**. In
-   `wrangler.jsonc`, put it in place of `PASTE-PRACTICE-AUD`.
-2. Find your team name in **Zero Trust > Settings**. Put `https://your-team-name.cloudflareaccess.com` in place of
-   `PASTE-TEAM-DOMAIN`, in both spots, with no slash at the end.
-3. Run `npm run practice:deploy`.
-
-**You should see:** "a signed-out visitor is sent to the login page". Open the address, sign in with the emailed code, and
-you're on an empty board. Neither code is a password, so both are fine to save to GitHub.
-
-## 7. Check practice
-Use made-up people only.
+**Now check it,** at the address it shows. Made-up people only.
 
 | Do this | You should see |
 |---|---|
 | Open the address in a private window | The sign-in page, never the board |
 | Try an email that isn't on the list | No code arrives (the page says one was sent either way) |
-| Add an email to the login list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
-| Sign in as staff | No Import, Export or Team |
+| Add an email to the list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
+| Sign in as someone on your staff | No Import, Export or Team |
 | Drag a card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
-| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens |
-| Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
+| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and counts that match the Clients and Leads screens |
+| Add a client called TEST ZEBRA | It's in practice. After step 6, check it is not in real |
 
-## 8. The real one
-**You type these yourself**, in your own terminal window. Each asks you to type `yes, change the real one`.
-Save your work to git first: the last command won't run without it.
+## 6. Put the real one online
+The same, with the real database's address, once everything in step 5 passes. Save to git first, or it stops. It also asks you to
+type `yes, change the real one`. If it says this computer has another Cloudflare sign-in, run the command it shows you, then try again.
 ```
-npm run real:db
-npm run real:owner
-npm run real:deploy
+npm run real:setup
 ```
-Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag. Save to git, run
-`npm run real:deploy` again, and do the first five checks in step 7 on the real address.
+Turn on the login for **stack-crm-real** when it waits, the same way.
 
-**Only now add real clients.** Start with five.
+## 7. Check the real one
+Use made-up people. All of these, and all of step 5's, have to pass before a real client goes in.
+
+| Do this | You should see |
+|---|---|
+| Open the address in a private window | The sign-in page, never the board |
+| Try an email that isn't on the list | No code arrives (the page says one was sent either way) |
+| Add an email to the list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
+| Sign in as someone on your staff | No Import, Export or Team |
+| Look for TEST ZEBRA | It isn't here |
+| Add a made-up client, and refresh | It stays |
+
+Take the extra email off the list, and put the made-up client in Trash. **Now add your real clients.** Start with five.
 
 ## Looking after it
+- **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
+  `npm run real:deploy`. The app stays closed if it is newer than its database, and the publish stops if a change is waiting.
+  Publishing asks for the address only the first time, or after you've run a database command. If you have a new database, or
+  changed its password, run `npm run real:new-address` instead.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
-  compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside Cloudflare and GitHub.
-- **Once a month:** ask Claude to update the packages, and try the update on practice first.
+  compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
+- **Once a month:** ask Claude or Codex to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
-  works at once, even if they're still signed in.
+  works at once, even if they're still signed in. If they ever had the real database's address, change its password at the
+  database company, then run `npm run real:new-address` and paste the new one.
+- **Backups have real clients in them:** `real:db` saves one before it changes anything, in a folder called `stack-crm-backups` in your
+  home folder. Only you can open it, and the command prints where it is. Don't move it into the app's folder or let an agent
+  read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.
 
 ## Getting data back
 1. **One client or lead:** the Trash screen.
-2. **Everything, to an earlier minute:** Cloudflare keeps 7 days on the free plan and 30 on paid. This throws away everyone's
-   work since that minute, so export a full copy first. You run it yourself:
-   `npx wrangler d1 time-travel restore client-board-real --env real --timestamp=2027-01-05T15:00:00-05:00`
-   Write down the "undo" bookmark it prints.
-3. **From a Friday copy, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
-   everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
-   file to begin with, so compare the date and the counts it prints with what you expect. Ask Claude to walk you through loading that into a new database. It never
-   goes into one that already has data.
+2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan: 6 hours on Neon's free one. This throws away
+   everyone's work since then, so export a full copy first. Ask Claude or Codex to look up Neon's current page for restoring, and do the clicks yourself.
+   If the app then says it is newer than its database, run the command it shows you.
+3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
+   everything in the file can be restored, and writes a `.sql` file in `stack-crm-backups` in your home folder. It can't tell if someone was missing from the
+   file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
+   database, and the `real:load` command that restore-check printed. It never goes into one that already has a business in it.
+   Last, run `npm run real:new-address` and paste the NEW database's address. Until then the app still uses the old one.
+   Then delete the `.sql` file: it has every client in it.
