@@ -1,6 +1,6 @@
 // One client's page: what's next, their details, their leads and their history.
-import { button, day, el, handsOff, heading, keepFocus, money, today } from './ui.js';
-import { get, getFresh } from './server.js';
+import { ask, button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
+import { get, getFresh, patch } from './server.js';
 import { openRecord } from './form.js';
 import { historyList } from './history.js';
 import { lastList } from './clients.js';
@@ -33,7 +33,7 @@ export async function reload() {
   keepFocus(main, draw);
   if (!client || !older) return;
   // Something changed, so the history has a new line. Swap it in once it has loaded.
-  const fresh = historyList({ type: 'client', id });
+  const fresh = theirHistory();
   if (await fresh.loaded && here === main && past === older) { past = fresh; older.replaceWith(fresh); }
 }
 
@@ -45,11 +45,30 @@ const editClient = () => openRecord('clients', client, { stages: me.stages, onSa
   if (saved.id === id) { client = saved; keepFocus(main, draw); }
   return again();
 } });
-const editLead = (lead) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, onSaved: (saved) => {
+const editLead = (lead, startAt) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, startAt, onSaved: (saved) => {
   if (location.hash !== `#client/${id}`) return undefined;
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
+const finish = (lead) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async () => {
+  const here = main;
+  let saved;
+  // Uses the version they were looking at, so it can never finish a newer step they haven't seen.
+  try { saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: { next_step: '', next_step_date: '' } }); } catch (error) {
+    closeDialog();
+    if (here === main && main.isConnected) again().catch(() => {});
+    throw error;
+  }
+  closeDialog();
+  toast('Done.');
+  if (here !== main || !main.isConnected) return;
+  leads = leads.map((other) => (other.id === saved.id ? saved : other));
+  draw();
+  document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+  await catchUpAfterSave(again);
+}, { look: 'main' });
+const stepName = (lead) => lead.next_step || 'Next step';
+const theirHistory = () => historyList([{ type: 'client', id }, ...leads.map((lead) => ({ type: 'lead', id: lead.id }))]);
 // What was just saved is already on screen. Still ask, because the history has a new line.
 const again = () => { drawn = ''; return reload(); };
 
@@ -64,7 +83,7 @@ function draw() {
       : heading('No client here', 'They may have been deleted for good, or the link is wrong.'));
     return;
   }
-  past ??= historyList({ type: 'client', id });
+  past ??= theirHistory();
   main.replaceChildren(backLink,
     heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', editClient, 'main')),
     panel("What's next", next(), 'next-up'),
@@ -78,14 +97,17 @@ const nothing = (text) => el('p', { class: 'quiet' }, text);
 // The next steps from their leads, soonest first, then their renewal. A date that has passed says so.
 function next() {
   const several = leads.length > 1;
-  const steps = leads.filter((lead) => stageOf(lead).kind !== 'lost' && (lead.next_step || lead.next_step_date))
-    .sort((a, b) => (a.next_step_date || '9999').localeCompare(b.next_step_date || '9999') || a.name.localeCompare(b.name))
-    .map((lead) => ({ what: lead.next_step || 'Next step', date: lead.next_step_date, by: 'By', from: (several || lead.name !== client.name) && lead.name }));
-  if (client.renewal_date) steps.push({ what: 'Renewal', date: client.renewal_date, by: 'On' });
-  if (!steps.length) return nothing('Nothing planned.');
-  return el('ol', {}, steps.map(({ what, date, by, from }) => el('li', {},
-    el('span', { class: 'who' }, el('strong', {}, what), from && el('span', {}, `Lead: ${from}`)),
-    el('span', { class: date && date < today() ? 'when late' : 'when' }, !date ? 'No date' : date < today() ? `Was due ${day(date)}` : date === today() ? 'Today' : `${by} ${day(date)}`))));
+  const current = leads.filter((lead) => stageOf(lead).kind !== 'lost');
+  const steps = current.filter((lead) => lead.next_step || lead.next_step_date)
+    .sort((a, b) => (a.next_step_date || '9999').localeCompare(b.next_step_date || '9999') || a.name.localeCompare(b.name));
+  const when = (date, by) => el('span', { class: date && date < today() ? 'when late' : 'when' }, !date ? 'No date' : date < today() ? `Was due ${day(date)}` : date === today() ? 'Today' : `${by} ${day(date)}`);
+  return el('div', {},
+    !steps.length && !client.renewal_date && nothing('Nothing planned.'),
+    el('ol', {}, steps.map((lead) => el('li', { 'data-id': `step-${lead.id}` },
+      el('button', { type: 'button', class: 'step', onclick: () => editLead(lead, 'next_step') }, el('strong', {}, stepName(lead)), when(lead.next_step_date, 'By'), (several || lead.name !== client.name) && el('span', { class: 'when' }, `Lead: ${lead.name}`)),
+      button('Done', () => finish(lead)))),
+      client.renewal_date && el('li', {}, el('div', { class: 'step' }, el('strong', {}, 'Renewal'), when(client.renewal_date, 'On')))),
+    !steps.length && current.length > 0 && button('Plan a next step', () => editLead(current[0], 'next_step')));
 }
 
 function details() {

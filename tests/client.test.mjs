@@ -265,3 +265,64 @@ test('a slow answer for one client never lands on the next one', { skip }, async
   await page.unrouteAll({ behavior: 'wait' });
   assert.deepEqual(page.errors, []);
 });
+
+test('a next step can be finished, changed and planned from the page, and the history has it', { skip }, async () => {
+  const page = await open('staff', 'client/client-4');
+  await title(page, 'Dev Hart');
+  const box = page.getByRole('region', { name: "What's next" });
+  const past = page.getByRole('region', { name: 'History' });
+  await patch(page, 'leads', 'lead-6', { next_step: 'Send the proofs', next_step_date: day(-2) });
+  await comeBack(page);
+  await box.getByRole('button', { name: 'Done' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await box.getByText('Send the proofs').waitFor(); // a slip of the thumb loses nothing
+  await box.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Mark as done' }).click();
+  await box.getByText('Send the proofs').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
+  await past.getByText('Next step finished or removed: Send the proofs').waitFor();
+  assert.match(await past.locator('li').first().innerText(), /^Sam Staff changed lead Dev Hart\n+Next step finished or removed: Send the proofs\n+\w+ \d+, \d{4}/);
+
+  await box.getByRole('button', { name: 'Plan a next step' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'next_step');
+  await page.keyboard.type('Book the shoot');
+  await page.keyboard.press('Enter');
+  await box.getByText('Book the shoot').click();
+  await page.getByLabel('Next step', { exact: true }).fill('Book the big shoot');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await box.getByText('Book the big shoot').waitFor();
+
+  // Someone else changes the step first: Done says so and leaves their step alone.
+  await box.getByRole('button', { name: 'Done' }).click();
+  await patch(page, 'leads', 'lead-6', { next_step: 'Their newer step' });
+  await page.getByRole('button', { name: 'Mark as done' }).click();
+  await page.getByText('Someone else changed this lead').waitFor();
+  await box.getByText('Their newer step').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal((await api(page, 'GET', '/leads')).find((lead) => lead.id === 'lead-6').next_step, 'Their newer step');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a long history from two records comes in order, nothing missing or twice, 50 at a time', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  const { lead, id } = await won(page, 'Long Past');
+  for (let i = 0; i < 70; i++) await (i % 3 ? patch(page, 'clients', id, { service: `s${i}` }) : patch(page, 'leads', lead.id, { source: `s${i}` }));
+  await go(page, `client/${id}`);
+  const lines = page.locator('.panel .history li');
+  await lines.nth(49).waitFor();
+  assert.equal(await lines.count(), 50);
+  await page.getByRole('button', { name: 'Show older' }).click();
+  await lines.nth(69).waitFor();
+  const seen = (await page.locator('.panel .history ins').allTextContents()).filter((text) => /^s\d+$/.test(text));
+  assert.deepEqual(seen, Array.from({ length: 70 }, (_, i) => `s${69 - i}`));
+  assert.equal(await page.getByRole('button', { name: 'Show older' }).count(), 0);
+});
+
+test('a form opens at its top, even after the last one was scrolled down', { skip }, async () => {
+  const page = await open('owner', 'client/client-4', PHONE);
+  await edit(page);
+  await page.evaluate(() => { document.getElementById('dialog').scrollTop = 400; });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('region', { name: 'Leads' }).getByRole('button', { name: /Dev Hart/ }).click();
+  assert.equal(await page.evaluate(() => document.getElementById('dialog').scrollTop), 0);
+});

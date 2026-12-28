@@ -90,6 +90,7 @@ export function openDialog(title, content, isDirty = () => false) {
     el('div', { class: 'dialog-body' }, content),
   );
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0; // it is the same box each time, and would open where the last one was left
 }
 // For a link inside a dialog: closes it, unless they'd rather keep what they typed.
 export function leaveDialog() {

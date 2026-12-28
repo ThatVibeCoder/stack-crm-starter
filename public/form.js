@@ -19,7 +19,7 @@ const LEAD_FIELDS = (stages, isNew) => [
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 
-export function openRecord(table, record, { stages, onSaved }) {
+export function openRecord(table, record, { stages, onSaved, startAt }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
   const fields = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
@@ -90,8 +90,9 @@ export function openRecord(table, record, { stages, onSaved }) {
     el('span', { class: 'push' }), submit));
 
   const past = !isNew && el('details', { class: 'past', ontoggle: (event) => {
-    if (event.target.open) event.target.lastChild.replaceWith(historyList({ type: one, id: record.id }));
+    if (event.target.open) event.target.lastChild.replaceWith(historyList([{ type: one, id: record.id }]));
   } }, el('summary', {}, 'History'), el('div'));
 
   openDialog(isNew ? `New ${one}` : record.name, el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+  if (startAt) inputs[startAt].focus();
 }

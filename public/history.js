@@ -1,4 +1,4 @@
-import { button, el, heading, moment } from './ui.js';
+import { button, day, el, heading, moment } from './ui.js';
 import { get } from './server.js';
 
 const LABELS = {
@@ -6,22 +6,35 @@ const LABELS = {
   start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
   next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
 };
-const say = (value) => (value === null || value === undefined || value === '' ? 'empty' : String(value));
+const say = (key, value) => (value === null || value === undefined || value === '' ? 'empty' : key.endsWith('_date') ? day(value) : String(value));
 
 export async function historyScreen(main) {
   main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
 }
 
+// `only` is the records to show, such as one lead, or a client and all of their leads. Leave it out for everything.
 export function historyList(only) {
   const list = el('ol', { class: 'history' });
   const box = el('div', {}, list);
-  async function more(before = '') {
-    const query = new URLSearchParams({ ...only, before });
-    const page = await get(`/history?${query}`);
-    list.append(...page.items.map((item) => row(item, Boolean(only))));
+  // Each record's history comes a page at a time. Take the newest line from any of them, over and over.
+  const sources = (only ?? [{}]).map((about) => ({ about, lines: [], more: true, before: '' }));
+  const fill = (source) => (source.lines.length || !source.more ? null : get(`/history?${new URLSearchParams({ ...source.about, before: source.before })}`).then((page) => {
+    source.lines = page.items;
+    source.more = page.more;
+    source.before = page.items.at(-1)?.id ?? '';
+  }));
+  async function more() {
+    const items = [];
+    for (;;) {
+      await Promise.all(sources.map(fill));
+      const newest = sources.filter((source) => source.lines.length).sort((a, b) => b.lines[0].id - a.lines[0].id)[0];
+      if (!newest || items.length === 50) break;
+      items.push(newest.lines.shift());
+    }
+    list.append(...items.map((item) => row(item, only?.length === 1)));
     if (!list.children.length) list.append(el('li', { class: 'quiet' }, 'Nothing yet.'));
-    if (page.more) {
-      const next = button('Show older', async () => { await more(page.items.at(-1).id); next.remove(); });
+    if (sources.some((source) => source.lines.length)) {
+      const next = button('Show older', async () => { await more(); next.remove(); });
       box.append(next);
     }
   }
@@ -32,9 +45,13 @@ export function historyList(only) {
 function row(item, short) {
   const fields = item.action === 'changed' || item.action === 'moved'
     ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
+  // A step that was taken off was most likely finished, so don't make it read like something went missing.
+  const finished = item.before?.next_step && item.after?.next_step === '';
   return el('li', {},
     el('div', {}, el('strong', {}, item.actor_name), ` ${sentence(item, short)}`),
-    fields.map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(item.before?.[key])), ' to ', el('ins', {}, say(item.after[key])))),
+    finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
+    fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
+      .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
