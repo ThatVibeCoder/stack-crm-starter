@@ -4,7 +4,7 @@ answers in, and delete these two lines.
 
 - **Business name:**
 - **What it sells, and to whom:**
-- **How a lead becomes a client:** (in the owner's words. The app's own stages stay New, Talking, Proposal, Won and Lost for now)
+- **How a lead becomes a client:** (in the owner's words. The app's saved stage names stay New, Talking, Proposal, Won and Lost for now. The names people see can change)
 - **Who's on the team, and what they do:** (first names)
 - **Who looks after this app:**
 - **Who merges:** (only if more than one person or agent changes the app. Otherwise: nobody, one at a time)
