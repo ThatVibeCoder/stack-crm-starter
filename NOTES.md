@@ -24,10 +24,11 @@ All free to reuse: jose and miniflare are MIT, wrangler is MIT or Apache 2.0, pl
 - `playwright-core`: clicks through the app in Chrome for the tests.
 
 ## Next
-- [ ] Put this folder in its own private GitHub repo.
-- [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
-- [ ] Real clients only after every check at the end of SETUP.md passes.
-- [ ] Every Friday: download a full copy (Clients, Export).
+Going online isn't ready yet, so these are all on your own computer, with made-up people.
+- [ ] Try it: run `npm start`, add a lead, and move it to Won.
+- [ ] Change how it looks: ask for a new color, then look at it on your screen.
+- [ ] Save it to your own private GitHub repo.
+- [ ] Stop there. No real clients yet.
 
 ## Later, not now
 Client logins, email and calendar sync, invoices, automations, an email when the app breaks, a backup that runs itself.
