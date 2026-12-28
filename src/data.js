@@ -7,6 +7,7 @@
 // first, so two people saving at the same moment take turns. The second one then sees what the first one
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
+import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
 import { CLIENT, LEAD, TABLES, TEAMMATE, clean } from './fields.js';
 import { Refusal } from './refusal.js';
@@ -14,14 +15,28 @@ import { Refusal } from './refusal.js';
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
-export async function openData(db, email, copy) {
+// `needed` is only ever another list in the tests.
+export async function openData(db, email, copy, needed = CHANGES) {
+  // This runs before we know the database is up to date, so it may only use what 0001_start.sql made.
   const { rows: [user] } = await db.query(
     `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color,
-       (SELECT max(copy) FROM this_copy) AS copy
+       (SELECT max(copy) FROM this_copy) AS copy, ARRAY(SELECT name FROM schema_changes) AS changes
      FROM team JOIN accounts ON accounts.id = team.account_id
-     WHERE team.email = $1 AND team.active = 1`, [email]);
+     WHERE team.email = $1 AND team.active = 1`, [email]).catch((error) => {
+    if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
+    throw error;
+  });
   if (user && user.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
+  // A database that is AHEAD is fine: changes only add, so the app from before them still works.
+  if (user && needed.some((name) => !user.changes.includes(name))) throw new Refusal(503, isBehind(user.role, copy));
   return user ? dataFor(db, user) : null;
+}
+
+function isBehind(role, copy) {
+  if (role !== 'owner') return 'The app is closed for now, because an update isn\'t finished. Being closed loses nothing, but nothing new can be saved yet. Please tell the owner.';
+  const what = 'The app is newer than its database, so it is closed until the database catches up. Being closed loses nothing, but nothing new can be saved yet.';
+  if (copy === 'local') return `${what} To fix it, stop the app with Control and C, then run: npm start`;
+  return `${what} To fix it, open a Terminal window in the app's folder and run this, then refresh this page: npm run ${copy}:db`;
 }
 
 function dataFor(db, user) {

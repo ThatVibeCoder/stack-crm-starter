@@ -1,5 +1,6 @@
 // Runs the numbered files in migrations/, each one once and in order. A file works completely or not at all.
 import { readFileSync, readdirSync } from 'node:fs';
+import { CHANGES } from '../src/changes.js';
 import { Refusal } from '../src/refusal.js';
 import { ROOT } from './lib.mjs';
 
@@ -7,7 +8,15 @@ import { ROOT } from './lib.mjs';
 const FOLDER = `${ROOT}migrations`;
 export const migrationFiles = (folder = FOLDER) => readdirSync(folder).filter((name) => name.endsWith('.sql')).sort();
 
+// The app's own list has to match the folder, or the app would open on a database that is behind.
+export function checkList(files = migrationFiles(), list = CHANGES) {
+  const wrong = [...files.filter((name) => !list.includes(name)).map((name) => `${name} is in migrations/ but not in src/changes.js`),
+    ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/changes.js but not in migrations/`)];
+  if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
+}
+
 export async function pending(db, folder = FOLDER) {
+  if (folder === FOLDER) checkList();
   const { rows: [{ started }] } = await db.query("SELECT to_regclass('schema_changes') IS NOT NULL AS started");
   const done = started ? (await db.query('SELECT name FROM schema_changes')).rows.map((row) => row.name) : [];
   return migrationFiles(folder).filter((name) => !done.includes(name));
@@ -27,6 +36,7 @@ export async function checkStages(tx) {
 }
 
 export async function migrate(db, copy, folder = FOLDER) {
+  if (folder === FOLDER) checkList();
   await db.query('CREATE TABLE IF NOT EXISTS schema_changes (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   await db.query('ALTER TABLE schema_changes ENABLE ROW LEVEL SECURITY');
   await db.transaction(async (tx) => {

@@ -106,6 +106,7 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 1. **One client or lead:** the Trash screen.
 2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan. This throws away
    everyone's work since then, so export a full copy first. The exact steps come once the company is chosen.
+   If the app then says it is newer than its database, run the command it shows you.
 3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
    everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
    file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new

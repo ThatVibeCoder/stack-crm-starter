@@ -36,6 +36,6 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, on a phone size too.
-- Database changes are a new numbered file in `migrations/`, in plain Postgres that any company runs. They add. They
+- Database changes are a new numbered file in `migrations/`, also listed in `src/changes.js`, in plain Postgres that any company runs. They add. They
   never remove or rename. A new table gets ENABLE ROW LEVEL SECURITY.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.

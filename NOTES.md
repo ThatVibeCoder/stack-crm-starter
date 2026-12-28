@@ -17,6 +17,7 @@
 - What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted each time, and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
+- The app stays closed if its database is missing a change it needs (`src/changes.js`), for example after going back to an earlier time. A database that is ahead is fine, so update the database first, then publish.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 
 ## Packages, and why
