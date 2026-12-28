@@ -20,6 +20,8 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Words the owner uses
 - "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
+  Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
+  pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
 - "Put it live": not ready yet, so say so. Later, this runs the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
