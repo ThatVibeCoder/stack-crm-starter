@@ -10,4 +10,5 @@ answers in, and delete these two lines.
 - **Who merges:** (only if more than one person or agent changes the app. Otherwise: nobody, one at a time)
 - **Web address, once it's online:**
 
-Keep it to this page. No clients, emails, phone numbers, passwords or database addresses: this file goes to GitHub.
+Keep your GitHub repo private: this page has your team's first names in it. No clients, emails, phone numbers, passwords or
+database addresses here.
