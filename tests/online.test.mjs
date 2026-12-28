@@ -11,10 +11,10 @@ import { database, folder, leftBehind, log, online, temporary } from './online-a
 test('publishing signs in, and always leaves no sign-in behind', async () => {
   const fresh = await online(['practice', 'deploy']);
   assert.equal(fresh.status, 0, fresh.output);
-  assert.deepEqual(fresh.commands, ['whoami', 'login', 'whoami', 'secret', 'deploy', 'logout']);
+  assert.deepEqual(fresh.commands, ['whoami', 'login', 'whoami', 'secret', 'secret', 'deploy', 'logout']);
   assert.match(fresh.output, /was deleted from this computer, and Cloudflare was told to cancel it/);
   assert.deepEqual(leftBehind(), []);
-  for (const step of ['login', 'secret', 'deploy', 'logout']) {
+  for (const step of ['login', 'secret put', 'deploy', 'logout']) {
     rmSync(log);
     const failed = await online(['practice', 'deploy'], { FAIL: step });
     assert.equal(failed.status, step === 'logout' ? 0 : 1, step);
@@ -29,7 +29,7 @@ test('publishing signs in, and always leaves no sign-in behind', async () => {
 // Starts a publish and does `act` to it while it is saving the address.
 async function interrupted(act, options) {
   let running;
-  const publish = online(['practice', 'deploy'], { SLOW: '1' }, (_, child) => { running = child; }, options);
+  const publish = online(['practice', 'deploy'], { SLOW: 'secret' }, (_, child) => { running = child; }, options);
   while (!existsSync(log) || !readFileSync(log, 'utf8').includes('secret')) await new Promise((resolve) => setTimeout(resolve, 50));
   act(running);
   return publish;
@@ -61,7 +61,7 @@ test('killed outright, it can\'t clean up, so the next command does, but never w
 });
 
 test('a database address is never printed or kept, even when something fails', async () => {
-  const { output } = await online(['practice', 'deploy'], { FAIL: 'secret' });
+  const { output } = await online(['practice', 'deploy'], { FAIL: 'secret put' });
   const kept = readFileSync(join(folder, '.tmp', 'last-error.txt'), 'utf8');
   for (const text of [output, kept, readFileSync(log, 'utf8')]) assert.ok(!text.includes(database.url), text);
   assert.match(kept, /address hidden/, 'the stand-in did print it, so this test means something');
@@ -120,65 +120,6 @@ test('the real copy is not published while another Cloudflare sign-in is on this
   assert.ok(!existsSync(log), 'Cloudflare was never asked');
 });
 
-test('publishing again needs no address, and asks for it whenever the database could be another one or behind', async () => {
-  const noAddress = { PRACTICE_DATABASE_URL: '' }; // nobody is typing here, so asking for it stops the publish
-  const publish = async (env = {}, ...more) => { rmSync(log, { force: true }); return online(['practice', 'deploy', ...more], { ...noAddress, ...env }); };
-  const asks = async (why, env, ...more) => { const { status, output, commands } = await publish(env, ...more); assert.equal(status, 1, why); assert.match(output, /Paste the practice database's address/, why); assert.ok(!commands.includes('deploy'), why); };
-  const checked = async () => assert.equal((await online(['practice', 'deploy'])).status, 0);
-
-  await asks('the first time');
-  await checked();
-  const again = await publish();
-  assert.equal(again.status, 0, again.output);
-  assert.deepEqual(again.commands, ['whoami', 'login', 'whoami', 'secret', 'deploy', 'logout']);
-  assert.match(readFileSync(log, 'utf8'), /^secret list --env practice$/m);
-  assert.doesNotMatch(readFileSync(log, 'utf8'), /secret put/);
-  assert.match(again.output, /Nothing to paste/);
-
-  await asks('Cloudflare has no address', { NO_ADDRESS: '1' });
-  await asks('another Cloudflare account', { NO_APP: '1' });
-  const broken = await publish({ FAIL: 'secret list' });
-  assert.equal(broken.status, 1);
-  assert.doesNotMatch(broken.output, /Paste/, 'any other trouble at Cloudflare just stops');
-  assert.ok(!broken.commands.includes('deploy'));
-
-  await online(['practice', 'db']);
-  await asks('the owner was working on a database');
-  await checked();
-  const kept = readFileSync(join(folder, '.online', 'practice.json'), 'utf8');
-  assert.ok(!kept.includes('postgres'), kept);
-});
-
-test('once told the database is a new one, no later publish can quietly stay on the old one', async () => {
-  const noAddress = { PRACTICE_DATABASE_URL: '' };
-  const checked = async () => { assert.equal((await online(['practice', 'deploy'])).status, 0); assert.equal((await online(['practice', 'deploy'], noAddress)).status, 0); };
-  const nextOneAsks = async (why) => { rmSync(log, { force: true }); const { status, output, commands } = await online(['practice', 'deploy'], noAddress); assert.equal(status, 1, why); assert.match(output, /Paste the practice database's address/, why); assert.ok(!commands.includes('deploy'), why); };
-
-  await checked();
-  const cutOff = await online(['practice', 'new-address'], { FAIL: 'login' }); // stopped at the sign-in
-  assert.equal(cutOff.status, 1);
-  await nextOneAsks('cut off at the sign-in');
-  await checked();
-  assert.equal((await online(['practice', 'new-address'], { CLAUDECODE: '1' })).status, 1);
-  await nextOneAsks('refused before it began');
-  await checked();
-  rmSync(log);
-  const moved = await online(['practice', 'new-address']);
-  assert.equal(moved.status, 0, moved.output);
-  assert.match(readFileSync(log, 'utf8'), /^secret put DATABASE_URL/m);
-
-  // Any other spelling stops, and says the one that works. npm keeps a flag it doesn't know as a setting, and doesn't pass it on.
-  for (const [words, env] of [[['new-address']], [['newaddress']], [['--new-address']], [['anything']], [[], { npm_config_new_address: 'true' }], [[], { npm_config_newaddress: 'true' }]]) {
-    await checked();
-    rmSync(log);
-    const { status, output } = await online(['practice', 'deploy', ...words], { ...noAddress, ...env });
-    assert.equal(status, 1, String(words));
-    assert.match(output, /npm run practice:new-address/, String(words));
-    assert.ok(!existsSync(log), 'Cloudflare was never asked');
-    await nextOneAsks(`after ${words}`);
-  }
-});
-
 test('a database change is waiting: the publish stops, and says to update the database first', async () => {
   assert.equal((await online(['practice', 'deploy'])).status, 0);
   rmSync(log);
@@ -192,7 +133,7 @@ test('a database change is waiting: the publish stops, and says to update the da
     assert.match((await online(['practice', 'deploy'], { PRACTICE_DATABASE_URL: '' })).output, /Paste the practice database's address/);
     assert.match((await online(['practice', 'deploy'])).output, /practice database needs updating first: npm run practice:db/);
     writeFileSync(change, 'ALTER TABLE leads DROP COLUMN email;');
-    assert.match((await online(['practice', 'db'])).output, /0002_phone\.sql has "DROP" in it.*may only add/);
+    assert.match((await online(['practice', 'db'])).output, /0002_phone\.sql has "ALTER TABLE leads DROP COLUMN email" in it.*may only add/);
     assert.ok(!existsSync(log), 'Cloudflare was never asked');
   } finally { copyFileSync(`${ROOT}src/changes.js`, list); rmSync(change, { force: true }); }
 });

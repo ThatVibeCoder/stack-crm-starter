@@ -36,7 +36,9 @@ before(async () => {
       console.error('[ERROR] No luck with ' + (args[0] === 'secret' ? fs.readFileSync(0, 'utf8') : args[0]));
       process.exit(1);
     }
-    if (process.env.SLOW && args[0] === 'secret') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    if (process.env.SLOW === args[0]) wait(5000);
+    for (let tries = 0; process.env.HOLD === args[0] && !fs.existsSync(${JSON.stringify(join(folder, 'go-on'))}) && tries < 300; tries++) wait(100);
     if (process.env.REAL_TOOL) {
       if (['login', 'whoami', 'logout'].includes(args[0]) || args[1] === 'list') process.exit(real('inherit', ...args, ...(args[0] === 'login' ? ['--callback-host', '127.0.0.1', '--callback-port', process.env.BACK_TO] : [])).status);
       if (process.env.DROP) { // the connection goes away in the middle of this step
@@ -52,17 +54,19 @@ before(async () => {
       if (['secret', 'deploy'].includes(args[0]) && !fs.existsSync(state)) process.exit(1);
     }
     if (args[1] === 'list') {
-      if (process.env.NO_APP) { console.error('[ERROR] Worker "client-board-practice" (env: practice) not found.'); process.exit(1); }
+      const stored = fs.existsSync(${JSON.stringify(join(folder, 'stored'))}) || process.env.HAS_ADDRESS;
+      if (process.env.NO_APP || (!stored && !process.env.NO_ADDRESS)) { console.error('[ERROR] Worker "client-board-practice" (env: practice) not found.'); process.exit(1); }
       console.log(process.env.NO_ADDRESS ? '[]' : '[{"name":"DATABASE_URL","type":"secret_text"}]');
     }
+    if (args[1] === 'put') fs.writeFileSync(${JSON.stringify(join(folder, 'stored'))}, '');
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
   writeFileSync(join(folder, 'no-internet.mjs'), 'globalThis.fetch = async () => new Response("", { status: 401 });');
 });
 after(async () => { await database.close(); rmSync(folder, { recursive: true, force: true }); });
-beforeEach(() => { rmSync(log, { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });
+beforeEach(() => { rmSync(log, { force: true }); rmSync(join(folder, 'stored'), { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });
 
 export async function online(args, env = {}, watch = () => {}, options = {}) {
-  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLAUDECODE: _c, CODEX_THREAD_ID: _d, ...clean } = cleanEnv();
+  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLAUDECODE: _c, CODEX_THREAD_ID: _d, CLIENT_BOARD_ONLINE: _e, ...clean } = cleanEnv();
   const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'no-internet.mjs')).href, 'scripts/online.mjs', ...args], {
     cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, PRACTICE_DATABASE_URL: database.url, WAIT_MS: '1', NO_OPEN: '1', TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env }, ...options });
   let output = '';

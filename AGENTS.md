@@ -39,5 +39,6 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Add a test for what you changed, run `npm test`, and try it on screen, on a phone size too.
 - Database changes are a new numbered file in `migrations/`, also listed in `src/changes.js`, in plain Postgres that any company runs. They add. They
   never remove, rename or alter, because the app from before the change has to keep working on it.
-  The scripts refuse UPDATE, DELETE, DROP and the like. That only catches accidents, so read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY.
+  The scripts allow only a few statements that add: a new table, a plain index, a new column. Anything else is refused, unless
+  `ALSO_ALLOWED` in `scripts/migrate.mjs` names that exact statement and why it's safe. Read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.

@@ -98,7 +98,8 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
   `npm run real:deploy`. The app stays closed if it is newer than its database, and the publish stops if a change is waiting.
   Publishing asks for the address only the first time, or after you've run a database command. If you have a new database, or
-  changed its password, run `npm run real:new-address` instead.
+  changed its password, or you're on another computer, run `npm run real:new-address` instead. When you paste an address, it shows
+  the business, the number of clients and the last change in that database. Check they're yours before you type the yes.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.

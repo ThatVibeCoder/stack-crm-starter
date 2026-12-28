@@ -28,7 +28,11 @@ function onlyMe(folder) {
     // It may have been made earlier, open to others. A drive that can't do this shows the same answer to everyone, sometimes
     // even the right one. So change it twice, and see that it follows.
     const set = (mode) => { chmodSync(folder, mode); return (statSync(folder).mode & 0o777) === mode; };
-    try { return set(0o500) && set(0o700); } catch { return false; }
+    try { if (!set(0o500) || !set(0o700)) return false; } catch { return false; }
+    // A Mac also keeps a list of who else may open a folder, which that doesn't touch. Empty it, and look if it is empty.
+    // On Linux, taking the group's rights away covers its list too.
+    const run = (program, ...args) => spawnSync(program, args, { encoding: 'utf8' });
+    return process.platform !== 'darwin' || (run('/bin/chmod', '-N', folder).status === 0 && run('/bin/ls', '-lde', folder).stdout.trim().split('\n').length === 1);
   }
   // Windows keeps a list of who may open a folder, and new files in it get the same list. Ours has one name on it.
   const tool = (program, ...args) => spawnSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', program), args, { encoding: 'utf8', windowsHide: true });
