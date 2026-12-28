@@ -1,9 +1,9 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, el, openDialog, toast } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, el, leaveDialog, openDialog, toast } from './ui.js';
 import { patch, post } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
-import { savedMessage } from './views.js';
+import { address, savedMessage } from './views.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -19,10 +19,12 @@ const LEAD_FIELDS = (stages, isNew) => [
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 
-export function openRecord(table, record, { stages, onSaved }) {
+// `just` asks for a few of the boxes, in that order, such as only the next step and its date.
+export function openRecord(table, record, { stages, onSaved, just, title }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
-  const fields = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
+  const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
+  const fields = just ? just.map((key) => every.find(([name]) => name === key)) : every;
   let base = record; // what this form started from
   const warning = el('div', { class: 'warning', role: 'alert', hidden: true });
   const inputs = {};
@@ -40,17 +42,20 @@ export function openRecord(table, record, { stages, onSaved }) {
   const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
   const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
 
+  // If they closed this form and opened another while it was saving, leave the other one alone.
+  const close = () => { if (form.isConnected) closeDialog(); };
+
   async function save(retry = true) {
     warning.hidden = true;
     try {
       const saved = isNew
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
-      closeDialog();
+      close();
       sayWhatHappened(saved, savedMessage(table, saved));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
-      if (!error.current) throw error;
+      if (!error.current || !form.isConnected) throw error;
       const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
       // Only the card's place in the column moved, so there is nothing to choose between.
       if (!differences.length && retry) { base = error.current; await save(false); return; }
@@ -64,7 +69,7 @@ export function openRecord(table, record, { stages, onSaved }) {
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
       el('div', { class: 'actions' },
-        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
+        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved, just, title })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
         button('Keep mine and save', () => { base = error.current; return save(); })),
     );
@@ -78,18 +83,22 @@ export function openRecord(table, record, { stages, onSaved }) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, grid, el('div', { class: 'form-end stay' },
-    !isNew && button('Move to Trash', async () => {
+  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
+  } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
+    !isNew && !just && button('Move to Trash', async () => {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
-      closeDialog();
+      close();
       toast(`${record.name} is in Trash. You can restore it there.`);
       await catchUpAfterSave(() => onSaved(null));
+      if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // what they had open is gone
     }, 'danger-text'),
     el('span', { class: 'push' }), submit));
 
-  const past = !isNew && el('details', { class: 'past', ontoggle: (event) => {
-    if (event.target.open) event.target.lastChild.replaceWith(historyList({ type: one, id: record.id }));
+  const past = !isNew && !just && el('details', { class: 'past', ontoggle: (event) => {
+    if (event.target.open) event.target.lastChild.replaceWith(historyList([{ type: one, id: record.id }]));
   } }, el('summary', {}, 'History'), el('div'));
 
-  openDialog(isNew ? `New ${one}` : record.name, el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+  if (just) inputs[just[0]].focus();
 }

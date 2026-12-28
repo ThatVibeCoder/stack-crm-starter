@@ -1,8 +1,9 @@
 // Starts the app and switches between screens.
-import { el, toast } from './ui.js';
+import { current, el, toast } from './ui.js';
 import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
+import { clientScreen, reload as reloadClient } from './client.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
@@ -13,6 +14,7 @@ import { address, readAddress } from './views.js';
 
 const SCREENS = {
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
+  client: { label: 'Client', open: clientScreen, under: 'clients' },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
 };
@@ -21,7 +23,7 @@ let me;
 async function show() {
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
-  markPlace(name, view);
+  markPlace(name, view, SCREENS[name].under);
   document.title = `${SCREENS[name].label} - ${me.account}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
@@ -32,10 +34,11 @@ async function show() {
 }
 
 // Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, trash: show };
-const catchUp = () => RELOAD[readAddress(SCREENS).name]?.();
+const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, trash: show };
+const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
+current.refresh = catchUp;
 const openPerson = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: catchUp });
-const find = () => openFind(openPerson);
+const find = () => openFind((table, record) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record); });
 
 async function start() {
   try { me = await get('/me'); } catch (error) {
@@ -47,7 +50,14 @@ async function start() {
     onAdd: (table) => openPerson(table, {}),
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
   });
-  addEventListener('hashchange', () => { closeMenu(null); show(); });
+  addEventListener('hashchange', async () => {
+    closeMenu(null);
+    const showing = show();
+    const screen = document.getElementById('main');
+    if (readAddress(SCREENS).name === 'client' && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    await showing;
+    if (document.activeElement === document.body) screen.focus({ preventScroll: true }); // what they pressed is gone, so the keyboard starts on the new screen
+  });
   addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
