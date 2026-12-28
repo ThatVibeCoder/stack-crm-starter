@@ -1,4 +1,5 @@
-<!-- DRAFT, December 28, 2026. `npm run check`, `practice:setup` and `real:setup` are planned, not built. Nobody has done steps 3 to 7. -->
+<!-- DRAFT, December 28, 2026. `npm run check`, `practice:setup` and `real:setup` are planned, not built. Nobody has done steps 3 to 6.
+Going straight to the real one on day one has to pass a security review before this merges. -->
 # Setting it up
 
 Easiest: open this folder in Claude Code and type `/setup`, or in Codex and type `$setup`. It takes you through this page one
@@ -10,7 +11,7 @@ the database and any bills are yours.
 **You need:** a GitHub account, a Cloudflare account, a Neon account, and Claude Code or Codex. Cloudflare asks for a card, even on
 its free plan. If a screen shows a price, stop and read it before you agree.
 
-**What has been checked:** everything on your own computer. **Not steps 3 to 7.** They come from the companies' own guides,
+**What has been checked:** everything on your own computer. **Not steps 3 to 6.** They come from the companies' own guides,
 read on December 28, 2026. Buttons may have moved. If a screen doesn't match, stop and ask Claude or Codex to look up the
 current page.
 
@@ -26,15 +27,14 @@ This is a fine place to stop for the day.
 Claude or Codex asks a few questions and writes the answers in [BUSINESS.md](BUSINESS.md): your name, what you sell, how a
 lead becomes a client, and who's on the team. No clients in it.
 
-## 3. Make your databases, at Neon
-A database is where your leads and clients are kept. You make two: one for practice, one for real.
+## 3. Make your database, at Neon
+A database is where your leads and clients are kept.
 1. Sign up at [console.neon.tech](https://console.neon.tech). The free plan doesn't ask for a card.
-2. Choose **New Project**. Name it `practice`, pick the region nearest you, leave **Postgres database** on and **Neon Auth** off, then **Create project**.
+2. Choose **New Project**. Name it `real`, pick the region nearest you, leave **Postgres database** on and **Neon Auth** off, then **Create project**.
 3. Choose **Connect**, leave **Connection pooling** on, and copy the address. It starts with `postgresql://`.
-4. Save it in your password manager, named "practice".
-5. Do 2 to 4 again, with the name `real`.
+4. Save it in your password manager.
 
-**Each address has its password in it.** Paste it only in your own Terminal window, when a command asks. Never in a chat, a file or
+**The address has its password in it.** Paste it only in your own Terminal window, when a command asks. Never in a chat, a file or
 GitHub. If Neon offers to connect to Claude or Codex, say no.
 
 ## 4. Make your Cloudflare account
@@ -45,24 +45,27 @@ Cloudflare runs the app and checks who may come in.
 3. Open **Zero Trust**. Choose a team name and the **Free** plan, and enter a card.
 4. **Zero Trust > Integrations > Identity providers > Add new identity provider > One-time PIN.** This emails your team a code to sign in with.
 
-## 5. Put practice online
+## 5. Put it online, empty
 Claude or Codex has a fresh agent check the app, then saves it to git. Then, **in your own Terminal window**, not inside Claude Code or Codex:
 ```
-npm run practice:setup
+npm run real:setup
 ```
-It asks for the practice database's address (nothing shows as you paste), your email, your name and your business name. Then it:
+It only works on a new, empty database. It asks for the address (nothing shows as you paste), your email, your name and your
+business name, and asks you to type `yes, change the real one`. Then it:
 1. fills the database, and puts the app online, closed to everyone
 2. waits while you turn on the login:
-   - **Workers & Pages > stack-crm-practice > Access > Protect this Worker behind Access.** Choose **All traffic**, then **Cloudflare account**, then **Apply Access**.
+   - **Workers & Pages > stack-crm-real > Access > Protect this Worker behind Access.** Choose **All traffic**, then **Cloudflare account**, then **Apply Access**.
      Only this one: "Protect all Workers" would put a login on your other sites.
    - **Zero Trust > Access controls > Applications > Edit** on the new one. Change its policy: action **Allow**, include **Emails**, and list
      each teammate's exact email. Not "Email domain" with gmail.com: that lets in everyone with a Gmail address. Make sure **One-time PIN** is on.
 3. connects the app to that login, puts it online again, and checks that a stranger is turned away
 
 **You should see:** "a signed-out visitor is sent to the login page". Your browser opens twice, to allow each publish. If it
-stops, run the same command again: it skips what's done.
+stops, run the same command again: it skips what's done. If it says this computer has another Cloudflare sign-in, run the
+command it shows you first.
 
-**Now check it,** at the address it shows. Made-up people only.
+## 6. Check it, before any real client goes in
+At the address it shows, with made-up people only. **Every one has to pass.**
 
 | Do this | You should see |
 |---|---|
@@ -74,29 +77,14 @@ stops, run the same command again: it skips what's done.
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
 | Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and counts that match the Clients and Leads screens |
-| Add a client called TEST ZEBRA | It's in practice. After step 6, check it is not in real |
+| Add a client called TEST ZEBRA | It's at the web address, and not in the copy on your own computer |
 
-## 6. Put the real one online
-The same, with the real database's address, once everything in step 5 passes. Save to git first, or it stops. It also asks you to
-type `yes, change the real one`. If it says this computer has another Cloudflare sign-in, run the command it shows you, then try again.
-```
-npm run real:setup
-```
-Turn on the login for **stack-crm-real** when it waits, the same way.
+Take the extra email off the list. Move the made-up people to Trash, and empty it. **Now add your real clients.** Start with five.
 
-## 7. Check the real one
-Use made-up people. All of these, and all of step 5's, have to pass before a real client goes in.
-
-| Do this | You should see |
-|---|---|
-| Open the address in a private window | The sign-in page, never the board |
-| Try an email that isn't on the list | No code arrives (the page says one was sent either way) |
-| Add an email to the list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
-| Sign in as someone on your staff | No Import, Export or Team |
-| Look for TEST ZEBRA | It isn't here |
-| Add a made-up client, and refresh | It stays |
-
-Take the extra email off the list, and put the made-up client in Trash. **Now add your real clients.** Start with five.
+## 7. Before your first update: a practice copy
+Until now, your own computer was the place to practice. Once real clients are in, every change goes on an online practice copy first.
+Make a second Neon database named `practice` (step 3), then run `npm run practice:setup` in your own Terminal window and turn on
+the login for **stack-crm-practice**, the same way. Only made-up people go in it.
 
 ## Looking after it
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then

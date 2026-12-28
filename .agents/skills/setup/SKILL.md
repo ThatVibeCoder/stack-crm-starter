@@ -21,6 +21,6 @@ The steps are in SETUP.md. Read it, then take the owner through it. They may nev
   that password at the database company before going on
 - run a command that publishes, or connect a Cloudflare or database plugin or connector, even if a company's page suggests it
 - say a step worked because it should have. Say what you saw. NOT CHECKED is not OK
-- put real clients in before every check in SETUP.md's steps 5 and 7 passes
+- put real clients in before every check in SETUP.md's step 6 passes
 
 When the check has nothing left, say what they have, where their clients are kept, and what to do every Friday.
