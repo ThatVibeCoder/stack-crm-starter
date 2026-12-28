@@ -1,5 +1,5 @@
 // Starts the app and switches between screens.
-import { current, el, toast } from './ui.js';
+import { current, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
@@ -30,7 +30,7 @@ async function show() {
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
   document.getElementById('main').replaceChildren(box);
   try { await SCREENS[name].open(box, me, view); } catch (error) {
-    box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: show }, 'Try again'));
+    box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
 }
 
@@ -38,8 +38,10 @@ async function show() {
 const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, trash: show };
 const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
 current.refresh = catchUp;
-const openPerson = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: catchUp });
-const find = () => openFind((table, record) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record); });
+// Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
+current.refreshLate = async () => { if (readAddress(SCREENS).name !== 'trash') await catchUp(); };
+const openPerson = (table, record, stale) => openRecord(table, record, { stages: me.stages, onSaved: catchUp, stale });
+const find = () => openFind((table, record, stale) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record, stale); });
 
 async function start() {
   try { me = await get('/me'); } catch (error) {
@@ -61,7 +63,7 @@ async function start() {
     const screen = document.getElementById('main');
     if (readAddress(SCREENS).name === 'client' && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
-    if (document.activeElement === document.body) screen.focus({ preventScroll: true }); // what they pressed is gone, so the keyboard starts on the new screen
+    keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });
   addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
@@ -72,8 +74,7 @@ async function start() {
   // Coming back to this window picks up what others changed.
   addEventListener('focus', async () => {
     refreshCounts();
-    if (readAddress(SCREENS).name === 'trash') return; // Empty Trash only deletes what was on screen, so don't change it underneath them
-    try { await catchUp(); } catch (error) { toast(error.message, true); }
+    try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
   refreshCounts();
   await show();

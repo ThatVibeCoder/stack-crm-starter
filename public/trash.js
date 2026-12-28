@@ -1,4 +1,4 @@
-import { ask, button, el, heading, moment, toast } from './ui.js';
+import { ask, button, el, heading, keepKeyboard, moment, toast } from './ui.js';
 import { get, post } from './server.js';
 import { stageOf } from './stages.js';
 
@@ -8,7 +8,7 @@ export async function trashScreen(main, me) {
   const again = async () => {
     if (!location.hash.startsWith('#trash')) return;
     await trashScreen(main, me);
-    if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+    keepKeyboard();
   };
   const forever = 'This can\'t be undone in the app. Their details are blanked in the history too.';
 

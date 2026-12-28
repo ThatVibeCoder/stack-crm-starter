@@ -439,7 +439,12 @@ test('a slow save never closes the next form, and an old answer never replaces a
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   page.once('dialog', (box) => box.accept());
   await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
-  await edit(page);
+  // Edit again waits for that save, so it never opens the old details. Any other form opens at once.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('dialog[open]').getByText('Opening Ben Moss...').waitFor();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.getByRole('button', { name: 'New client' }).click();
   await page.getByLabel('Phone').fill('555-0142');
   letGo();
   await page.getByRole('region', { name: 'Details' }).getByText('Slow save').waitFor();

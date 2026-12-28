@@ -10,25 +10,25 @@ export class ServerError extends Error {
   }
 }
 
-// Saves on their way right now, and how many have started or finished so far.
-const sending = new Set();
+// Saves on their way right now, each with its address, and how many have started or finished so far.
+const sending = new Map();
 let changes = 0;
 
 export function ask(method, path, body) {
   const answer = send(method, path, body);
   if (method === 'GET') return answer;
   changes++;
-  sending.add(answer);
+  sending.set(answer, path);
   const done = () => { sending.delete(answer); changes++; };
   answer.then(done, done);
   return answer;
 }
-
-// For opening one record to edit: it has to be the latest, however long our own save takes. Otherwise saving it
-// would blame "someone else" for what this person just did themselves.
 export const changesSoFar = () => changes;
-export const isSaving = () => sending.size > 0;
-export async function savesDone() { while (sending.size) await Promise.allSettled([...sending]); }
+
+// Our own saves of one lead or client that are still on their way.
+const savesOf = (id) => [...sending].filter(([, path]) => path.split('/').includes(id)).map(([answer]) => answer);
+export const isSaving = (id) => savesOf(id).length > 0;
+export async function saved(id) { while (isSaving(id)) await Promise.allSettled(savesOf(id)); }
 
 // A list that was asked for before a save, but arrives after it, shows the old details, and the save looks lost.
 // So wait a moment for saves on their way, and if anything was saved in the meantime, ask again.
@@ -37,15 +37,23 @@ export async function getFresh(path) {
   for (;;) {
     if (sending.size) {
       let timer;
-      const saved = Promise.allSettled([...sending]);
-      const slow = await Promise.race([saved.then(() => false), new Promise((go) => { timer = setTimeout(go, 2000, true); })]);
+      const slow = await Promise.race([Promise.allSettled([...sending.keys()]).then(() => false), new Promise((go) => { timer = setTimeout(go, 2000, true); })]);
       clearTimeout(timer);
-      if (slow) saved.then(() => current.refresh()).catch(() => {});
+      if (slow) refreshLater();
     }
     const before = changes;
     const data = await ask('GET', path);
     if (before === changes) return data;
   }
+}
+// One refresh when every save has ended, however many screens and lists are waiting for one.
+let later = null;
+function refreshLater() {
+  later ??= (async () => {
+    while (sending.size) await Promise.allSettled([...sending.keys()]);
+    later = null;
+    await current.refreshLate();
+  })().catch(() => {});
 }
 
 async function send(method, path, body) {

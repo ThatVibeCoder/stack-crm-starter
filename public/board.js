@@ -1,6 +1,6 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
 import { button, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { getFresh, patch } from './server.js';
+import { getFresh, isSaving, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
@@ -84,7 +84,7 @@ const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (
 
 function pickUp(event, node, lead) {
   const byHand = event.pointerType !== 'mouse';
-  if (event.button !== 0 || drag || saving.has(lead.id) || (byHand && !event.target.closest('.grip'))) return;
+  if (event.button !== 0 || drag || saving.has(lead.id) || isSaving(lead.id) || (byHand && !event.target.closest('.grip'))) return;
   const from = { x: event.clientX, y: event.clientY };
   const box = node.getBoundingClientRect();
   let ghost = null, slot = null, spot = null, frame = 0, last = 0, at = from;

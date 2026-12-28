@@ -1,6 +1,6 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, el, leaveDialog, openDialog, toast } from './ui.js';
-import { patch, post } from './server.js';
+import { button, catchUpAfterSave, closeDialog, el, keepKeyboard, leaveDialog, openDialog, toast } from './ui.js';
+import { get, isSaving, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
@@ -21,8 +21,33 @@ const LEAD_FIELDS = (stages, isNew) => [
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 
+// Gets the latest of one lead or client once our own saves of it have ended, however long that takes. Opening the
+// old one would blame "someone else" for what this person just did. Closing the box while it waits means no.
+export async function whenSaved(table, record, run) {
+  const note = el('p', { class: 'quiet', role: 'status' }, `Opening ${record.name}...`);
+  openDialog(record.name, note);
+  const waiting = () => note.isConnected && document.getElementById('dialog').open;
+  try {
+    await savesDone(record.id);
+    const latest = (await get(`/${table}`)).find((other) => other.id === record.id);
+    if (!waiting()) return;
+    if (latest) {
+      run(latest);
+      // How that save went may have been said while this waited. Opening the form must not hide it.
+      const message = document.getElementById('toast');
+      if (!message.hidden) document.getElementById('dialog').append(message);
+    } else { closeDialog(); toast(`${record.name} isn't here any more. They may be in Trash.`, true); }
+  } catch (error) { if (waiting()) { closeDialog(); toast(error.message, true); } }
+}
+
+// `stale`: the record may be older than the last save.
+export function openRecord(table, record, { stale, ...options }) {
+  if (record.id && (stale || isSaving(record.id))) whenSaved(table, record, (latest) => openForm(table, latest, options));
+  else openForm(table, record, options);
+}
+
 // `just` asks for a few of the boxes, in that order, such as only the next step and its date.
-export function openRecord(table, record, { stages, onSaved, just, title, say = (saved) => savedMessage(table, saved) }) {
+function openForm(table, record, { stages, onSaved, just, title, say = (saved) => savedMessage(table, saved) }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
   const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
@@ -49,12 +74,13 @@ export function openRecord(table, record, { stages, onSaved, just, title, say = 
 
   async function save(retry = true) {
     warning.hidden = true;
+    const before = base;
     try {
       const saved = isNew
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
       close();
-      sayWhatHappened(saved, say(saved));
+      sayWhatHappened(saved, say(saved, before));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
       if (!error.current || !form.isConnected) throw error;
@@ -71,7 +97,7 @@ export function openRecord(table, record, { stages, onSaved, just, title, say = 
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${(key === 'stage_id' ? stageOf(error.current).name : error.current[key]) || 'empty'}`))),
       el('div', { class: 'actions' },
-        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved, just, title, say })),
+        button('Use the saved version', () => openForm(table, error.current, { stages, onSaved, just, title, say })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
         button('Keep mine and save', () => { base = error.current; return save(); })),
     );
@@ -93,7 +119,7 @@ export function openRecord(table, record, { stages, onSaved, just, title, say = 
       close();
       toast(`${record.name} is in Trash. You can restore it there.`);
       await catchUpAfterSave(() => onSaved(null));
-      if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // what they had open is gone
+      keepKeyboard();
     }, 'danger-text'),
     el('span', { class: 'push' }), submit));
 

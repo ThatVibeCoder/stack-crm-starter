@@ -1,7 +1,7 @@
 // One client's page: what's next, their details, their leads and their history.
-import { ask, button, catchUpAfterSave, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { get, getFresh, patch } from './server.js';
-import { openRecord } from './form.js';
+import { ask, button, catchUpAfterSave, closeDialog, current, day, el, handsOff, heading, keepFocus, keepKeyboard, money, toast, today } from './ui.js';
+import { get, getFresh, isSaving, patch } from './server.js';
+import { openRecord, whenSaved } from './form.js';
 import { historyList } from './history.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
@@ -65,11 +65,18 @@ const editLead = (lead, only = {}, which = id) => openRecord('leads', leads.find
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
-const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}`, say: (saved) => {
-  if (!saved.next_step && !saved.next_step_date) return lead.next_step || lead.next_step_date ? 'The step was taken off.' : 'Nothing was planned, because both boxes were empty.';
+const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}`, say: (saved, before) => {
+  if (!saved.next_step && !saved.next_step_date) return before.next_step || before.next_step_date ? 'The step was taken off.' : 'Nothing was planned, because both boxes were empty.';
   return stageOf(saved).kind === 'lost' ? `Saved, but ${saved.name} is in ${stageOf(saved).name} now, so the step doesn't show here.` : 'Saved.';
 } });
-const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
+const finish = (lead) => {
+  if (!isSaving(lead.id)) { askDone(lead); return; }
+  whenSaved('leads', lead, (latest) => {
+    if (latest.next_step || latest.next_step_date) askDone(latest);
+    else { closeDialog(); toast('That step is already off this page.'); }
+  });
+};
+const askDone = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;
   // Uses the version they were looking at, so it can never finish a newer step they haven't seen.
   const clear = (version) => patch(`/leads/${lead.id}`, { version, changes: { next_step: '', next_step_date: '' } });
@@ -85,7 +92,7 @@ const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" c
   if (here(which)) {
     leads = leads.map((other) => (other.id === saved.id ? saved : other));
     keepFocus(main, draw);
-    if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+    keepKeyboard();
   }
   await catchUpAfterSave(here(which) ? again : current.refresh);
 }, { look: 'main' });
