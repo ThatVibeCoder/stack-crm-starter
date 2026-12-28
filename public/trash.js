@@ -4,7 +4,11 @@ import { get, post } from './server.js';
 export async function trashScreen(main, me) {
   const { items, as_of: asOf } = await get('/trash');
   const isOwner = me.role === 'owner';
-  const again = () => location.hash.startsWith('#trash') && trashScreen(main, me);
+  const again = async () => {
+    if (!location.hash.startsWith('#trash')) return;
+    await trashScreen(main, me);
+    if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+  };
   const forever = 'This can\'t be undone in the app. Their details are blanked in the history too.';
 
   main.replaceChildren(

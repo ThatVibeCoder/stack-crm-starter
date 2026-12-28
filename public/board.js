@@ -24,7 +24,9 @@ export async function reload() {
   const latest = await getFresh('/leads');
   if (mine < newest) return;
   newest = mine;
-  leads = latest; // kept at once: a drop that happens while we wait must build on it, not be undone by it
+  // A card whose save is still on its way stays where it was put.
+  const mineStill = new Map(leads.filter((lead) => saving.has(lead.id)).map((lead) => [lead.id, lead]));
+  leads = latest.map((lead) => mineStill.get(lead.id) ?? lead); // kept at once: a drop that happens while we wait must build on it, not be undone by it
   await handsOff();
   if (here !== main) return;
   if (main.querySelector('.board') && drawn === state()) return;

@@ -57,7 +57,9 @@ addEventListener('pointerdown', () => { clearTimeout(soon); pressing = true; }, 
 addEventListener('pointerup', release, true);
 addEventListener('pointercancel', release, true);
 addEventListener('pointermove', (event) => { if (pressing && event.pointerType === 'mouse' && !event.buttons) release(); }, true); // let go outside the window
-export const handsOff = () => (pressing ? new Promise((go) => { waiting.push(go); }) : Promise.resolve());
+addEventListener('blur', () => { if (pressing) release(); });
+// Now and then a browser never says the button was let go. Ten seconds is longer than any click.
+export const handsOff = () => (pressing ? new Promise((go) => { waiting.push(go); setTimeout(go, 10_000); }) : Promise.resolve());
 
 // Redraws part of a screen and puts the keyboard back on the same person or button.
 export function keepFocus(box, redraw) {

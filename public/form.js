@@ -20,7 +20,7 @@ const LEAD_FIELDS = (stages, isNew) => [
 ];
 
 // `just` asks for a few of the boxes, in that order, such as only the next step and its date.
-export function openRecord(table, record, { stages, onSaved, just, title }) {
+export function openRecord(table, record, { stages, onSaved, just, title, say = (saved) => savedMessage(table, saved) }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
   const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
@@ -52,7 +52,7 @@ export function openRecord(table, record, { stages, onSaved, just, title }) {
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
       close();
-      sayWhatHappened(saved, savedMessage(table, saved));
+      sayWhatHappened(saved, say(saved));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
       if (!error.current || !form.isConnected) throw error;
@@ -69,7 +69,7 @@ export function openRecord(table, record, { stages, onSaved, just, title }) {
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
       el('div', { class: 'actions' },
-        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved, just, title })),
+        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved, just, title, say })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
         button('Keep mine and save', () => { base = error.current; return save(); })),
     );
