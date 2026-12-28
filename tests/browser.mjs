@@ -10,7 +10,8 @@ import { ROOT, cleanEnv } from '../scripts/lib.mjs';
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
 // Processes started together get neighboring numbers, so spread them out: the app may also move over by one.
-export const PORT = 20_000 + ((process.pid * 37) % 19_000);
+// It stays under 32,768, where Linux starts handing out ports to any program that asks.
+export const PORT = 20_000 + ((process.pid * 37) % 12_000);
 export let base, browser;
 let server, otherApp;
 // Now and then macOS leaves a new Chrome stuck before its first window. That isn't our app, so try one fresh Chrome, and say so.

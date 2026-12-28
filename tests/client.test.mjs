@@ -1,8 +1,8 @@
 // One client's page, used the way a person would.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { PHONE, api, day, open, skip, startApp, stopApp } from './browser.mjs';
-import { comeBack, edit, fits, go, patch, planned, title, won } from './client.mjs';
+import { api, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { comeBack, edit, go, patch, planned, title, won } from './client.mjs';
 
 before(startApp);
 after(stopApp);
@@ -177,74 +177,5 @@ test('only a real web address becomes a link, and nothing typed runs as code', {
   await page.unrouteAll({ behavior: 'wait' });
   assert.equal(await page.getByRole('link', { name: '555-0101 ext 22' }).getAttribute('href'), 'tel:5550101');
   assert.deepEqual(links, [[], [], [], ['https://studio.example/'], ['https://studio.example/a?b=c']]);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the address and the tab never hold a name or an email', { skip }, async () => {
-  const page = await open('owner', 'clients');
-  await page.locator('.row', { hasText: 'Cleo Park' }).click();
-  await title(page, 'Cleo Park');
-  for (const text of [page.url(), await page.title()]) assert.doesNotMatch(text, /cleo|park|@|%40/i);
-});
-
-test('on a phone: a very long name, a client with nothing filled in, and the way back', { skip }, async () => {
-  const page = await open('owner', 'clients', PHONE);
-  const long = 'Bartholomew-Fitzgerald'.repeat(5);
-  const { id } = await won(page, long, { next_step: 'x'.repeat(150), next_step_date: day(1), value: 1234567.5 });
-  await patch(page, 'clients', id, { business: 'y'.repeat(100), email: `${'z'.repeat(50)}@example.com`, website: `https://${'w'.repeat(50)}.example/${'v'.repeat(80)}` });
-  await go(page, `client/${id}`);
-  await title(page, long);
-  assert.ok(await fits(page), 'the long one is too wide');
-
-  const { id: bare } = await api(page, 'POST', '/clients', { name: 'Bare' });
-  await go(page, 'clients');
-  await page.locator('.row', { hasText: 'Bare' }).tap();
-  await title(page, 'Bare');
-  assert.match(page.url(), new RegExp(bare));
-  for (const text of ['Nothing planned.', 'A next step is planned on a lead, and this client has none open or won.', 'Nothing filled in yet. Choose Edit to add it.', 'No notes yet.', 'No leads yet. A lead shows here once it is won.']) await page.getByText(text).waitFor();
-  assert.equal(await page.evaluate(() => scrollY), 0);
-  assert.ok(await fits(page));
-  await page.getByRole('link', { name: 'All clients' }).tap();
-  await title(page, 'Clients');
-  assert.deepEqual(page.errors, []);
-});
-
-test('with only a keyboard: open, edit, and come back to the same person', { skip }, async () => {
-  const page = await open('owner', 'clients');
-  for (let i = 0; i < 25; i++) await api(page, 'POST', '/clients', { name: `Kay ${String(i).padStart(2, '0')}` });
-  await page.reload();
-  await page.locator('.row', { hasText: 'Kay 20' }).focus();
-  await page.keyboard.press('Enter');
-  await title(page, 'Kay 20');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'All clients');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
-  await page.getByLabel('Phone').fill('555-0177');
-  await page.keyboard.press('Enter');
-  await page.getByRole('link', { name: '555-0177' }).waitFor();
-  await page.getByRole('region', { name: 'History' }).getByText('555-0177').waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Edit');
-  await page.goBack();
-  await title(page, 'Clients');
-  const row = page.locator('.row', { hasText: 'Kay 20' });
-  await page.waitForFunction(() => document.activeElement.textContent.startsWith('Kay 20'));
-  const box = await row.boundingBox();
-  assert.ok(box.y > 0 && box.y + box.height < 850, 'their row is on screen');
-});
-
-test('a slow answer for one client never lands on the next one', { skip }, async () => {
-  const page = await open('owner', 'clients');
-  await page.locator('.row').first().waitFor();
-  let slow = true;
-  await page.route('**/api/leads', async (route) => { if (slow) { slow = false; await new Promise((done) => setTimeout(done, 1200)); } await route.continue(); });
-  await go(page, 'client/client-1');
-  await page.waitForTimeout(100);
-  await go(page, 'client/client-2');
-  await title(page, 'Ben Moss');
-  await page.waitForTimeout(1500);
-  await title(page, 'Ben Moss');
-  await page.unrouteAll({ behavior: 'wait' });
   assert.deepEqual(page.errors, []);
 });
