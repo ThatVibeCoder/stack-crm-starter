@@ -1,6 +1,6 @@
 // "Find anyone": looks through every lead and client from any screen.
 import { el, plain, toast } from './ui.js';
-import { changesSoFar, getFresh, isSaving, savesDone } from './server.js';
+import { changesSoFar, getFresh } from './server.js';
 import { stageOf } from './stages.js';
 
 const MOST = 12;
@@ -14,7 +14,7 @@ function matches(person, words) {
 
 export function openFind(openPerson) {
   if (document.querySelector('dialog[open]')) return;
-  let people = null, shown = [], at = 0, asOf = 0, opening = false;
+  let people = null, shown = [], at = 0, asOf = 0;
   const list = el('div', { id: 'find-list', class: 'found', role: 'listbox', 'aria-label': 'People found' });
   const note = el('p', { class: 'found-note', role: 'status' });
   const input = el('input', { type: 'search', placeholder: 'Name, business, email or phone', autocomplete: 'off', role: 'combobox', 'aria-label': 'Find anyone', 'aria-controls': 'find-list', 'aria-expanded': 'true', oninput: () => { at = 0; draw(); }, onkeydown: keys });
@@ -29,20 +29,8 @@ export function openFind(openPerson) {
   }
   const failed = (error) => { if (box.isConnected) { box.close(); toast(error.message, true); } };
 
-  async function pick(person) {
-    if (opening) return;
-    // Something was saved since this list was read, or still is being saved: wait for it, then open the latest.
-    if (person.table === 'leads' && (isSaving() || asOf !== changesSoFar())) {
-      opening = true;
-      note.textContent = `Opening ${person.record.name}...`;
-      try { await savesDone(); await load(); } catch (error) { failed(error); return; }
-      if (!box.isConnected) return; // they closed this while waiting
-      person = people.find(({ table, record }) => table === person.table && record.id === person.record.id);
-      if (!person) { box.close(); toast("That lead isn't here any more. It may be in Trash.", true); return; }
-    }
-    box.close();
-    openPerson(person.table, person.record);
-  }
+  // If anything was saved since this list was read, what it holds may be old. The form then gets the latest itself.
+  function pick(person) { box.close(); openPerson(person.table, person.record, asOf !== changesSoFar()); }
 
   function keys(event) {
     if (event.isComposing) return;
@@ -63,7 +51,6 @@ export function openFind(openPerson) {
   }
 
   function draw() {
-    if (opening) return;
     const words = plain(input.value.trim());
     const all = people && words ? people.filter(({ record }) => matches(record, words)) : [];
     shown = all.slice(0, MOST);
