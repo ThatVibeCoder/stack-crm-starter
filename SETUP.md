@@ -33,6 +33,7 @@ npm run practice:db
 npm run practice:owner
 npm run practice:deploy
 ```
+Run the last one in your own Terminal window, not inside Claude Code or Codex. It refuses to run there, because practice and real share one Cloudflare account.
 Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
 you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
@@ -57,7 +58,7 @@ app is closed to everybody, you too.
    `wrangler.jsonc`, put it in place of `PASTE-PRACTICE-AUD`.
 2. Find your team name in **Zero Trust > Settings**. Put `https://your-team-name.cloudflareaccess.com` in place of
    `PASTE-TEAM-DOMAIN`, in both spots, with no slash at the end.
-3. Run `npm run practice:deploy`.
+3. Run `npm run practice:deploy`. There is nothing to paste this time: Cloudflare still has the address.
 
 **You should see:** "a signed-out visitor is sent to the login page". Open the address, sign in with the emailed code, and
 you're on an empty board. Neither code is a password, so both are fine to save to GitHub.
@@ -79,7 +80,8 @@ Use made-up people only.
 
 ## 8. The real one
 **You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
-the real database's address, and to type `yes, change the real one`. `real:db` also asks for the practice one, to check it had the changes first.
+the real database's address, and to type `yes, change the real one`. If `real:deploy` says this computer has another Cloudflare sign-in,
+run the command it shows you, then try again. You'll sign in again next time another project needs it. `real:db` also asks for the practice one, to check it had the changes first.
 If this folder uses git, save your work first, or the last command stops. If it doesn't, that command keeps a copy of this
 version of the app in `backups/app-<date>`.
 ```
@@ -93,14 +95,19 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 **Only now add real clients.** Start with five.
 
 ## Looking after it
+- **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
+  `npm run real:deploy`. The app stays closed if it is newer than its database, and the publish stops if a change is waiting.
+  Publishing asks for the address only the first time, or after you've run a database command. If you have a new database, or
+  changed its password, run `npm run real:deploy -- new-address`.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in. If they ever had the real database's address, change its password at the
-  database company, then run `npm run real:deploy` with the new address.
-- **The `backups/` folder has real clients in it:** `real:db` saves a copy there before it changes anything. If this computer is
-  lost, so is that copy. Move backups somewhere private and delete them here.
+  database company, then run `npm run real:deploy -- new-address` and paste the new one.
+- **Backups have real clients in them:** `real:db` saves one before it changes anything, in a folder called `client-board-backups` in your
+  home folder. Only you can open it, and the command prints where it is. Don't move it into the app's folder or let an agent
+  read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.
 
 ## Getting data back
 1. **One client or lead:** the Trash screen.
@@ -108,7 +115,8 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
    everyone's work since then, so export a full copy first. The exact steps come once the company is chosen.
    If the app then says it is newer than its database, run the command it shows you.
 3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
-   everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
+   everything in the file can be restored, and writes a `.sql` file in `client-board-backups` in your home folder. It can't tell if someone was missing from the
    file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
-   database, and `npm run real:load -- backups/the-file.sql`. It never goes into one that already has a business in it.
-   Last, run `npm run real:deploy` and paste the NEW database's address. Until then the app still uses the old one.
+   database, and the `real:load` command that restore-check printed. It never goes into one that already has a business in it.
+   Last, run `npm run real:deploy -- new-address` and paste the NEW database's address. Until then the app still uses the old one.
+   Then delete the `.sql` file: it has every client in it.
