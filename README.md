@@ -37,6 +37,6 @@ For now, everything you add is saved on your computer, inside the app's own fold
 
 Run `npm start` once first, because it installs what the tests need. Stop the app, then type `npm test`.
 
-The tests that click through the screens need Google Chrome or Microsoft Edge. Without one, they're skipped, and the end of the list says how many.
+The tests that click through the screens need Google Chrome or Microsoft Edge. If neither one opens, they're skipped, and the end of the list says how many.
 
 [SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
