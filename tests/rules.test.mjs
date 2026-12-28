@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { ROOT, loadSql, migrationFiles, readConfig } from '../scripts/lib.mjs';
+import { STAFF_ONLY } from '../src/fields.js';
 import { OTHER_BUSINESS, openApp } from './helpers.mjs';
 
 let app, zed;
@@ -54,6 +55,16 @@ test('only data.js talks to the database', () => {
     const uses = code.match(/env\.DB/g)?.length ?? 0;
     assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DB`);
   }
+});
+
+test('notes are marked staff only in the database itself', async () => {
+  const columns = async (table) => (await app.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).results.map((c) => c.name);
+  const tables = (await app.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results.map((t) => t.name);
+  for (const table of tables) for (const name of await columns(table)) if (/note|comment|private/i.test(name)) assert.equal(name, 'staff_notes', `${table}.${name}: say in the name that it is staff only`);
+  for (const table of STAFF_ONLY.tables) assert.ok(tables.includes(table), table);
+  const clientColumns = await columns('clients');
+  for (const name of STAFF_ONLY.clientColumns) assert.ok(clientColumns.includes(name), name);
+  assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
 });
 
 test('there is always an owner who can sign in', async () => {

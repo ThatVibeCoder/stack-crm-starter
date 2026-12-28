@@ -16,7 +16,7 @@ const HEADINGS = {
   status: ['status'],
   start_date: ['start date', 'start', 'started'],
   renewal_date: ['renewal date', 'renewal', 'renews'],
-  notes: ['notes', 'note', 'comments'],
+  staff_notes: ['staff notes', 'notes', 'note', 'comments'],
 };
 
 export function parseCsv(source) {

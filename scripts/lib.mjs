@@ -43,3 +43,17 @@ export async function loadSql(db, sql) {
 export async function loadMigrations(db) {
   for (const name of migrationFiles()) await loadSql(db, readFileSync(`${ROOT}migrations/${name}`, 'utf8'));
 }
+
+// Every way two lists of rows differ, row by row and field by field. Names the field, never its contents.
+export function differences(expected, actual) {
+  const found = [];
+  const left = new Map(actual.map((row) => [row.id, row]));
+  for (const row of expected) {
+    const other = left.get(row.id);
+    left.delete(row.id);
+    if (!other) { found.push(`${row.id}: missing`); continue; }
+    for (const key of new Set([...Object.keys(row), ...Object.keys(other)])) if (row[key] !== other[key]) found.push(`${row.id}: ${key} is different`);
+  }
+  for (const id of left.keys()) found.push(`${id}: extra`);
+  return found;
+}

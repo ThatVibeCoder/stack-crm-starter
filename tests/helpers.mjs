@@ -18,7 +18,7 @@ export async function token(email, { claims = {}, key = keys.privateKey, kid = '
   return jwt.sign(key);
 }
 
-export async function openApp({ folder = 'practice', entry = 'index.js', vars = {}, certs = () => Response.json({ keys: [publicKey] }) } = {}) {
+export async function openApp({ folder = 'practice', entry = 'index.js', vars = {}, madeUpData = true, certs = () => Response.json({ keys: [publicKey] }) } = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: [{ type: 'ESModule', path: 'app.js', contents: readFileSync(`${ROOT}.tmp/${folder}/${entry}`, 'utf8') }],
     compatibilityDate: '2026-12-01',
@@ -29,7 +29,7 @@ export async function openApp({ folder = 'practice', entry = 'index.js', vars = 
   }));
   const db = await mf.getD1Database('DB');
   await loadMigrations(db);
-  await loadSql(db, readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+  if (madeUpData) await loadSql(db, readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
 
   const raw = (path, options = {}) => mf.dispatchFetch(`https://app.example${path}`, options);
   const as = async (email) => {

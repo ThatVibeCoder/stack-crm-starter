@@ -7,7 +7,7 @@ CREATE TABLE accounts (
   created_at TEXT NOT NULL
 );
 
--- One row per person who may use the app. Turning someone off keeps their history.
+-- Staff only, the whole table. One row per person who may use the app. Turning someone off keeps their history.
 CREATE TABLE team (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id),
@@ -32,7 +32,7 @@ CREATE TABLE clients (
   status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Paused', 'Past')),
   start_date TEXT NOT NULL DEFAULT '',
   renewal_date TEXT NOT NULL DEFAULT '',
-  notes TEXT NOT NULL DEFAULT '',
+  staff_notes TEXT NOT NULL DEFAULT '', -- staff only: never show to a client
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -44,6 +44,7 @@ CREATE TABLE clients (
 CREATE UNIQUE INDEX clients_one_email ON clients (account_id, email) WHERE email <> '' AND deleted_at IS NULL;
 CREATE INDEX clients_by_account ON clients (account_id, deleted_at);
 
+-- Staff only, the whole table.
 CREATE TABLE leads (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id),
@@ -56,7 +57,7 @@ CREATE TABLE leads (
   value REAL NOT NULL DEFAULT 0,
   next_step TEXT NOT NULL DEFAULT '',
   next_step_date TEXT NOT NULL DEFAULT '',
-  notes TEXT NOT NULL DEFAULT '',
+  staff_notes TEXT NOT NULL DEFAULT '', -- staff only: never show to a client
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -68,6 +69,7 @@ CREATE TABLE leads (
 CREATE INDEX leads_by_account ON leads (account_id, deleted_at, stage, position);
 CREATE INDEX leads_by_client ON leads (client_id);
 
+-- Staff only, the whole table: old and new values include staff notes, even on rows with a client_id.
 -- Who changed what. The app only adds rows. Erasing a person blanks their details here too.
 CREATE TABLE activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

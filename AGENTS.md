@@ -22,7 +22,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 ## Must never happen
 - Data shown to someone not signed in, or any way around `src/login.js`.
 - An account id, role or email taken from the browser. New tables get `account_id`, and
-  `client_id` if a client might see that data one day.
+  `client_id` if a client might see that data one day. `STAFF_ONLY` in `src/fields.js` never reaches one.
 - You running anything on the real copy. Give the owner the command and wait.
 - Real people in tests, GitHub or a chat. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.

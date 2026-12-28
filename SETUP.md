@@ -73,7 +73,7 @@ Use made-up people only.
 | Drag a card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
-| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Every row matches" |
+| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Every row matches, including staff notes, client links and history" |
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one

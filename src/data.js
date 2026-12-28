@@ -166,9 +166,9 @@ function dataFor(db, user) {
         const stillFresh = 'EXISTS (SELECT 1 FROM leads WHERE id = ? AND account_id = ? AND version = ?)';
         const start = now().slice(0, 10);
         first.push(
-          sql(`INSERT INTO clients (id, account_id, name, email, start_date, notes, created_at, updated_at)
+          sql(`INSERT INTO clients (id, account_id, name, email, start_date, staff_notes, created_at, updated_at)
                SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${stillFresh}`,
-          changed.client_id, account, lead.name, lead.email, start, lead.notes, now(), now(), id, account, version),
+          changed.client_id, account, lead.name, lead.email, start, lead.staff_notes, now(), now(), id, account, version),
           history('added', 'clients', `id = ? AND account_id = ? AND ${stillFresh}`, [changed.client_id, account, id, account, version],
             null, { name: lead.name, email: lead.email, from_lead: lead.name }),
         );

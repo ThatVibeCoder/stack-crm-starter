@@ -8,13 +8,13 @@ const CLIENT_FIELDS = [
   ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'],
   ['website', 'Website'], ['service', 'Service'],
   ['status', 'Status', 'select', { options: ['Active', 'Paused', 'Past'] }], ['start_date', 'Start date', 'date'],
-  ['renewal_date', 'Renewal date', 'date'], ['notes', 'Notes', 'textarea', { wide: true }],
+  ['renewal_date', 'Renewal date', 'date'], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 const LEAD_FIELDS = (stages, isNew) => [
   ['name', 'Name', 'text', { required: true }], ['email', 'Email', 'email'],
   ['stage', 'Stage', 'select', { options: isNew ? stages.filter((stage) => stage !== 'Won') : stages }], ['value', 'Value in dollars', 'number'],
   ['source', 'Where they came from'], ['next_step_date', 'Next step date', 'date'],
-  ['next_step', 'Next step', 'text', { wide: true }], ['notes', 'Notes', 'textarea', { wide: true }],
+  ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 
 export function openRecord(table, record, { stages, onSaved }) {

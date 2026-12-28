@@ -3,7 +3,7 @@ import { get } from './server.js';
 
 const LABELS = {
   name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
-  start_date: 'Start date', renewal_date: 'Renewal date', notes: 'Notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
+  start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
   next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
 };
 const say = (value) => (value === null || value === undefined || value === '' ? 'empty' : String(value));

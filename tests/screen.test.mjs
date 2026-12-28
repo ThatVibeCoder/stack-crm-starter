@@ -127,7 +127,7 @@ test('add, trash and restore a client, and code typed into a name stays text', {
   page.on('dialog', () => page.errors.push('an alert opened'));
   await page.getByRole('button', { name: 'Add client' }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByLabel('Notes').fill('Keep this note');
+  await page.getByLabel('Staff notes').fill('Keep this note');
   await page.locator('dialog button[type=submit]').click();
   await page.locator('.row', { hasText: name }).click();
   await page.getByRole('button', { name: 'Move to Trash' }).click();
@@ -139,7 +139,7 @@ test('add, trash and restore a client, and code typed into a name stays text', {
   await page.getByText('Trash is empty').waitFor();
   await page.goto(`${base}/#clients`);
   await page.locator('.row', { hasText: name }).click();
-  assert.equal(await page.getByLabel('Notes').inputValue(), 'Keep this note');
+  assert.equal(await page.getByLabel('Staff notes').inputValue(), 'Keep this note');
   assert.deepEqual(page.errors, []);
 });
 

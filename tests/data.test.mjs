@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { ROOT } from '../scripts/lib.mjs';
+import { ROOT, differences, loadSql } from '../scripts/lib.mjs';
 import { openApp } from './helpers.mjs';
 
 let app, owner, staff;
@@ -95,7 +95,7 @@ test('delete goes to Trash with who and when, and comes back whole', async () =>
   await staff.post('/clients/client-1/trash', { version: 1 });
   assert.equal(await client('client-1'), undefined);
   const [item] = (await owner.get('/trash')).body.items;
-  assert.deepEqual([item.id, item.deleted_by, item.notes], ['client-1', 'Sam Staff', original.notes]);
+  assert.deepEqual([item.id, item.deleted_by, item.staff_notes], ['client-1', 'Sam Staff', original.staff_notes]);
   assert.ok(Date.now() - Date.parse(item.deleted_at) < 60_000);
   assert.equal((await staff.patch('/clients/client-1', { version: 2, changes: { name: 'Ghost' } })).status, 409, 'no editing in Trash');
   await staff.post('/clients/client-1/restore', { version: 2 });
@@ -115,7 +115,7 @@ test('restoring over a client with the same email is refused in plain words', as
 
 test('only what is in Trash can be erased, and the history forgets the details', async () => {
   assert.equal((await owner.post('/clients/client-4/erase', { version: 1 })).status, 409);
-  await owner.patch('/clients/client-4', { version: 1, changes: { notes: 'secret note' } });
+  await owner.patch('/clients/client-4', { version: 1, changes: { staff_notes: 'secret note' } });
   await owner.post('/clients/client-4/trash', { version: 2 });
   assert.equal((await owner.post('/clients/client-4/erase', { version: 3 })).status, 200);
   const items = await past('client', 'client-4');
@@ -156,7 +156,7 @@ test('import: preview saves nothing, and importing twice adds nobody twice', asy
   assert.equal((await owner.post('/import', { csv, expected: 10 })).status, 409);
   const people = (await owner.get('/clients')).body.filter((c) => c.name.startsWith('Person'));
   assert.equal(people.length, 10);
-  assert.deepEqual([people[0].start_date, people[0].notes, people[0].status], ['2027-01-01', 'Line one\nsaid "hi", twice', 'Active']);
+  assert.deepEqual([people[0].start_date, people[0].staff_notes, people[0].status], ['2027-01-01', 'Line one\nsaid "hi", twice', 'Active']);
   assert.equal((await past('client', people[0].id))[0].action, 'imported');
 });
 
@@ -172,10 +172,11 @@ test('import: repeats in the file, in Trash and without an email are all caught'
 });
 
 test('a full copy loads into an empty database and every row matches', async () => {
-  await owner.post('/clients', { name: "O'Brien; -- \"quotes\"", notes: 'line one\nline two; DROP TABLE clients; \u{1F4F7}' });
+  await owner.post('/clients', { name: "O'Brien; -- \"quotes\"", staff_notes: 'line one\nline two; DROP TABLE clients; \u{1F4F7}' });
   await owner.post('/clients/client-1/trash', { version: 1 });
   const copy = (await owner.post('/export', {})).body;
   assert.deepEqual([copy.counts.clients, copy.counts.leads, copy.counts.team], [6, 7, 2]);
+  assert.ok(copy.tables.activity.length >= 2 && copy.tables.leads.some((l) => l.client_id), 'the copy has history and a client link to check');
   const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
   try {
     writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));
@@ -183,8 +184,39 @@ test('a full copy loads into an empty database and every row matches', async () 
     const good = run();
     assert.equal(good.status, 0, good.stderr);
     assert.match(good.stdout, /clients: 6 in the file, 6 restored/);
+
+    // Don't take the script's word for it: load the file it wrote and compare with the app's own database.
+    const empty = await openApp({ madeUpData: false });
+    try {
+      await loadSql(empty.db, readFileSync(join(folder, readdirSync(folder).find((name) => name.endsWith('.sql'))), 'utf8'));
+      const read = async (db, query) => (await db.prepare(query).all()).results;
+      for (const query of ['SELECT id, staff_notes FROM clients ORDER BY id', 'SELECT id, client_id, staff_notes FROM leads ORDER BY id',
+        "SELECT * FROM activity WHERE action <> 'exported' ORDER BY id", 'SELECT * FROM clients ORDER BY id', 'SELECT * FROM team ORDER BY id']) {
+        assert.deepEqual(await read(empty.db, query), await read(app.db, query), query);
+      }
+    } finally { await empty.close(); }
     copy.tables.clients.pop();
     writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));
     assert.equal(run().status, 1, 'a missing row is noticed');
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('the restore check notices one changed note, client link or line of history', async () => {
+  await owner.patch('/clients/client-1', { version: 1, changes: { status: 'Paused' } });
+  const { tables } = (await owner.post('/export', {})).body;
+  const changes = [
+    ['clients', 'staff_notes', (rows) => { rows[0].staff_notes += ' '; }],
+    ['leads', 'client_id', (rows) => { rows.find((l) => l.client_id).client_id = null; }],
+    ['activity', 'after', (rows) => { rows[0].after = '{"status":"Past"}'; }],
+    ['activity', 'missing', (rows) => { rows.pop(); }],
+    ['clients', 'extra', (rows) => { rows.push({ ...rows[0], id: 'one-too-many' }); }],
+  ];
+  for (const [table, word, spoil] of changes) {
+    const rows = structuredClone(tables[table]);
+    assert.deepEqual(differences(tables[table], rows), []);
+    spoil(rows);
+    const found = differences(tables[table], rows);
+    assert.equal(found.length, 1, word);
+    assert.match(found[0], new RegExp(word));
+  }
 });

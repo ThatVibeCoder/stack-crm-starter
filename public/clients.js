@@ -74,7 +74,7 @@ function importDialog() {
 
   openDialog('Import clients', el('div', {},
     el('p', {}, 'Choose a spreadsheet saved as CSV. You see what would happen before anything is saved.'),
-    el('p', { class: 'quiet' }, 'The first row names the columns: Name, Business, Email, Phone, Website, Service, Status, Start date, Renewal date, Notes. ', el('a', { href: 'example-clients.csv', download: 'example-clients.csv' }, 'Get an example file')),
+    el('p', { class: 'quiet' }, 'The first row names the columns: Name, Business, Email, Phone, Website, Service, Status, Start date, Renewal date, Staff notes. ', el('a', { href: 'example-clients.csv', download: 'example-clients.csv' }, 'Get an example file')),
     file, result));
 }
 
@@ -94,7 +94,7 @@ function exportDialog() {
 }
 
 function toCsv(rows) {
-  const columns = [['name', 'Name'], ['business', 'Business'], ['email', 'Email'], ['phone', 'Phone'], ['website', 'Website'], ['service', 'Service'], ['status', 'Status'], ['start_date', 'Start date'], ['renewal_date', 'Renewal date'], ['notes', 'Notes']];
+  const columns = [['name', 'Name'], ['business', 'Business'], ['email', 'Email'], ['phone', 'Phone'], ['website', 'Website'], ['service', 'Service'], ['status', 'Status'], ['start_date', 'Start date'], ['renewal_date', 'Renewal date'], ['staff_notes', 'Staff notes']];
   const cell = (value) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
   return `\uFEFF${[columns.map(([, label]) => label).join(','), ...rows.map((row) => columns.map(([key]) => cell(String(row[key]))).join(','))].join('\r\n')}\r\n`;
 }

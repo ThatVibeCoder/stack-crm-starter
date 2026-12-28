@@ -3,6 +3,7 @@
 ## Decisions
 - One Cloudflare Worker, one D1 database per copy, Cloudflare Access for the login. No passwords in our code.
 - D1 can't hide rows by person. The rules live in `src/data.js`, and tests check them. Look at this again before any client gets a login.
+- Notes are called `staff_notes` so nobody shows them to a client by accident. Leads, history and team are staff only too: see `STAFF_ONLY` in `src/fields.js`. It is a label, not a lock. The client login project has to enforce it.
 - The staff all see the same clients and leads. Owner only: import, export, team, delete forever.
 - Two current clients can't share an email. That is how repeats are caught, even when two people add at once.
 - Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
