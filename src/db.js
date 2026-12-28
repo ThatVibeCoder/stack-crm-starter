@@ -1,0 +1,80 @@
+// THE ONE CONNECTION SETTING. Everything about reaching the database is here.
+//
+// DATABASE_URL is an ordinary Postgres address: postgresql://name:password@host/database
+// Any Postgres works: the one on this computer, Neon, Supabase. Only data.js and the scripts use this file.
+import pg from 'pg';
+import { Refusal } from './refusal.js';
+
+const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'];
+// Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number.
+const NUMBERS = [pg.types.builtins.INT8, pg.types.builtins.NUMERIC];
+const types = { getTypeParser: (id, format) => (NUMBERS.includes(id) && format !== 'binary' ? Number : pg.types.getTypeParser(id, format)) };
+
+export function connectionSettings(address) {
+  let url;
+  try { url = new URL(address); } catch { /* handled below */ }
+  const { protocol, hostname, port, username, password, pathname } = url ?? {};
+  if (!/^postgres(ql)?:$/.test(protocol ?? '') || !hostname || !username) throw new Refusal(503, 'The database for this app is not set up yet.');
+  return {
+    host: hostname, port: Number(port) || 5432, user: decodeURIComponent(username), password: decodeURIComponent(password),
+    database: decodeURIComponent(pathname.slice(1)) || 'postgres',
+    // Across the internet the connection is always locked and the server's certificate checked, whatever the address says.
+    ssl: !ON_THIS_COMPUTER.includes(hostname),
+    connectionTimeoutMillis: 10_000,
+    types,
+  };
+}
+
+// One request, one connection. It opens on the first question and close() hangs up.
+export function openDatabase(address) {
+  let opening;
+  let client;
+  const connect = () => {
+    opening ??= (async () => {
+      client = new pg.Client(connectionSettings(address));
+      client.on('error', () => {}); // a dropped connection also fails the question being asked, and that is where it's handled
+      await client.connect();
+    })();
+    return opening;
+  };
+
+  async function query(text, values) {
+    try {
+      await connect();
+      const { rows, rowCount } = await client.query(text, values);
+      return { rows, count: rowCount };
+    } catch (error) { throw inPlainWords(error); }
+  }
+
+  // Everything in `work` is saved together, or none of it is.
+  async function transaction(work) {
+    // Said out loud, because the lock in data.js only works at this level: each question asked after getting
+    // the lock must see what the last person saved. The time limits stop one stuck save from blocking the rest.
+    await query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout = '10s'; SET LOCAL idle_in_transaction_session_timeout = '20s'`);
+    let result;
+    try { result = await work({ query }); } catch (error) {
+      await query('ROLLBACK').catch(() => {}); // if this fails the connection is gone, and Postgres undoes it by itself
+      throw error;
+    }
+    try { await query('COMMIT'); } catch (error) {
+      if (error.code) throw error; // Postgres answered, and the answer was no
+      throw new Refusal(503, "The connection dropped while saving, so we can't tell if it saved. Refresh and check before trying again.");
+    }
+    return result;
+  }
+
+  const close = async () => { if (opening) await opening.then(() => client.end()).catch(() => {}); };
+  return { query, transaction, close };
+}
+
+const UNREACHABLE = /^(08|53|57P)/; // Postgres's own codes for: connection trouble, full, shutting down
+const BUSY = ['55P03', '25P03', '40001', '40P01'];
+
+function inPlainWords(error) {
+  if (error instanceof Refusal) return error;
+  const answered = error instanceof pg.DatabaseError;
+  if (answered && BUSY.includes(error.code)) return new Refusal(503, 'Someone else was saving at the same moment. Nothing was saved. Try again.');
+  if (answered && !UNREACHABLE.test(error.code)) return error;
+  console.error('Database not reachable:', error.code ?? '', error.message);
+  return new Refusal(503, "The database couldn't be reached just now. Nothing was saved. Try again in a minute.");
+}

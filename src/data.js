@@ -1,10 +1,12 @@
-// THE ONE DOOR TO THE DATABASE. Nothing else in the app may read or write it.
+// THE ONE DOOR TO THE DATA. Nothing else in the app may read or write it.
 //
 // openData() takes the email from the checked login, finds that person on the team, and gives
 // back functions already locked to their account. No function takes an account from the browser.
 //
-// Every save sends the version it started from. If someone saved in between, nothing is written.
-// The history row and the change go in one batch, so you never get one without the other.
+// ONE SAVE AT A TIME for each business. Every save goes through write(), which locks the business's row
+// first, so two people saving at the same moment take turns. The second one then sees what the first one
+// did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
+// The change and its history row are in one transaction, so you never get one without the other.
 import { readClients } from './csv.js';
 import { CLIENT, LEAD, STAGES, TEAMMATE, clean } from './fields.js';
 import { Refusal } from './refusal.js';
@@ -12,113 +14,116 @@ import { Refusal } from './refusal.js';
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
-export async function openData(db, email) {
-  const user = await db.prepare(
-    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name
+export async function openData(db, email, copy) {
+  const { rows: [user] } = await db.query(
+    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name,
+       (SELECT max(copy) FROM this_copy) AS copy
      FROM team JOIN accounts ON accounts.id = team.account_id
-     WHERE team.email = ? AND team.active = 1`,
-  ).bind(email).first();
+     WHERE team.email = $1 AND team.active = 1`, [email]);
+  if (user && user.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
   return user ? dataFor(db, user) : null;
 }
 
 function dataFor(db, user) {
   const account = user.account_id;
-  const sql = (query, ...values) => db.prepare(query).bind(...values);
-  const all = async (query, ...values) => (await sql(query, ...values).all()).results;
-  const now = () => new Date().toISOString();
+  const asker = (source) => async (text, ...values) => (await source.query(text, values)).rows;
+  const read = asker(db);
 
-  function ownerOnly() {
-    if (user.role !== 'owner') throw new Refusal(403, 'Only the owner can do that.');
+  function ownerOnly(role = user.role) {
+    if (role !== 'owner') throw new Refusal(403, 'Only the owner can do that.');
   }
 
-  // ---- pieces every save uses ----
+  // Every save. `work` gets sql(), and the time on the database's clock.
+  async function write(work, { owner = false } = {}) {
+    if (owner) ownerOnly();
+    return db.transaction(async (tx) => {
+      const sql = asker(tx);
+      await sql('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', account);
+      // We may have waited for someone else's save. It may have been the one that turned this person off.
+      const [me] = await sql('SELECT role, active, clock_timestamp() AS now FROM team WHERE id = $1 AND account_id = $2', user.id, account);
+      if (!me?.active) throw new Refusal(403, 'You were just taken off this team. Nothing was saved.');
+      if (owner) ownerOnly(me.role);
+      return work(sql, me.now.toISOString());
+    }).catch(explain);
+  }
 
-  const find = (table, id) => sql(`SELECT * FROM ${table} WHERE id = ? AND account_id = ?`, id, account).first();
+  // ---- pieces every save uses. They only work inside write(). ----
 
   // Finds a record and checks the screen was up to date. inTrash says where it should be.
-  async function findFresh(table, id, version, inTrash = false) {
+  async function findFresh(sql, table, id, version, inTrash = false) {
     if (!Number.isInteger(version)) throw new Refusal(400, 'The app did not say which version it was changing.');
-    const row = await find(table, id);
+    const [row] = await sql(`SELECT * FROM ${table} WHERE id = $1 AND account_id = $2`, id, account);
     if (!row || (table !== 'team' && Boolean(row.deleted_at) !== inTrash)) {
       throw new Refusal(row ? 409 : 404, row
         ? `This ${ONE[table]} was ${inTrash ? 'already restored' : 'moved to Trash'} by someone else.`
         : `That ${ONE[table]} isn't here any more.`, { gone: true });
     }
-    if (row.version !== version) throw stale(table, row);
+    if (row.version !== version) {
+      throw new Refusal(409, `Someone else changed this ${ONE[table]} after you opened it. Nothing was overwritten.`, { current: show(row) });
+    }
     return row;
   }
 
-  const stale = (table, row) => new Refusal(409, `Someone else changed this ${ONE[table]} after you opened it. Nothing was overwritten.`, { current: show(row) });
+  // Adds rows, all or none. They travel as one JSON value, so a thousand rows is still one question.
+  function insert(sql, table, rows) {
+    const columns = Object.keys(rows[0]).join(', ');
+    return sql(`INSERT INTO ${table} (${columns}) SELECT ${columns} FROM json_populate_recordset(CAST(NULL AS ${table}), $1) RETURNING *`, JSON.stringify(rows));
+  }
 
-  // Adds a history row, but only for records matching `where`, so it can't record a save that didn't happen.
-  const history = (action, table, where, values, before, after) => sql(
-    `INSERT INTO activity (account_id, client_id, actor_id, actor_name, action, record_type, record_id, record_name, before, after, created_at)
-     SELECT account_id, ${{ clients: 'id', leads: 'client_id', team: 'NULL' }[table]}, ?, ?, ?, '${ONE[table]}', id, name, ?, ?, ?
-     FROM ${table} WHERE ${where}`,
-    user.id, user.name, action, before && JSON.stringify(before), after && JSON.stringify(after), now(), ...values,
-  );
+  // One line of history for each record. `record_name` is the name before the change.
+  const history = (sql, now, action, table, rows, before = null, after = null) => insert(sql, 'activity', rows.map((row) => ({
+    account_id: account, client_id: { clients: row.id, leads: row.client_id }[table] ?? null, actor_id: user.id, actor_name: user.name,
+    action, record_type: ONE[table], record_id: row.id, record_name: row.name,
+    before: before && JSON.stringify(before), after: after && JSON.stringify(after), created_at: now,
+  })));
 
-  // Changes one record if it is still at the version we read. `first` holds statements that must go with it.
-  async function change(table, row, changes, action, { log = changes, first = [], only = '1', onlyValues = [] } = {}) {
-    const where = `id = ? AND account_id = ? AND version = ? AND ${only}`;
-    const values = [row.id, account, row.version, ...onlyValues];
-    const keys = Object.keys(changes);
-    const statements = [...first];
-    if (log) {
-      const before = Object.fromEntries(Object.keys(log).map((key) => [key, row[key]]));
-      statements.push(history(action, table, where, values, before, log));
-    }
-    statements.push(sql(
-      `UPDATE ${table} SET ${keys.map((key) => `${key} = ?, `).join('')}version = version + 1, updated_at = ? WHERE ${where}`,
-      ...Object.values(changes), now(), ...values,
-    ));
-    const results = await db.batch(statements).catch(explain);
-    const latest = await find(table, row.id);
-    if (!results.at(-1).meta.changes) {
-      if (!latest) throw new Refusal(404, `That ${ONE[table]} isn't here any more.`, { gone: true });
-      if (latest.version !== row.version) throw stale(table, latest);
-      return null; // the version was fine, so the extra rule in `only` said no
-    }
+  // Changes one record that findFresh() gave us. `log` is what the history shows, null for no line at all.
+  async function change(sql, now, table, row, changes, action, log = changes) {
+    if (log) await history(sql, now, action, table, [row], Object.fromEntries(Object.keys(log).map((key) => [key, row[key]])), log);
+    const set = Object.keys(changes).map((key, i) => `${key} = $${i + 5}, `).join('');
+    const [latest] = await sql(
+      `UPDATE ${table} SET ${set}version = version + 1, updated_at = $4 WHERE id = $1 AND account_id = $2 AND version = $3 RETURNING *`,
+      row.id, account, row.version, now, ...Object.values(changes));
+    if (!latest) throw new Error(`A ${ONE[table]} changed during a save, which the lock should make impossible.`);
     return show(latest);
   }
 
-  async function add(table, record) {
-    const row = { id: crypto.randomUUID(), account_id: account, ...record, created_at: now(), updated_at: now() };
-    const keys = Object.keys(row);
-    await db.batch([
-      sql(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, ...Object.values(row)),
-      history('added', table, 'id = ? AND account_id = ?', [row.id, account], null, record),
-    ]).catch(explain);
-    return show(await find(table, row.id));
+  async function add(sql, now, table, record) {
+    const [row] = await insert(sql, table, [{ id: crypto.randomUUID(), account_id: account, ...record, created_at: now, updated_at: now }]);
+    await history(sql, now, 'added', table, [row], null, record);
+    return show(row);
   }
 
   // ---- clients ----
 
-  const listClients = async () => (await all(
-    'SELECT * FROM clients WHERE account_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id', account)).map(show);
+  // COLLATE "C" is plain letter order. Without it, each database company sorts names its own way.
+  const listClients = async () => (await read(
+    'SELECT * FROM clients WHERE account_id = $1 AND deleted_at IS NULL ORDER BY lower(name COLLATE "C"), id', account)).map(show);
 
   async function addClient(input) {
     const record = clean(CLIENT, input);
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
-    return add('clients', record);
+    return write((sql, now) => add(sql, now, 'clients', record));
   }
 
   async function saveClient(id, { version, changes }) {
     const wanted = clean(CLIENT, changes);
-    const row = await findFresh('clients', id, version);
-    const changed = different(row, wanted);
-    return changed ? change('clients', row, changed, 'changed') : show(row);
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'clients', id, version);
+      const changed = different(row, wanted);
+      return changed ? change(sql, now, 'clients', row, changed, 'changed') : show(row);
+    });
   }
 
   // ---- leads ----
 
-  const listLeads = async () => (await all(
-    'SELECT * FROM leads WHERE account_id = ? AND deleted_at IS NULL ORDER BY position, id', account)).map(show);
+  const listLeads = async () => (await read(
+    'SELECT * FROM leads WHERE account_id = $1 AND deleted_at IS NULL ORDER BY position, id', account)).map(show);
 
   // Where a card lands: just above `beforeId`, or at the bottom of the column.
-  async function positionIn(stage, beforeId, movingId) {
-    const cards = await all(
-      'SELECT id, position FROM leads WHERE account_id = ? AND stage = ? AND deleted_at IS NULL AND id <> ? ORDER BY position, id',
+  async function positionIn(sql, stage, beforeId, movingId) {
+    const cards = await sql(
+      'SELECT id, position FROM leads WHERE account_id = $1 AND stage = $2 AND deleted_at IS NULL AND id <> $3 ORDER BY position, id',
       account, stage, movingId);
     const index = cards.findIndex((card) => card.id === beforeId);
     if (index === -1) return (cards.at(-1)?.position ?? 0) + GAP;
@@ -129,123 +134,104 @@ function dataFor(db, user) {
     await sql(
       `UPDATE leads SET position = spaced.place * ${GAP}
        FROM (SELECT id, row_number() OVER (ORDER BY position, id) AS place FROM leads
-             WHERE account_id = ? AND stage = ? AND deleted_at IS NULL) AS spaced
-       WHERE leads.id = spaced.id AND leads.account_id = ?`, account, stage, account).run();
-    return positionIn(stage, beforeId, movingId);
+             WHERE account_id = $1 AND stage = $2 AND deleted_at IS NULL) AS spaced
+       WHERE leads.id = spaced.id AND leads.account_id = $1`, account, stage);
+    return positionIn(sql, stage, beforeId, movingId);
   }
 
   async function addLead(input) {
     const record = { stage: 'New', ...clean(LEAD, input) };
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
     if (record.stage === 'Won') throw new Refusal(400, 'Add the lead first, then move it to Won. That is what makes the client.');
-    record.position = await positionIn(record.stage, null, '');
-    const { position, ...lead } = await add('leads', record);
-    return { ...lead, position };
+    return write(async (sql, now) => add(sql, now, 'leads', { ...record, position: await positionIn(sql, record.stage, null, '') }));
   }
 
   // Saves an edit, a drag, or both. `before_id` is the card it was dropped above, null for the bottom.
   async function saveLead(id, { version, changes = {}, before_id: beforeId }) {
     const wanted = clean(LEAD, changes);
-    const row = await findFresh('leads', id, version);
-    const changed = different(row, wanted) ?? {};
-    const stage = changed.stage ?? row.stage;
-    const log = { ...changed };
-    if (beforeId !== undefined || changed.stage) changed.position = await positionIn(stage, beforeId, id);
-    if (!Object.keys(changed).length) return show(row);
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'leads', id, version);
+      const changed = different(row, wanted) ?? {};
+      const log = { ...changed };
+      if (beforeId !== undefined || changed.stage) changed.position = await positionIn(sql, changed.stage ?? row.stage, beforeId, id);
+      if (!Object.keys(changed).length) return show(row);
 
-    const first = [];
-    let madeClient = null;
-    if (changed.stage === 'Won' && !row.client_id) {
-      const lead = { ...row, ...changed };
-      const match = lead.email && await sql(
-        'SELECT id FROM clients WHERE account_id = ? AND email = ? AND deleted_at IS NULL', account, lead.email).first();
-      changed.client_id = match ? match.id : crypto.randomUUID();
-      log.client_id = changed.client_id;
-      if (!match) {
-        madeClient = lead.name;
-        const stillFresh = 'EXISTS (SELECT 1 FROM leads WHERE id = ? AND account_id = ? AND version = ?)';
-        const start = now().slice(0, 10);
-        first.push(
-          sql(`INSERT INTO clients (id, account_id, name, email, start_date, staff_notes, created_at, updated_at)
-               SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${stillFresh}`,
-          changed.client_id, account, lead.name, lead.email, start, lead.staff_notes, now(), now(), id, account, version),
-          history('added', 'clients', `id = ? AND account_id = ? AND ${stillFresh}`, [changed.client_id, account, id, account, version],
-            null, { name: lead.name, email: lead.email, from_lead: lead.name }),
-        );
+      let madeClient = null;
+      let inTrash = null;
+      if (changed.stage === 'Won' && row.client_id) {
+        // Won before, but that client may have gone to Trash since. Tell the screen, so it can offer to bring them back.
+        [inTrash = null] = await sql('SELECT id, name, version FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NOT NULL', row.client_id, account);
+      } else if (changed.stage === 'Won') {
+        const lead = { ...row, ...changed };
+        let [client] = lead.email ? await sql('SELECT id FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
+        if (!client) {
+          madeClient = lead.name;
+          [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email,
+            start_date: now.slice(0, 10), staff_notes: lead.staff_notes, created_at: now, updated_at: now }]);
+          await history(sql, now, 'added', 'clients', [client], null, { name: lead.name, email: lead.email, from_lead: lead.name });
+        }
+        changed.client_id = client.id;
+        log.client_id = client.id;
       }
-    }
-    // Moving a card up or down inside its column saves, but isn't worth a line in the history.
-    const saved = await change('leads', row, changed, changed.stage ? 'moved' : 'changed',
-      { log: Object.keys(log).length ? log : null, first });
-    // Won before, but that client has since gone to Trash. Tell the screen, so it can offer to bring them back.
-    const inTrash = changed.stage === 'Won' && row.client_id ? await sql(
-      'SELECT id, name, version FROM clients WHERE id = ? AND account_id = ? AND deleted_at IS NOT NULL', row.client_id, account).first() : null;
-    return { ...saved, made_client: madeClient, client_in_trash: inTrash };
+      // Moving a card up or down inside its column saves, but isn't worth a line in the history.
+      const saved = await change(sql, now, 'leads', row, changed, changed.stage ? 'moved' : 'changed', Object.keys(log).length ? log : null);
+      return { ...saved, made_client: madeClient, client_in_trash: inTrash };
+    });
   }
 
   // ---- Trash ----
 
-  async function moveToTrash(table, id, { version }) {
-    const row = await findFresh(table, id, version);
-    return change(table, row, { deleted_at: now(), deleted_by: user.name }, 'moved to Trash', { log: {} });
+  const moveToTrash = (table, id, { version }) => write(async (sql, now) => {
+    const row = await findFresh(sql, table, id, version);
+    return change(sql, now, table, row, { deleted_at: now, deleted_by: user.name }, 'moved to Trash', {});
+  });
+
+  const restore = (table, id, { version }) => write(async (sql, now) => {
+    const row = await findFresh(sql, table, id, version, true);
+    return change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
+  });
+
+  // This waits its turn like a save does, so `as_of` can't cover something that isn't in the list.
+  const listTrash = () => write(async (sql, now) => {
+    const inTrash = async (type) => (await sql(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
+    const items = [...await inTrash('clients'), ...await inTrash('leads')];
+    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), as_of: now };
+  });
+
+  // Deletes for good, and blanks each person's details in the history. Returns how many.
+  async function eraseRows(sql, now, table, rows) {
+    if (!rows.length) return 0;
+    const ids = rows.map((row) => row.id);
+    await sql("UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = $2 AND record_id = ANY ($3)", account, ONE[table], ids);
+    await history(sql, now, 'deleted forever', table, rows.map((row) => ({ ...row, name: '(erased)' })));
+    if (table === 'clients') await sql('UPDATE leads SET client_id = NULL, version = version + 1 WHERE account_id = $1 AND client_id = ANY ($2)', account, ids);
+    await sql(`DELETE FROM ${table} WHERE account_id = $1 AND deleted_at IS NOT NULL AND id = ANY ($2)`, account, ids);
+    return rows.length;
   }
 
-  async function restore(table, id, { version }) {
-    const row = await findFresh(table, id, version, true);
-    return change(table, row, { deleted_at: null, deleted_by: null }, 'restored', { log: {} });
-  }
-
-  async function listTrash() {
-    const [clients, leads] = await db.batch(['clients', 'leads'].map((table) => sql(
-      `SELECT * FROM ${table} WHERE account_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`, account)));
-    const items = [...clients.results.map((row) => ({ type: 'clients', ...show(row) })), ...leads.results.map((row) => ({ type: 'leads', ...show(row) }))];
-    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), as_of: now() };
-  }
-
-  // Deletes for good, and blanks the person's details in the history. Only things already in Trash.
-  function eraseStatements(table, rule, values) {
-    const type = ONE[table];
-    const chosen = `account_id = ? AND deleted_at IS NOT NULL AND ${rule}`;
-    const ids = `(SELECT id FROM ${table} WHERE ${chosen})`;
-    const chosenValues = [account, ...values];
-    const statements = [
-      sql(`UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = ? AND record_type = '${type}' AND record_id IN ${ids}`, account, ...chosenValues),
-      history('deleted forever', table, chosen, chosenValues, null, null),
-      sql(`UPDATE activity SET record_name = '(erased)' WHERE account_id = ? AND record_type = '${type}' AND record_id IN ${ids}`, account, ...chosenValues),
-    ];
-    if (table === 'clients') {
-      statements.push(sql(`UPDATE leads SET client_id = NULL, version = version + 1 WHERE account_id = ? AND client_id IN ${ids}`, account, ...chosenValues));
-    }
-    statements.push(sql(`DELETE FROM ${table} WHERE ${chosen}`, ...chosenValues));
-    return statements;
-  }
-
-  async function erase(table, id, { version }) {
-    ownerOnly();
-    await findFresh(table, id, version, true);
-    const results = await db.batch(eraseStatements(table, 'id = ? AND version = ?', [id, version]));
-    if (!results.at(-1).meta.changes) throw new Refusal(409, `This ${ONE[table]} was just changed by someone else. Nothing was deleted.`, { gone: true });
-    return { erased: 1 };
-  }
+  const erase = (table, id, { version }) => write(async (sql, now) => (
+    { erased: await eraseRows(sql, now, table, [await findFresh(sql, table, id, version, true)]) }
+  ), { owner: true });
 
   // Empties what the owner was looking at. Anything put in Trash after that stays.
-  async function emptyTrash({ as_of: asOf }) {
-    ownerOnly();
+  const emptyTrash = ({ as_of: asOf }) => write(async (sql, now) => {
     if (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(asOf)) throw new Refusal(400, 'Open Trash first, then empty it.');
-    const forLeads = eraseStatements('leads', 'deleted_at <= ?', [asOf]);
-    const forClients = eraseStatements('clients', 'deleted_at <= ?', [asOf]);
-    const results = await db.batch([...forLeads, ...forClients]);
-    return { erased: results[forLeads.length - 1].meta.changes + results.at(-1).meta.changes };
-  }
+    let erased = 0;
+    for (const table of ['leads', 'clients']) {
+      erased += await eraseRows(sql, now, table, await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at <= $2 ORDER BY id`, account, asOf));
+    }
+    return { erased };
+  }, { owner: true });
 
   // ---- history ----
 
   async function listHistory({ type = '', id = '', before = '' }) {
-    const rows = await all(
+    const start = Number.parseInt(before, 10);
+    const rows = await read(
       `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at FROM activity
-       WHERE account_id = ?1 AND (?2 = '' OR (record_type = ?2 AND record_id = ?3)) AND (?4 = 0 OR id < ?4)
-         AND (?5 = 'owner' OR record_type <> 'teammate')
-       ORDER BY id DESC LIMIT 51`, account, type, id, Number.parseInt(before, 10) || 0, user.role);
+       WHERE account_id = $1 AND ($2 = '' OR (record_type = $2 AND record_id = $3)) AND (CAST($4 AS BIGINT) = 0 OR id < CAST($4 AS BIGINT))
+         AND ($5 = 'owner' OR record_type <> 'teammate')
+       ORDER BY id DESC LIMIT 51`, account, type.replaceAll('\0', ''), id.replaceAll('\0', ''), Number.isSafeInteger(start) ? start : 0, user.role);
     const items = rows.slice(0, 50).map((row) => ({ ...row, before: JSON.parse(row.before), after: JSON.parse(row.after) }));
     return { items, more: rows.length > 50 };
   }
@@ -253,10 +239,9 @@ function dataFor(db, user) {
   // ---- import and export ----
 
   // Reads the file and decides, row by row, what would happen. The preview and the real import both use this.
-  async function planImport({ csv }) {
-    ownerOnly();
+  async function planImport(sql, { csv }) {
     const { rows, ignored } = readClients(csv);
-    const existing = await all('SELECT name, business, email, deleted_at FROM clients WHERE account_id = ?', account);
+    const existing = await sql('SELECT name, business, email, deleted_at FROM clients WHERE account_id = $1', account);
     const sameName = (client) => `${client.name}|${client.business ?? ''}`.toLowerCase();
     const live = existing.filter((client) => !client.deleted_at);
     const emails = new Map(live.filter((c) => c.email).map((c) => [c.email, `Already a client: ${c.name}`]));
@@ -277,70 +262,67 @@ function dataFor(db, user) {
     return { rows, ignored, counts: { new: count('new'), repeat: count('repeat'), problem: count('problem') } };
   }
 
-  async function runImport(input) {
-    const plan = await planImport(input);
-    if (plan.counts.new !== input.expected) throw new Refusal(409, 'The client list changed since the preview. Nothing was imported. Look at the new preview.');
-    if (!plan.counts.new) return { added: 0 };
-    const fresh = plan.rows.filter((item) => item.result === 'new').map(({ client }) => ({ id: crypto.randomUUID(), ...client }));
-    const columns = Object.keys(CLIENT);
-    const time = now();
-    // One statement for all rows, so either every client goes in or none do.
-    const values = columns.map((key) => `coalesce(value ->> '${key}', '${key === 'status' ? 'Active' : ''}')`);
-    await db.batch([
-      sql(`INSERT INTO clients (id, account_id, ${columns.join(', ')}, created_at, updated_at)
-           SELECT value ->> 'id', ?, ${values.join(', ')}, ?, ? FROM json_each(?)`, account, time, time, JSON.stringify(fresh)),
-      sql(`INSERT INTO activity (account_id, client_id, actor_id, actor_name, action, record_type, record_id, record_name, after, created_at)
-           SELECT ?, value ->> 'id', ?, ?, 'imported', 'client', value ->> 'id', value ->> 'name', json_remove(value, '$.id'), ? FROM json_each(?)`,
-      account, user.id, user.name, time, JSON.stringify(fresh)),
-    ]).catch(explain);
-    return { added: fresh.length };
+  async function previewImport(input) {
+    ownerOnly();
+    return planImport(read, input);
   }
 
-  async function exportAll() {
-    ownerOnly();
-    const tables = ['accounts', 'team', 'clients', 'leads', 'activity'];
-    const results = await db.batch([
-      ...tables.map((table) => sql(`SELECT * FROM ${table} WHERE ${table === 'accounts' ? 'id' : 'account_id'} = ? ORDER BY id`, account)),
-      sql(`INSERT INTO activity (account_id, actor_id, actor_name, action, record_type, record_id, record_name, created_at)
-           VALUES (?, ?, ?, 'exported', 'account', ?, 'Everything', ?)`, account, user.id, user.name, account, now()),
-    ]);
+  const runImport = (input) => write(async (sql, now) => {
+    const plan = await planImport(sql, input);
+    if (plan.counts.new !== input.expected) throw new Refusal(409, 'The client list changed since the preview. Nothing was imported. Look at the new preview.');
+    if (!plan.counts.new) return { added: 0 };
+    const blank = Object.fromEntries(Object.keys(CLIENT).map((key) => [key, key === 'status' ? 'Active' : '']));
+    const fresh = plan.rows.filter((item) => item.result === 'new').map(({ client }) => ({ id: crypto.randomUUID(), client }));
+    await insert(sql, 'clients', fresh.map(({ id, client }) => ({ id, account_id: account, ...blank, ...client, created_at: now, updated_at: now })));
+    await insert(sql, 'activity', fresh.map(({ id, client }) => ({
+      account_id: account, client_id: id, actor_id: user.id, actor_name: user.name, action: 'imported', record_type: 'client',
+      record_id: id, record_name: client.name, after: JSON.stringify(client), created_at: now,
+    })));
+    return { added: fresh.length };
+  }, { owner: true });
+
+  const exportAll = () => write(async (sql, now) => {
+    const tables = {};
+    for (const table of ['accounts', 'team', 'clients', 'leads', 'activity']) {
+      tables[table] = await sql(`SELECT * FROM ${table} WHERE ${table === 'accounts' ? 'id' : 'account_id'} = $1 ORDER BY id`, account);
+    }
+    await insert(sql, 'activity', [{ account_id: account, actor_id: user.id, actor_name: user.name, action: 'exported',
+      record_type: 'account', record_id: account, record_name: 'Everything', created_at: now }]);
     return {
       format: 'client-board-export-1',
-      exported_at: now(),
-      counts: Object.fromEntries(tables.map((table, i) => [table, results[i].results.length])),
-      tables: Object.fromEntries(tables.map((table, i) => [table, results[i].results])),
+      exported_at: now,
+      counts: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length])),
+      tables,
     };
-  }
+  }, { owner: true });
 
   // ---- team ----
 
   async function listTeam() {
     ownerOnly();
-    return (await all('SELECT * FROM team WHERE account_id = ? ORDER BY active DESC, name COLLATE NOCASE', account)).map(show);
+    return (await read('SELECT * FROM team WHERE account_id = $1 ORDER BY active DESC, lower(name COLLATE "C"), id', account)).map(show);
   }
 
   async function addTeammate(input) {
     ownerOnly();
     const record = clean(TEAMMATE, input);
     for (const field of ['name', 'email', 'role']) if (!record[field]) throw new Refusal(400, 'A teammate needs a name, an email and a role.');
-    return add('team', record);
+    return write((sql, now) => add(sql, now, 'team', record), { owner: true });
   }
 
   async function saveTeammate(id, { version, changes }) {
     ownerOnly();
     const wanted = clean(TEAMMATE, changes);
     if ('email' in wanted) throw new Refusal(400, 'To change an email, turn this person off and add them again.');
-    const row = await findFresh('team', id, version);
-    const changed = different(row, wanted);
-    if (!changed) return show(row);
-    const after = { ...row, ...changed };
-    const saved = await change('team', row, changed, 'changed', {
-      only: `(? = 1 OR role <> 'owner' OR active = 0 OR EXISTS
-        (SELECT 1 FROM team AS other WHERE other.account_id = team.account_id AND other.id <> team.id AND other.role = 'owner' AND other.active = 1))`,
-      onlyValues: [after.role === 'owner' && after.active === 1 ? 1 : 0],
-    });
-    if (!saved) throw new Refusal(400, 'There has to be at least one owner who can sign in.');
-    return saved;
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'team', id, version);
+      const changed = different(row, wanted);
+      if (!changed) return show(row);
+      const saved = await change(sql, now, 'team', row, changed, 'changed');
+      const [{ owners }] = await sql("SELECT count(*) AS owners FROM team WHERE account_id = $1 AND role = 'owner' AND active = 1", account);
+      if (!owners) throw new Refusal(400, 'There has to be at least one owner who can sign in.'); // and nothing above is kept
+      return saved;
+    }, { owner: true });
   }
 
   return {
@@ -348,7 +330,7 @@ function dataFor(db, user) {
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
     listTrash, moveToTrash, restore, erase, emptyTrash,
-    listHistory, previewImport: planImport, runImport, exportAll,
+    listHistory, previewImport, runImport, exportAll,
     listTeam, addTeammate, saveTeammate,
   };
 }
@@ -365,8 +347,7 @@ function different(row, wanted) {
 
 // Turns the database's own "that already exists" error into plain words.
 function explain(error) {
-  const message = String(error?.message);
-  if (message.includes('UNIQUE') && message.includes('clients')) throw new Refusal(409, 'Another client already has that email address.');
-  if (message.includes('UNIQUE') && message.includes('team')) throw new Refusal(409, "That email can't be added because it is already in use.");
+  if (error.constraint === 'clients_one_email') throw new Refusal(409, 'Another client already has that email address.');
+  if (error.constraint === 'team_one_email') throw new Refusal(409, "That email can't be added because it is already in use.");
   throw error;
 }

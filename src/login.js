@@ -1,4 +1,13 @@
-// Works out who is asking. Anything missing, wrong or expired is refused.
+// THE ONE LOGIN FILE. Works out who is asking. Anything missing, wrong or expired is refused.
+//
+// To change login company, replace this file. The app only needs an object with this shape:
+//   who(request, env)    gives back the person's email, or throws a Refusal. Only an email that company has
+//                        PROVED is theirs: the app trusts it to pick the person on the team.
+//   signOut              the address of the sign-out link.
+//   signIn               the sign-in page's address, or null if the company shows its own before the app is reached.
+//   pages(request, env)  answers the login's own addresses, or gives back nothing. Only if it has any.
+//
+// This one is Cloudflare Access: it stands in front of the app and sends a signed token with every request.
 // How Cloudflare says to check its token:
 // https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
@@ -8,7 +17,9 @@ const TEAM_DOMAIN = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
 const AUD = /^[0-9a-f]{40,128}$/; // the long code Cloudflare gives each protected app
 const keySets = new Map(); // Cloudflare's public keys. jose fetches new ones when they rotate.
 
-export async function accessLogin(request, env) {
+export const accessLogin = { who, signIn: null, signOut: '/cdn-cgi/access/logout' };
+
+async function who(request, env) {
   if (!TEAM_DOMAIN.test(env.TEAM_DOMAIN ?? '') || !AUD.test(env.POLICY_AUD ?? '')) {
     throw new Refusal(401, 'The login for this app is not set up yet, so it is closed to everyone.');
   }

@@ -6,7 +6,7 @@ export const STAGES = ['New', 'Talking', 'Proposal', 'Won', 'Lost'];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
-  const clean = value.replaceAll('\0', '').trim();
+  const clean = value.replaceAll('\0', '').toWellFormed().trim(); // Postgres can't keep a \0 or half an emoji
   if (required && !clean) throw new Refusal(400, `${label} can't be empty.`);
   if (clean.length > max) throw new Refusal(400, `${label} is too long. The limit is ${max} characters.`);
   return clean;

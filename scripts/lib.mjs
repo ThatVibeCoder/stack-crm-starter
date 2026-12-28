@@ -1,6 +1,6 @@
 // Shared by the scripts and the tests.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
@@ -21,29 +21,6 @@ export function wrangler(args, options = {}) {
 
 // wrangler.jsonc is JSON with whole-line // comments.
 export const readConfig = () => JSON.parse(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-
-export const migrationFiles = () => readdirSync(`${ROOT}migrations`).filter((name) => name.endsWith('.sql')).sort();
-
-// Splits a SQL file into statements. A ; inside quotes or a comment doesn't count.
-export function statements(sql) {
-  const out = [];
-  let current = '';
-  for (const [piece] of sql.matchAll(/--[^\n]*|'(?:[^']|'')*'|;|[^;'-]+|-/g)) {
-    if (piece.startsWith('--')) continue;
-    if (piece === ';') { if (current.trim()) out.push(current.trim()); current = ''; } else current += piece;
-  }
-  if (current.trim()) out.push(current.trim());
-  return out;
-}
-
-export async function loadSql(db, sql) {
-  const list = statements(sql).map((statement) => db.prepare(statement));
-  for (let i = 0; i < list.length; i += 200) await db.batch(list.slice(i, i + 200));
-}
-
-export async function loadMigrations(db) {
-  for (const name of migrationFiles()) await loadSql(db, readFileSync(`${ROOT}migrations/${name}`, 'utf8'));
-}
 
 // Every way two lists of rows differ, row by row and field by field. Names the field, never its contents.
 export function differences(expected, actual) {

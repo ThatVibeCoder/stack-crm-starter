@@ -4,7 +4,7 @@ import { Refusal } from './refusal.js';
 const MAX_BODY = 1_500_000;
 
 const ROUTES = [
-  ['GET', '/api/me', ({ data, copy }) => ({ ...data.me(), copy })],
+  ['GET', '/api/me', ({ data, about }) => ({ ...data.me(), ...about })],
 
   ['GET', '/api/clients', ({ data }) => data.listClients()],
   ['POST', '/api/clients', ({ data, body }) => data.addClient(body)],
@@ -34,13 +34,13 @@ const ROUTES = [
   ['PATCH', '/api/team/:id', ({ data, id, body }) => data.saveTeammate(id, body)],
 ];
 
-export async function handleApi(request, data, copy) {
+export async function handleApi(request, data, about) {
   const url = new URL(request.url);
   for (const [method, pattern, run] of ROUTES) {
     const match = new RegExp(`^${pattern.replace(':id', '([\\w-]{1,64})')}$`).exec(url.pathname);
     if (method !== request.method || !match) continue;
     const body = method === 'GET' ? undefined : await readBody(request);
-    return Response.json(await run({ data, copy, body, id: match[1], query: Object.fromEntries(url.searchParams) }));
+    return Response.json(await run({ data, about, body, id: match[1], query: Object.fromEntries(url.searchParams) }));
   }
   throw new Refusal(404, 'There is nothing at that address.');
 }

@@ -16,7 +16,7 @@ const ISSUER = 'https://made-up-login.invalid';
 const AUDIENCE = 'only-this-computer';
 let keyPair;
 
-async function localLogin(request) {
+async function who(request) {
   const who = /(?:^|;\s*)made_up_login=(\w+)/.exec(request.headers.get('cookie') ?? '')?.[1];
   if (!Object.hasOwn(PEOPLE, who ?? '')) throw new Refusal(401, 'Please sign in.');
   keyPair ??= await generateKeyPair('RS256');
@@ -27,27 +27,28 @@ async function localLogin(request) {
   return emailFromToken(token, keyPair.publicKey, ISSUER, AUDIENCE);
 }
 
-const app = createApp(localLogin);
+// The made-up sign-in page, and what happens when a name is picked.
+function pages(request) {
+  const url = new URL(request.url);
+  if (url.pathname !== '/made-up-login') return undefined;
+  const who = url.searchParams.get('as');
+  if (who === null) return page();
+  const cookie = Object.hasOwn(PEOPLE, who) ? `made_up_login=${who}` : 'made_up_login=; Max-Age=0';
+  return new Response(null, {
+    status: 303,
+    headers: { location: who === 'out' ? '/made-up-login' : '/', 'set-cookie': `${cookie}; Path=/; HttpOnly; SameSite=Strict` },
+  });
+}
+
+const app = createApp({ who, pages, signIn: '/made-up-login', signOut: '/made-up-login' });
 
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const onThisComputer = ['localhost', '127.0.0.1'].includes(url.hostname);
+  fetch(request, env, ctx) {
+    const onThisComputer = ['localhost', '127.0.0.1'].includes(new URL(request.url).hostname);
     if (!onThisComputer || env.MADE_UP_LOGIN !== 'yes' || env.COPY !== 'local') {
       return new Response('The made-up login only works on your own computer.', { status: 403 });
     }
-    if (url.pathname === '/made-up-login') {
-      const who = url.searchParams.get('as');
-      if (who === null) return page();
-      const cookie = Object.hasOwn(PEOPLE, who) ? `made_up_login=${who}` : 'made_up_login=; Max-Age=0';
-      return new Response(null, {
-        status: 303,
-        headers: { location: who === 'out' ? '/made-up-login' : '/', 'set-cookie': `${cookie}; Path=/; HttpOnly; SameSite=Strict` },
-      });
-    }
-    const response = await app.fetch(request, env, ctx);
-    const wantsPage = request.headers.get('accept')?.includes('text/html');
-    return response.status === 401 && wantsPage ? Response.redirect(`${url.origin}/made-up-login`, 303) : response;
+    return app.fetch(request, env, ctx);
   },
 };
 

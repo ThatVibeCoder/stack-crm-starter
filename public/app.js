@@ -38,7 +38,7 @@ async function start() {
   copy.textContent = COPIES[me.copy] ?? '';
   copy.hidden = !COPIES[me.copy];
   document.getElementById('me').replaceChildren(el('span', {}, me.name),
-    el('a', { href: me.copy === 'local' ? '/made-up-login' : '/cdn-cgi/access/logout' }, me.copy === 'local' ? 'Switch person' : 'Sign out'));
+    el('a', { href: me.sign_out }, me.copy === 'local' ? 'Switch person' : 'Sign out'));
   addEventListener('hashchange', show);
   // Coming back to this window picks up what others changed.
   addEventListener('focus', () => { if (location.hash === '#leads') reloadBoard().catch((error) => toast(error.message, true)); });
