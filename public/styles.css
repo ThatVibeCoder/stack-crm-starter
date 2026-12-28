@@ -148,6 +148,7 @@ dialog::backdrop { background: rgb(28 37 54 / .4); }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .grid label > span { display: block; font-size: 14px; color: var(--quiet); margin-bottom: 4px; }
 .grid .wide { grid-column: 1 / -1; }
+.grid label:has(:required) > span::after { content: " (required)" / ""; } /* a screen reader already says it */
 .form-end { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
 .form-end.stay { position: sticky; bottom: 0; margin: 14px -22px 0; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--line); }
 .push { flex: 1; }

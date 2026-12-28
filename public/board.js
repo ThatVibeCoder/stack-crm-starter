@@ -142,7 +142,8 @@ function pickUp(event, node, lead) {
     const { left, right } = board.getBoundingClientRect();
     const sideways = at.x < menuEdge() ? 0 : at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
     const upDown = at.y < 90 ? -1 : at.y > Math.min(innerHeight - 100, bottomBar() - 40) ? 1 : 0;
-    if (sideways) board.scrollLeft += sideways * step;
+    // On a phone one column fills the screen, so go slowly enough to stop at the next one.
+    if (sideways) board.scrollLeft += sideways * step * (byHand ? 0.45 : 1);
     if (upDown) scrollBy(0, upDown * step);
     if (sideways || upDown) place();
     frame = requestAnimationFrame(glide);

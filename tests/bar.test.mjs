@@ -132,3 +132,36 @@ test('a phone on its side still has room, with the words beside the icons', { sk
   const [picture, word] = [await page.locator('#bar a svg').first().boundingBox(), await page.locator('#bar a span').first().boundingBox()];
   assert.ok(word.x > picture.x + picture.width);
 });
+
+test('dragging sideways with a finger is slow enough to stop at the next column', { skip }, async () => {
+  const page = await open('owner', 'leads', PHONE);
+  const { id } = await api(page, 'POST', '/leads', { name: 'Side Ways', stage_id: 'stage-new' });
+  await page.reload();
+  const card = page.locator('.card', { hasText: 'Side Ways' });
+  await card.scrollIntoViewIfNeeded();
+  const grip = await card.locator('.grip').boundingBox();
+  const touch = await finger(page);
+  const y = grip.y + 20;
+  await touch.down(grip.x + 20, y);
+  for (const x of [320, 345, 372]) await touch.move(x, y - 100);
+  // Someone who holds at the edge for most of a second is still over the next column.
+  await page.waitForTimeout(650);
+  assert.equal(await page.locator('.column.over').getAttribute('data-stage'), 'stage-talking');
+  const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await touch.up();
+  await saved;
+  assert.equal((await api(page, 'GET', '/leads')).find((one) => one.id === id).stage_id, 'stage-talking');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the one box that has to be filled in says so', { skip }, async () => {
+  const page = await open('owner', 'leads', PHONE);
+  for (const table of ['New lead', 'New client']) {
+    await page.getByRole('button', { name: 'Open the menu' }).tap();
+    await page.getByRole('button', { name: 'Add someone' }).tap();
+    await page.getByRole('button', { name: table }).tap();
+    const marked = await page.locator('dialog .grid label').evaluateAll((all) => all.filter((one) => /required/.test(getComputedStyle(one.querySelector('span'), '::after').content)).map((one) => one.querySelector('span').textContent));
+    assert.deepEqual(marked, ['Name'], table);
+    await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).tap();
+  }
+});
