@@ -22,5 +22,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - A new field usually touches: a file in `migrations/`, `src/fields.js`, `src/data.js`, the form and page in `public/`, import and export, and tests. The full copy picks up a new field by itself.
 - **A new table is NOT in the full copy, and `restore-check` won't notice, so a backup would quietly lose it.** Add it to the lists in `exportAll` (`src/data.js`) and `TABLES` (`scripts/restore-check.mjs`), and to "delete forever" if it holds anything about a person. Then export, restore, and look for it.
 - Stage and status names are saved with each lead or client, the database only accepts the current ones, and the code looks for "Won". Change what the screens show, never the saved name.
+  They're shown straight from the saved name in many places, so changing one leaves a mix. Put the new names in one shared place, `public/stages.js` for stages, and have every screen ask it:
+  the board and its messages, the add and edit form, the clients list, a client's page and its history, search and Trash. The menu's status names are in `public/views.js`. Then look at each one.
 - A small file of your own is easier to keep through updates than edits spread over many template files.
 - Something the owner decided goes in NOTES.md, with the reason.
