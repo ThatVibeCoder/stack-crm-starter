@@ -1,4 +1,4 @@
-// Used by start.test.mjs. Several of these at once fight over one folder: `node claim-worker.mjs folder wins`.
+// Used by start-folder.test.mjs. Several of these at once fight over one folder: `node claim-worker.mjs folder wins`.
 // Each winner puts up a flag that must not be up already, waits a moment, and leaves, as after a crash.
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
