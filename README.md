@@ -14,7 +14,7 @@ You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
 
 1. **Install Node first.** Get the version marked LTS from [nodejs.org](https://nodejs.org). The app needs 22.12 or newer.
 2. **Install GitHub Desktop** from [desktop.github.com](https://desktop.github.com), and sign in with your GitHub account. It's free.
-3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**.
+3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**. If Claude Code or Codex already downloaded this one for you, ask it to put it in your own private GitHub repo, and skip step 4.
 4. **Bring it to your computer.** On your new copy's page, choose **Code**, then **Open with GitHub Desktop**, and follow what it says.
 5. **Open a terminal in that folder.**
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
