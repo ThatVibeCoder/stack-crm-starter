@@ -58,7 +58,7 @@ const pieces = new Set();
 export function neverShow(address) {
   let url;
   try { url = new URL(address); } catch { return; }
-  for (const piece of [url.password, url.hostname, url.username]) {
+  for (const piece of [url.password, url.hostname, url.username, url.pathname.slice(1)]) {
     let plain = piece;
     try { plain = decodeURIComponent(piece); } catch { /* a stray % sign: hide it as it is */ }
     for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);

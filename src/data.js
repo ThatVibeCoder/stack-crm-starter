@@ -232,17 +232,20 @@ function dataFor(db, user) {
 
   // Erases exactly what the owner was shown: each item's type, id and version. Never "everything older than this time":
   // two people's saves can finish in a different order than they started, so a time can take something nobody saw.
-  // Anything restored or changed since then has a new version, so it stays.
+  // Anything restored or changed since then has a new version, so it stays, and `left` says how many did.
   const emptyTrash = ({ items }) => write(async (sql, now) => {
     const fine = Array.isArray(items) && items.every((item) => ['leads', 'clients'].includes(item?.type) && typeof item.id === 'string' && !item.id.includes('\0') && Number.isInteger(item.version) && Math.abs(item.version) < 2 ** 31);
     if (!fine) throw new Refusal(400, 'Open Trash first, then empty it.');
     let erased = 0;
+    let left = 0;
     for (const table of ['leads', 'clients']) {
       const shown = new Map(items.filter((item) => item.type === table).map((item) => [item.id, item.version]));
-      const rows = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at IS NOT NULL AND id = ANY ($2) ORDER BY id`, account, [...shown.keys()]);
-      erased += await eraseRows(sql, now, table, rows.filter((row) => row.version === shown.get(row.id)));
+      const rows = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND id = ANY ($2) ORDER BY id`, account, [...shown.keys()]);
+      const same = rows.filter((row) => row.deleted_at && row.version === shown.get(row.id));
+      erased += await eraseRows(sql, now, table, same);
+      left += rows.length - same.length;
     }
-    return { erased };
+    return { erased, left };
   }, { owner: true });
 
   // ---- history ----

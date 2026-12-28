@@ -10,8 +10,8 @@ export async function trashScreen(main, me) {
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
       isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
-        const { erased } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
-        toast(`Deleted ${erased} forever.`);
+        const { erased, left } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
+        toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
         await again();
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },

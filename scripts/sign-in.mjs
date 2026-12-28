@@ -1,12 +1,14 @@
 // Cloudflare's sign-in, for one publish only.
 //
-// It lives in its own new folder, and is cancelled at Cloudflare and deleted when the script ends. So nothing left on this
-// computer can publish, and the person's own Cloudflare sign-in, for their other projects, is never read or changed.
+// It lives in its own new folder, and is cancelled at Cloudflare and deleted when the script ends. So nothing it leaves on
+// this computer can publish, and the person's own Cloudflare sign-in, for their other projects, is never read or changed.
+// Killed outright, it can't clean up. The next online command does it then.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CloudflareError, ROOT, WRANGLER, cleanEnv } from './lib.mjs';
+import { openDoor, stillRunning } from './one-at-a-time.mjs';
 
 const PREFIX = 'client-board-sign-in-';
 const OWN_FOLDER = new URL('own-folder.mjs', import.meta.url).href;
@@ -30,30 +32,47 @@ export function cloudflare(args, options) {
   return result.stdout;
 }
 
-const cancel = (home) => { run(['logout'], { timeout: 30_000 }, home); rmSync(home, { recursive: true, force: true, maxRetries: 5 }); };
+// Cancels a sign-in and deletes its folder, and says only what really happened.
+function cancel(home) {
+  const signedIn = existsSync(join(home, '.wrangler', 'config', 'default.toml'));
+  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails if Cloudflare can't be reached
+  try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); } catch { /* checked below */ }
+  if (existsSync(home)) {
+    console.error(`\nIMPORTANT: this publish's Cloudflare sign-in could not be deleted, and it may still work. Delete this folder yourself: ${home}`);
+    process.exitCode = 1;
+  } else if (told) console.log('The Cloudflare sign-in for this publish was deleted from this computer, and Cloudflare was told to cancel it.');
+  else if (signedIn) {
+    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare could NOT be told to cancel it.
+To cancel it there too, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
+  }
+}
 
 export function signOut() {
   if (!folder) return;
   const home = folder;
   folder = undefined;
   cancel(home);
-  console.log(existsSync(home) ? `\nIMPORTANT: this Cloudflare sign-in could not be deleted. Delete this folder yourself: ${home}` : 'The Cloudflare sign-in for this publish is gone from this computer.');
 }
 process.on('exit', signOut);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
-// If an earlier publish was killed outright, it couldn't clean up. Its process number is in the folder's name.
-function clearOldOnes() {
+// Left by a publish that was killed outright. The folder's name says how to ask if that publish is still going.
+export async function clearOldSignIns() {
   for (const name of readdirSync(tmpdir()).filter((one) => one.startsWith(PREFIX))) {
-    const id = Number(name.slice(PREFIX.length).split('-')[0]);
-    try { process.kill(id, 0); } catch (error) { if (error.code === 'ESRCH') cancel(join(tmpdir(), name)); }
+    const home = join(tmpdir(), name);
+    if (process.getuid && lstatSync(home, { throwIfNoEntry: false })?.uid !== process.getuid()) continue; // someone else's
+    if (await stillRunning(name.slice(PREFIX.length))) continue;
+    console.log('An earlier publish was cut off before it could clean up. Doing that now.');
+    cancel(home);
   }
 }
 
 // `choose` is asked only when the person has more than one Cloudflare account. Gives back a problem in plain words, or nothing.
 export async function signIn(choose) {
-  clearOldOnes();
-  folder = mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
+  const { note } = await openDoor(); // open until this script ends
+  const home = join(tmpdir(), `${PREFIX}${note}`);
+  mkdirSync(home, { mode: 0o700 }); // only this person can look inside
+  folder = home;
   mkdirSync(join(folder, '.wrangler'));
   // Nobody has signed in to this new folder yet. If it already works, a key is saved somewhere on this computer.
   if (run(['whoami', '--json']).status === 0) {

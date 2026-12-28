@@ -116,7 +116,7 @@ test('emptying Trash takes exactly what was on the list, whatever the times say'
     await data.restore('leads', 'lead-2', { version: 2 }); // brought back
     await data.restore('leads', 'lead-3', { version: 2 }); // brought back, and thrown out again by someone who saw that
     await data.moveToTrash('leads', 'lead-3', { version: 3 });
-    assert.deepEqual(await data.emptyTrash(seen), { erased: seen.items.length - 2 });
+    assert.deepEqual(await data.emptyTrash(seen), { erased: seen.items.length - 2, left: 2 });
     const left = (await local.db.query("SELECT id FROM leads WHERE id = ANY ($1) ORDER BY id", [['lead-1', 'lead-2', 'lead-3', 'lead-4', late.id]])).rows.map((row) => row.id);
     assert.deepEqual(left, ['lead-2', 'lead-3', late.id].sort());
     for (const items of [undefined, 'all', [null], [{ type: 'team', id: 'team-sam', version: 1 }], [{ type: 'leads', id: 'lead-3' }]]) await assert.rejects(data.emptyTrash({ items }), { status: 400 });

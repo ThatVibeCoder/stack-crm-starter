@@ -15,7 +15,7 @@ import { Writable } from 'node:stream';
 import { openDatabase } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
 import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
-import { cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
+import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkStages, copyOf, migrate, pending } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
@@ -72,6 +72,7 @@ async function open(name) {
   return { address, db, isNew: !found };
 }
 
+await clearOldSignIns();
 const { address, db, isNew } = await open(copy);
 if (isNew && job !== 'db') stop(`The ${copy} database is new and empty. First run: npm run ${copy}:db`);
 const isEmpty = async () => !(await db.query('SELECT 1 FROM accounts')).rows.length;

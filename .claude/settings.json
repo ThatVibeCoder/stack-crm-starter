@@ -25,6 +25,8 @@
     ],
     "ask": [
       "Bash(*DATABASE_URL*)",
+      "Bash(*wrangler*login*)",
+      "Bash(*wrangler*auth*)",
       "Bash(*wrangler*--remote*)",
       "Bash(*wrangler*deploy*)",
       "Bash(*wrangler*delete*)",

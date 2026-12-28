@@ -1,7 +1,6 @@
 // `npm start`: runs the app on this computer with made-up clients. Nothing goes online.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -32,12 +31,11 @@ const { migrate } = await import('./migrate.mjs');
 const state = process.env.CLIENT_BOARD_STATE ?? `${root}.local-database`;
 mkdirSync(state, { recursive: true });
 
-const letGo = await claimFolder(state);
-if (!letGo) {
-  console.error(`The app is already running from this folder, in another window. Use that one, or stop it first with Control and C.\nIf you're sure it isn't running, delete this file and try again: ${join(state, 'in-use')}`);
+const { runningIn } = await claimFolder(state);
+if (runningIn) {
+  console.error(`The app is already running from this folder, in another window. Use that one, or stop it first with Control and C.\nIf you're sure it isn't running, delete this and try again: ${runningIn}`);
   process.exit(1);
 }
-process.on('exit', letGo);
 
 console.log('Getting the database on this computer ready...');
 const database = await startDatabase({ folder: `${state}/data` });

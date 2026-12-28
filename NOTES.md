@@ -14,6 +14,9 @@
 - Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
 - Moving a card up or down inside its column saves, but isn't written in the history.
 - Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
+- What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted each time, and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
+- Stages have a kind (open, won, lost). Exactly one won and one lost.
+- Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 
 ## Packages, and why
@@ -27,9 +30,8 @@
 
 ## Next
 - [ ] Choose the database and login companies, after a real sign-in test.
-- [ ] `npm run test:server` on a real, empty Postgres. This computer's database takes one caller at a time, so `npm test` can't prove the lock. Tests marked "test:server must prove it" are the ones.
-- [ ] On that real server, also check: the locked connection and its certificate from a Worker, the wait when the database has been asleep, and how much of Cloudflare's free time limit a page uses.
-- [ ] Put this folder in its own private GitHub repo.
+- [ ] Run `npm run test:server` again after any change to saving. It passed on a real Postgres 18 on 12/28/2026, 10 of 10, and 9 of 10 fail without the lock (the tenth is covered by the database's own email rule). This computer's database takes one caller at a time, so `npm test` can't prove the lock.
+- [ ] On the online database, check: the locked connection and its certificate from a Worker, the wait when the database has been asleep, and how much of Cloudflare's free time limit a page uses.
 - [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
 - [ ] Real clients only after every check at the end of SETUP.md passes.
 - [ ] Every Friday: download a full copy (Clients, Export).

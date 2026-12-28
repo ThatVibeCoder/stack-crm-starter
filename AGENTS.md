@@ -6,6 +6,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - `src/` is the server, `public/` is the screens, `tests/` are the checks. No build step.
 - `src/data.js` is the only file that reads or saves data. It fills in the account from the login.
   Every save goes through its `write()`, which takes the lock first.
+- A stage has a kind: open, won or lost. Code asks about the kind, never the name, because owners rename stages.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. `npm test` checks everything.
 - Decisions and next steps: NOTES.md. Read it first, keep it short. Going online: SETUP.md.
@@ -13,6 +14,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Words the owner uses
 - "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
+  No git here? Say so, and offer to set it up.
 - "Put it live": run the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
@@ -25,8 +27,9 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Data shown to someone not signed in, or any way around `src/login.js`.
 - An account id, role or email taken from the browser. New tables get `account_id`, and
   `client_id` if a client might see that data one day. `STAFF_ONLY` in `src/fields.js` never reaches one.
-- You running anything on the real copy, asking for its database address, or using Cloudflare's `cf` tool here: it goes straight
-  to the online copy. Give the owner the command and wait.
+- You running anything on the real copy, or asking for its database address. `real:*` commands refuse to run inside Claude Code
+  or Codex. Give the owner the command, for their own Terminal window, and wait. Never work around that.
+- Signing this computer in to Cloudflare (`wrangler login`), or using its `cf` tool. Publishing signs itself in and out.
 - Real people in tests, GitHub or a chat. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
 - Clients signing in here. That is a separate project.

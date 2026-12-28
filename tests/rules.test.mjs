@@ -39,7 +39,7 @@ test('one business can never see or touch another', async () => {
   assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
   for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
   const theirs = [1, 2, 3].map((version) => ({ type: 'clients', id: 'other-trashed', version }));
-  for (const item of theirs) assert.deepEqual((await app.owner.post('/trash/empty', { items: [item] })).body, { erased: 0 });
+  for (const item of theirs) assert.deepEqual((await app.owner.post('/trash/empty', { items: [item] })).body, { erased: 0, left: 0 });
   assert.deepEqual((await app.owner.get('/history?type=client&id=other-client')).body.items, []);
   assert.deepEqual((await app.db.query("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id")).rows, before2);
 });

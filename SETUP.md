@@ -13,9 +13,9 @@ card, even on the free plan. If a screen shows a price, stop and read it before 
 Run `npm start`, then `npm test` in a second window.
 **You should see:** the board opens with made-up leads, and the tests end with `fail 0` and `skipped 0`.
 
-## 2. Connect your computer to Cloudflare
-Run `npx wrangler login`. A browser page opens. Choose the right account and allow it.
-**You should see:** "Successfully logged in". Check the account name with `npx wrangler whoami`.
+## 2. Make a Cloudflare account
+Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,
+asks you to allow it, and deletes that sign-in when it ends.
 
 ## 3. Choose your workers.dev name, then make two databases
 Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
@@ -34,7 +34,7 @@ npm run practice:owner
 npm run practice:deploy
 ```
 Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
-you'll sign in with, your name and your business name. The last one stores the address with Cloudflare, where only the app can use it.
+you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
 app is closed to everybody, you too.
 
@@ -78,8 +78,10 @@ Use made-up people only.
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
-**You type these yourself**, in your own terminal window. Each asks for the real database's address, and to type `yes, change the real one`.
-Save your work to git first: the last command won't run without it.
+**You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
+the real database's address, and to type `yes, change the real one`. `real:db` also asks for the practice one, to check it had the changes first.
+If this folder uses git, save your work first, or the last command stops. If it doesn't, that command keeps a copy of this
+version of the app in `backups/app-<date>`.
 ```
 npm run real:db
 npm run real:owner
@@ -95,7 +97,10 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
-  works at once, even if they're still signed in.
+  works at once, even if they're still signed in. If they ever had the real database's address, change its password at the
+  database company, then run `npm run real:deploy` with the new address.
+- **The `backups/` folder has real clients in it:** `real:db` saves a copy there before it changes anything. If this computer is
+  lost, so is that copy. Move backups somewhere private and delete them here.
 
 ## Getting data back
 1. **One client or lead:** the Trash screen.
@@ -105,3 +110,4 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
    everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
    file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
    database, and `npm run real:load -- backups/the-file.sql`. It never goes into one that already has a business in it.
+   Last, run `npm run real:deploy` and paste the NEW database's address. Until then the app still uses the old one.

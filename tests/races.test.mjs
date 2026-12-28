@@ -14,6 +14,7 @@ import { newDatabase } from './helpers.mjs';
 
 const server = process.env.TEST_DATABASE_URL;
 const PEOPLE = 8;
+const ROUNDS = Number(process.env.TRASH_ROUNDS ?? 5);
 const race = (name, run) => test(server ? name : `${name} [took turns: test:server must prove it]`, run);
 
 let url, db, stop;
@@ -31,18 +32,20 @@ before(async () => {
       await db.close();
     };
     await migrate(db, 'practice');
-    await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
   } else {
-    const local = await newDatabase('practice', true);
+    const local = await newDatabase('practice');
     ({ url, db } = local);
     stop = local.close;
   }
-  await db.query("INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ('team-uma', 'acct-demo', 'uma@example.com', 'Uma Two', 'owner', 'x', 'x')");
   for (let i = 0; i < PEOPLE; i++) people.push(openDatabase(url));
   await Promise.all(people.map((p) => p.query('SELECT 1'))); // everyone is connected before the start
 });
-// So one test that fails halfway can't make the next ones fail too.
-beforeEach(() => db.query("UPDATE team SET role = 'owner', active = 1 WHERE id IN ('team-uma', 'team-olive')"));
+// Every test starts with its own people and leads, so one that fails can't make the next ones fail too.
+beforeEach(async () => {
+  await db.query('TRUNCATE activity, leads, clients, stages, team, accounts');
+  await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+  await db.query("INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ('team-uma', 'acct-demo', 'uma@example.com', 'Uma Two', 'owner', 'x', 'x')");
+});
 after(async () => { await Promise.all(people.map((p) => p.close())); await stop?.(); });
 
 const as = (i, who = 'olive') => openData(people[i], `${who}@example.com`, 'practice');
@@ -121,19 +124,26 @@ race('cards dropped into one gap at once each get their own place', async () => 
   assert.equal(new Set(places).size, places.length);
 });
 
-race('emptying Trash never erases something that was not on the list', async () => {
-  for (let round = 0; round < 5; round++) {
+race('emptying Trash while others restore and throw away: exactly what was shown, still there, goes', async () => {
+  for (let round = 0; round < ROUNDS; round++) {
     const leads = await newLeads();
-    const owner = await as(0);
-    let seen;
-    const staff = await Promise.all(people.slice(1).map((_, i) => as(i + 1, 'sam')));
-    await together([
-      async () => { seen = await owner.listTrash(); },
-      ...staff.map((data, i) => () => data.moveToTrash('leads', leads[i].id, { version: 1 })),
+    const all = await Promise.all(people.map((_, i) => as(i, i ? 'sam' : 'olive')));
+    for (const lead of leads.slice(0, 4)) await all[0].moveToTrash('leads', lead.id, { version: 1 });
+    const seen = await all[0].listTrash();
+    // At once: the owner empties it, three people restore something on the list, four throw away something that isn't.
+    const { won } = await together([
+      () => all[0].emptyTrash(seen).then((answer) => ({ answer })),
+      ...[1, 2, 3].map((i) => () => all[i].restore('leads', leads[i].id, { version: 2 }).then(() => ({ restored: leads[i].id }))),
+      ...[4, 5, 6, 7].map((i) => () => all[i].moveToTrash('leads', leads[i].id, { version: 1 }).then(() => ({}))),
     ]);
-    const { erased } = await owner.emptyTrash(seen);
-    assert.equal(erased, seen.items.length);
-    for (const lead of leads.slice(0, -1)) assert.equal(Boolean(await leadNow(lead.id)), !seen.items.some((item) => item.id === lead.id));
+    const { answer } = won.find((one) => one.answer);
+    const restored = won.map((one) => one.restored).filter(Boolean);
+    assert.deepEqual(answer, { erased: seen.items.length - restored.length, left: restored.length });
+    for (const [i, lead] of leads.entries()) {
+      assert.equal(Boolean(await leadNow(lead.id)), i > 3 || restored.includes(lead.id), `lead ${i}`);
+      const erased = (await rows("SELECT 1 FROM activity WHERE record_id = $1 AND action = 'deleted forever'", lead.id)).length;
+      assert.equal(erased, i > 3 || restored.includes(lead.id) ? 0 : 1, `history of lead ${i}`);
+    }
   }
 });
 

@@ -1,19 +1,30 @@
-// Two apps writing to one database folder would ruin it. So the first one leaves a file there, with a door number (a port)
-// and a word. Whoever comes next knocks: if the word comes back, the first one is still running.
+// Two apps writing to one database folder would ruin it. So each start takes the next number: in-use-1, in-use-2...
+// Making that folder is one single step of the computer's own, and only one program can win it, however many try at once.
 //
-// Not its process number: after a crash or a restart the computer gives that number to some other program, and then the
-// app would refuse to start for no reason. A door closes by itself when its program ends, however it ends.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+// Inside is a door number (a port) and a word. Whoever comes next knocks on the highest number's door: if the word comes
+// back, that app is still running. If not, it has ended, however it ended, because a door closes with its program. Its
+// process number wouldn't do: after a crash the computer can give that number to some other program.
+//
+// The highest number is never taken away, not even when the app stops. If numbers were used again, a slow start could
+// win an old one while a newer app is running.
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const look = (file) => { try { return readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+
+export async function openDoor() {
+  const word = crypto.randomUUID();
+  const door = createServer((socket) => socket.on('error', () => {}).end(word));
+  await new Promise((resolve, reject) => door.once('error', reject).listen(0, '127.0.0.1', resolve));
+  door.unref();
+  return { note: `${door.address().port}-${word}`, close: () => door.close() };
+}
 
 // Someone who opens the door but says nothing may be the app, paused or busy, so that counts as running.
-function stillRunning(note) {
-  const [, port, word] = /^(\d+) (\S+)$/.exec(note) ?? [];
-  if (!port || Number(port) > 65535) return false; // empty or half written: the computer went off at that moment
+export function stillRunning(note) {
+  const [, port, word] = /^(\d{1,5})-(\S+)$/.exec(note) ?? [];
+  if (!port || Number(port) > 65535) return false;
   return new Promise((resolve) => {
     let said = '';
     const socket = connect({ port: Number(port), host: '127.0.0.1' });
@@ -24,29 +35,29 @@ function stillRunning(note) {
   });
 }
 
-// Gives back a function that lets go of the folder, or null if the app is already running from it.
+// Gives back { letGo }, or { runningIn } if the app is already running from this folder.
 export async function claimFolder(folder) {
-  const file = join(folder, 'in-use');
-  const word = crypto.randomUUID();
-  const door = createServer((socket) => socket.on('error', () => {}).end(word));
-  await new Promise((resolve, reject) => door.once('error', reject).listen(0, '127.0.0.1', resolve));
-  door.unref();
-  const mine = `${door.address().port} ${word}`;
-  const letGo = () => { door.close(); if (look(file) === mine) rmSync(file, { force: true }); };
-
-  for (let tries = 0; tries < 5; tries++) {
-    try { writeFileSync(file, mine, { flag: 'wx' }); } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let note = look(file);
-      if (note === '') { await wait(500); note = look(file); } // it may be being written right now
-      if (note !== null && await stillRunning(note)) { door.close(); return null; }
-      if (look(file) === note) rmSync(file, { force: true });
-      continue;
+  const place = (number) => join(folder, `in-use-${number}`);
+  const numbers = () => readdirSync(folder).map((name) => Number(/^in-use-(\d+)$/.exec(name)?.[1] ?? 0)).filter(Boolean).sort((a, b) => b - a);
+  const read = (number) => { try { return readFileSync(join(place(number), 'door'), 'utf8'); } catch { return ''; } };
+  const door = await openDoor();
+  const ready = mkdtempSync(join(folder, 'in-use-new-')); // filled in first, so nobody ever sees a half-written one
+  writeFileSync(join(ready, 'door'), door.note);
+  try {
+    for (let faults = 0; ;) {
+      const last = numbers()[0] ?? 0;
+      if (last && await stillRunning(read(last))) { door.close(); return { runningIn: place(last) }; }
+      if ((numbers()[0] ?? 0) !== last) continue; // someone was quicker: ask them instead
+      try { renameSync(ready, place(last + 1)); } catch (error) {
+        if (!existsSync(place(last + 1)) && ++faults > 40) throw error; // Windows can refuse for a moment, while a virus checker looks
+        await wait(25);
+        continue;
+      }
+      // Very slow, and the numbers have moved on past ours? Then ours counts for nothing.
+      const all = numbers();
+      if (all[0] !== last + 1) { rmSync(place(last + 1), { recursive: true, force: true }); door.close(); return { runningIn: place(all[0]) }; }
+      for (const old of all.slice(1)) rmSync(place(old), { recursive: true, force: true });
+      return { letGo: door.close };
     }
-    // Two apps can find the same old file at once, and the slower one may just have cleared ours away. Look again.
-    await wait(300);
-    if (look(file) === mine) return letGo;
-  }
-  door.close();
-  return null;
+  } finally { rmSync(ready, { recursive: true, force: true }); }
 }
