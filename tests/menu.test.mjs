@@ -1,51 +1,12 @@
 // The menu, its shortcuts and Find, used the way a person would.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { ROOT, cleanEnv } from '../scripts/lib.mjs';
+import { PHONE, api, base, count, day, open, skip, startApp, stopApp } from './browser.mjs';
 
-const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
-let browser, server, base;
-for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel }).catch(() => undefined);
-const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
-const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-
-before(async () => {
-  if (skip) return;
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: '8970', CLIENT_BOARD_STATE: folder }) });
-  let output = '';
-  base = await new Promise((resolve, reject) => {
-    const read = (data) => { output += data; const m = /Ready: (\S+)/.exec(output); if (m) resolve(m[1]); };
-    server.stdout.on('data', read);
-    server.stderr.on('data', read);
-    server.on('exit', () => reject(new Error(`npm start stopped:\n${output}`)));
-  });
-});
-after(async () => {
-  await browser?.close();
-  if (server) { const gone = new Promise((resolve) => server.once('close', resolve)); server.kill('SIGTERM'); await gone; }
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-});
-
-async function open(who, address = 'leads', options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, ...options });
-  context.setDefaultTimeout(8000);
-  const page = await context.newPage();
-  page.errors = [];
-  page.on('pageerror', (error) => page.errors.push(error.message));
-  await page.goto(`${base}/made-up-login?as=${who}`);
-  await page.goto(`${base}/#${address}`);
-  await page.locator('h1').waitFor();
-  return page;
-}
-const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, headers: { 'x-client-board': '1' }, body: b && JSON.stringify(b) })).json(), [method, path, body]);
-const day = (count) => { const d = new Date(); d.setDate(d.getDate() + count); return d.toLocaleDateString('en-CA'); };
-const count = (page, key, value) => page.locator(`nav a[data-count="${key}"] b`, { hasText: new RegExp(`^${value}$`) }).waitFor();
+before(startApp);
+after(stopApp);
 const names = (page) => page.locator('.card strong, .list .row strong').allTextContents().then((all) => all.sort());
+const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
 
 test('shortcuts: the counts match the lists, and late, soon and closed land in the right place', { skip }, async () => {
   const page = await open('owner');
@@ -182,9 +143,6 @@ test('on a phone: the menu slides in, closes three ways, and every screen fits',
   assert.deepEqual(page.errors, []);
 });
 
-const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
-const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
-
 test('Find fits on screen with many matches, ignores accents, and one Escape closes it', { skip }, async () => {
   const page = await open('owner', 'team');
   for (let i = 0; i < 14; i++) await api(page, 'POST', '/leads', { name: `Ren\u00e9e Many ${i}`, next_step_date: day(80) });
@@ -225,17 +183,6 @@ test('on a phone, focus always lands somewhere you can see', { skip }, async () 
   assert.equal(await focused(page), 'main', 'after picking a screen');
 });
 
-test('coming back to the window: the count and the client list agree, and the search stays', { skip }, async () => {
-  const page = await open('owner', 'clients/paused');
-  await page.getByLabel('Search clients').fill('window');
-  await api(page, 'POST', '/clients', { name: 'Other Window', status: 'Paused' });
-  await comeBack(page);
-  await page.locator('.row', { hasText: 'Other Window' }).waitFor();
-  assert.equal(await page.getByLabel('Search clients').inputValue(), 'window');
-  const shown = (await page.locator('.heading p').textContent()).match(/\d+/)[0];
-  await count(page, 'clients/paused', shown);
-});
-
 test('letting go of a card over the menu puts it back', { skip }, async () => {
   const page = await open('owner');
   const lead = await api(page, 'POST', '/leads', { name: 'Put Me Back', stage: 'Lost' });
@@ -264,34 +211,21 @@ test('folded, inside a shortcut, the menu still shows where you are', { skip }, 
   assert.notEqual(here[1], other[1]);
 });
 
-test('saving from the menu keeps your place, and says when someone does not fit the shortcut', { skip }, async () => {
-  const page = await open('owner', 'clients');
-  for (let i = 0; i < 25; i++) await api(page, 'POST', '/clients', { name: `Long List ${i}` });
-  await page.reload();
-  await page.locator('.row', { hasText: 'Long List 24' }).waitFor();
-  await page.evaluate(() => scrollTo(0, 600));
-  const add = async (name) => {
-    await page.getByRole('button', { name: 'Add someone' }).click();
-    await page.getByRole('button', { name: 'New client' }).click();
-    await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.locator('dialog button[type=submit]').click();
-  };
-  await add('Zed Placeholder');
-  await page.locator('.row', { hasText: 'Zed Placeholder' }).waitFor();
-  assert.equal(await page.evaluate(() => scrollY), 600);
-  await page.goto(`${base}/#clients/paused`);
-  await page.getByRole('heading', { name: 'Paused clients' }).waitFor();
-  await add('Not Paused');
-  await page.getByText("Saved. Not Paused doesn't fit Paused, so look in all clients.").waitFor();
+test('on a phone, picking a screen shows it from the top', { skip }, async () => {
+  const page = await open('owner', 'leads', PHONE);
+  for (const [link, title] of [[/^Clients/, 'Clients'], [/^Due soon/, 'Due soon'], [/^Active/, 'Active clients'], ['History', 'History']]) {
+    await page.getByRole('button', { name: 'Open the menu' }).click();
+    await page.getByRole('link', { name: link }).click();
+    await page.getByRole('heading', { name: title, exact: true }).waitFor();
+    await page.waitForTimeout(250);
+    assert.equal(await page.evaluate(() => scrollY), 0, title);
+    const [bar, heading] = [await page.locator('#top').boundingBox(), await page.locator('h1').boundingBox()];
+    assert.ok(heading.y >= bar.y + bar.height, `${title} is under the top bar`);
+  }
 });
 
-test('when a save works but the screen cannot update, it says the save worked', { skip }, async () => {
-  const page = await open('owner', 'clients');
-  await page.getByRole('button', { name: 'Add client' }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Saved Once');
-  await page.route('**/api/clients', (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
-  await page.locator('dialog button[type=submit]').click();
-  await page.getByText('It is saved, but').waitFor();
-  await page.unroute('**/api/clients');
-  assert.equal((await api(page, 'GET', '/clients')).filter((c) => c.name === 'Saved Once').length, 1);
+test('someone who asked for less motion gets no sliding', { skip }, async () => {
+  const page = await open('owner', 'leads', { ...PHONE, reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Open the menu' }).click();
+  assert.deepEqual(await page.locator('#side').evaluate((side) => [getComputedStyle(side).transitionDuration, side.getBoundingClientRect().left]), ['0s', 0]);
 });

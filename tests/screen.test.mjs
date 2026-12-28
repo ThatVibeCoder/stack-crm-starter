@@ -9,6 +9,8 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
 import { ROOT, cleanEnv } from '../scripts/lib.mjs';
 
+// Its own port each run, so two copies of this project can be tested at the same time.
+const PORT = 20_000 + (process.pid % 20_000);
 const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
 let browser, server, base, squatter;
 for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel }).catch(() => undefined);
@@ -18,8 +20,8 @@ before(async () => {
   if (skip) return;
   // Another app is already on the port, listening on every address. Ours must move over and open itself.
   squatter = createServer((_, response) => response.end('another app'));
-  await new Promise((resolve) => squatter.once('error', resolve).listen(8950, '::', resolve));
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: '8950', CLIENT_BOARD_STATE: folder }) });
+  await new Promise((resolve) => squatter.once('error', resolve).listen(PORT, '::', resolve));
+  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(PORT), CLIENT_BOARD_STATE: folder }) });
   let output = '';
   base = await new Promise((resolve, reject) => {
     const read = (data) => { output += data; const m = /Ready: (\S+)/.exec(output); if (m) resolve(m[1]); };
@@ -67,7 +69,7 @@ test('nobody gets in without signing in', { skip }, async () => {
 });
 
 test('npm start moves over when another app has the port', { skip }, async () => {
-  assert.notEqual(new URL(base).port, '8950');
+  assert.notEqual(new URL(base).port, String(PORT));
   assert.equal(new URL(base).hostname, '127.0.0.1');
   assert.match(await (await fetch(`${base}/made-up-login`)).text(), /Who are you today/);
 });

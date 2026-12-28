@@ -1,4 +1,4 @@
-import { button, catchUpAfterSave, closeDialog, day, el, heading, openDialog, plain, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, openDialog, plain, toast, today } from './ui.js';
 import { get, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
@@ -7,6 +7,8 @@ import { VIEWS, address } from './views.js';
 let clients = [];
 let main, me, shortcut, list;
 let searched = '';
+let drawn = '';           // what is on screen now, to tell whether anything changed
+let asked = 0;
 export const clearSearch = () => { searched = ''; };
 
 export async function clientsScreen(container, person, view) {
@@ -36,20 +38,29 @@ function top() {
     button('Add client', () => edit({}), 'main'));
 }
 
-// Gets the latest without losing the search, the scroll or the row someone is on.
+// Gets the latest without losing the search, the scroll, a click or the row someone is on.
 export async function reload() {
-  const [here, view] = [main, shortcut];
+  const here = main;
+  const mine = ++asked;
   const latest = await get('/clients');
-  if (here !== main || view !== shortcut || !list?.isConnected) return;
-  clients = latest;
-  main.querySelector('.heading').replaceWith(top());
-  const row = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-  draw();
-  if (row) list.querySelector(`[data-id="${row}"]`)?.focus({ preventScroll: true });
+  if (mine !== asked || here !== main) return;
+  clients = latest; // kept at once, so a click opens the newest version even before the redraw
+  await handsOff();
+  if (here === main && list?.isConnected && drawn !== state(clients)) redraw();
 }
-const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: reload });
+const redraw = () => keepFocus(main, () => { main.querySelector('.heading').replaceWith(top()); draw(); });
+
+const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
+  // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
+  if (saved && clients.some((other) => other.id === saved.id)) { clients = clients.map((other) => (other.id === saved.id ? saved : other)); if (list?.isConnected) redraw(); }
+  return reload();
+} });
+
+// The date counts too: overnight, someone can become late without being changed.
+const state = (rows) => today() + JSON.stringify(rows);
 
 function draw() {
+  drawn = state(clients);
   const words = plain(searched.trim());
   const people = inView();
   const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
@@ -57,7 +68,7 @@ function draw() {
     list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', 'data-id': client.id, onclick: () => edit(client) },
+  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', 'data-id': client.id, onclick: () => edit(clients.find((other) => other.id === client.id) ?? client) },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
     el('span', { class: 'service' }, client.service),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),

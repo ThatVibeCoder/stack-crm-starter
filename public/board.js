@@ -1,5 +1,5 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
-import { button, day, el, heading, money, toast, today } from './ui.js';
+import { button, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
 import { get, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
@@ -9,6 +9,8 @@ let leads = [];
 let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
 let drag = null;       // the card in the air right now
 const saving = new Set();
+let drawn = '';        // what is on screen now, to tell whether anything changed
+const state = () => today() + JSON.stringify(leads);
 
 export async function boardScreen(container, person, shortcut) {
   main = container; me = person; view = VIEWS.leads[shortcut];
@@ -16,12 +18,17 @@ export async function boardScreen(container, person, shortcut) {
 }
 
 export async function reload() {
-  leads = await get('/leads');
-  render();
+  const here = main;
+  leads = await get('/leads'); // kept at once: a drop that happens while we wait must build on it, not be undone by it
+  await handsOff();
+  if (here !== main) return;
+  if (main.querySelector('.board') && drawn === state()) return;
+  keepFocus(main, render);
 }
 
 function render() {
   if (drag || !main.isConnected || location.hash.slice(1).split('/')[0] !== 'leads') return;
+  drawn = state();
   const scroll = main.querySelector('.board')?.scrollLeft ?? 0;
   const shown = view ? leads.filter(view.has) : leads;
   const open = shown.filter(inPlay);
@@ -47,7 +54,7 @@ function column(stage) {
 function card(lead) {
   const late = lead.next_step_date && lead.next_step_date < today() && inPlay(lead);
   const node = el('article', { class: 'card', 'data-id': lead.id, 'aria-busy': String(saving.has(lead.id)) },
-    el('button', { type: 'button', class: 'open', onclick: () => edit(lead) },
+    el('button', { type: 'button', class: 'open', onclick: () => edit(leads.find((other) => other.id === lead.id) ?? lead) },
       el('strong', {}, lead.name),
       (lead.value > 0 || lead.source) && el('span', { class: 'line' }, [lead.value > 0 && money(lead.value), lead.source].filter(Boolean).join(' from ')),
       lead.next_step && el('span', { class: 'next' }, lead.next_step),
@@ -58,7 +65,11 @@ function card(lead) {
 }
 
 const menuEdge = () => document.getElementById('side').getBoundingClientRect().right;
-const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: reload });
+const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (saved) => {
+  // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
+  if (saved && leads.some((other) => other.id === saved.id)) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, render); }
+  return reload();
+} });
 
 // ---- dragging ----
 // With a mouse, grab a card anywhere. With a finger, use the dots, so swiping still scrolls the page.

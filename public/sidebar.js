@@ -94,7 +94,7 @@ export function closeMenu(focusOn = document.getElementById('open-menu')) {
   document.body.classList.remove('menu-open');
   main.inert = false; topBar.inert = false;
   document.getElementById('open-menu').setAttribute('aria-expanded', 'false');
-  focusOn?.focus();
+  focusOn?.focus({ preventScroll: true });
 }
 
 export function markPlace(name, view) {
