@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
-import { PORT, base, browser, open, skip, startApp, stopApp } from './browser.mjs';
+import { PORT, base, newWindow, open, skip, startApp, stopApp } from './browser.mjs';
 
 before(() => startApp({ portTaken: true })); // ours must move over and open itself
 after(stopApp);
@@ -22,7 +22,7 @@ async function drag(page, name, stage) {
 
 test('nobody gets in without signing in', { skip }, async () => {
   for (const path of ['/', '/app.js', '/index.html', '/example-clients.csv', '/api/clients']) assert.equal((await fetch(base + path)).status, 401, path);
-  const page = await (await browser.newContext()).newPage();
+  const page = await newWindow();
   await page.goto(base);
   await page.getByText('Nico Not-On-The-Team').click();
   await page.getByText('is not on this team').waitFor();
