@@ -13,7 +13,7 @@ export async function clientsScreen(container, person) {
   const isOwner = me.role === 'owner';
   const list = el('div', { class: 'list' });
   main.replaceChildren(
-    heading('Clients', null,
+    heading('Clients', `${clients.length} ${clients.length === 1 ? 'client' : 'clients'}`,
       isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
       button('Add client', () => edit({}), 'main')),
     el('div', { class: 'filters' },

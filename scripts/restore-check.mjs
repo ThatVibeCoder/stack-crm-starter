@@ -1,6 +1,7 @@
 // npm run restore-check -- path/to/client-board-export.json
-// Loads a full copy into a brand new empty database on this computer and checks that every row
-// came back the same. Also writes a .sql file that can be loaded into an empty database online.
+// Loads a full copy into a brand new empty database on this computer and checks that everything in
+// the file came back the same. It can't know about someone who was never in the file, so it also
+// prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an empty database online.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { ROOT, differences, loadMigrations, loadSql } from './lib.mjs';
@@ -8,8 +9,16 @@ import { ROOT, differences, loadMigrations, loadSql } from './lib.mjs';
 const TABLES = ['accounts', 'team', 'clients', 'leads', 'activity']; // in the order they depend on each other
 const file = process.argv[2];
 if (!file) { console.error('Say which file: npm run restore-check -- path/to/file.json'); process.exit(1); }
-const copy = JSON.parse(readFileSync(file, 'utf8'));
-if (copy.format !== 'client-board-export-1') { console.error('That file is not a full copy from this app.'); process.exit(1); }
+const stop = (message) => { console.error(`Stopped: ${message}\nNothing was restored. Download a new full copy from the app: Clients, Export, Full copy.`); process.exit(1); };
+let text, copy;
+try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Check the name and where it was saved.`); }
+try { copy = JSON.parse(text); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
+if (copy?.format !== 'client-board-export-1') stop('That file is not a full copy from this app.');
+const isRow = (row) => row && typeof row === 'object' && !Array.isArray(row) && row.id !== undefined;
+const missing = TABLES.filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
+if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing.join(', ')}.`);
+if (!copy.tables.accounts.length || !copy.tables.team.length) stop('This file is incomplete. It has no business or no team in it.');
+if (Number.isNaN(Date.parse(copy.exported_at))) stop('This file is incomplete. It doesn\'t say when it was made.');
 
 const quote = (value) => (value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${String(value).replaceAll("'", "''")}'`);
 const lines = TABLES.flatMap((table) => copy.tables[table].map((row) => {
@@ -41,4 +50,15 @@ const folder = process.env.CLIENT_BOARD_BACKUPS ?? `${ROOT}backups`;
 mkdirSync(folder, { recursive: true });
 const out = `${folder}/restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
 writeFileSync(out, sql);
-console.log(`Every row matches, including staff notes, client links and history. Ready to load into an empty database: ${out}`);
+const count = (table) => {
+  const trashed = copy.tables[table].filter((row) => row.deleted_at).length;
+  return `${copy.tables[table].length - trashed}, plus ${trashed} in Trash`;
+};
+console.log(`
+Everything in this file can be restored. That doesn't prove the file has everyone in it.
+Compare these with what the app shows:
+  Made:    ${new Date(copy.exported_at).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}
+  Clients: ${count('clients')}
+  Leads:   ${count('leads')}
+
+To load it into an empty database: ${out}`);

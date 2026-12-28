@@ -79,7 +79,7 @@ Use made-up people only.
 | Drag a card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
-| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Every row matches, including staff notes, client links and history" |
+| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens |
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
@@ -96,7 +96,8 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 **Only now add real clients.** Start with five.
 
 ## Looking after it
-- **Every Friday:** Clients, Export, Full copy. Keep it somewhere private, outside Cloudflare and GitHub.
+- **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
+  compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside Cloudflare and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in.
@@ -107,6 +108,7 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
    work since that minute, so export a full copy first. You run it yourself:
    `npx wrangler d1 time-travel restore client-board-real --env real --timestamp=2027-01-05T15:00:00-05:00`
    Write down the "undo" bookmark it prints.
-3. **From a Friday copy, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It proves the file
-   is good and writes a `.sql` file in `backups/`. Ask Claude to walk you through loading that into a new database. It never
+3. **From a Friday copy, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
+   everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
+   file to begin with, so compare the date and the counts it prints with what you expect. Ask Claude to walk you through loading that into a new database. It never
    goes into one that already has data.

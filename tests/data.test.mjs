@@ -184,6 +184,9 @@ test('a full copy loads into an empty database and every row matches', async () 
     const good = run();
     assert.equal(good.status, 0, good.stderr);
     assert.match(good.stdout, /clients: 6 in the file, 6 restored/);
+    assert.match(good.stdout, /Clients: 5, plus 1 in Trash\n\s+Leads:   7, plus 0 in Trash/);
+    assert.match(good.stdout, new RegExp(`Made: .*${new Date(copy.exported_at).getFullYear()}`));
+    assert.match(good.stdout, /doesn't prove the file has everyone/);
 
     // Don't take the script's word for it: load the file it wrote and compare with the app's own database.
     const empty = await openApp({ madeUpData: false });
@@ -233,4 +236,32 @@ test('back to Won with the client in Trash says so, and makes no second client',
 
 test('import refuses text that is already damaged', async () => {
   assert.equal((await owner.post('/import/preview', { csv: 'Name\nRen\ufffde' })).status, 400);
+});
+
+test('the restore check says plainly when a file is incomplete, and fails', async () => {
+  const copy = (await owner.post('/export', {})).body;
+  const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
+  const file = join(folder, 'copy.json');
+  const spoil = (change) => { const bad = structuredClone(copy); change(bad); return JSON.stringify(bad); };
+  const cases = [
+    ...Object.keys(copy.tables).map((table) => [spoil((c) => { delete c.tables[table]; }), new RegExp(`incomplete.*${table}`)]),
+    [spoil((c) => { delete c.tables.leads; delete c.counts.leads; }), /incomplete.*leads/],
+    [spoil((c) => { delete c.tables; }), /incomplete/],
+    [spoil((c) => { delete c.counts; }), /incomplete/],
+    [spoil((c) => { delete c.exported_at; }), /incomplete/],
+    [spoil((c) => { c.tables.clients[0] = null; }), /incomplete.*clients/],
+    [JSON.stringify(copy).slice(0, 900), /cut short or damaged/],
+    ['null', /not a full copy/],
+    [null, /Can't open/],
+  ];
+  try {
+    for (const [content, expected] of cases) {
+      if (content === null) rmSync(file); else writeFileSync(file, content);
+      const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', file], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: folder } });
+      assert.equal(run.status, 1, String(expected));
+      assert.match(run.stderr, expected);
+      assert.doesNotMatch(run.stderr, /\n\s+at |TypeError/, 'no code errors');
+      assert.doesNotMatch(run.stdout, /can be restored/);
+    }
+  } finally { rmSync(folder, { recursive: true }); }
 });

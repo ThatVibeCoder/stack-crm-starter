@@ -26,7 +26,7 @@ function render() {
   const worth = inPlay.reduce((sum, lead) => sum + lead.value, 0);
   const board = el('div', { class: 'board' }, me.stages.map(column));
   main.replaceChildren(
-    heading('Leads', `${inPlay.length} in play, worth ${money(worth)}`, button('Add lead', () => edit({}), 'main')), board);
+    heading('Leads', `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}, ${inPlay.length} in play, worth ${money(worth)}`, button('Add lead', () => edit({}), 'main')), board);
   board.scrollLeft = scroll;
 }
 
