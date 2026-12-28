@@ -19,10 +19,12 @@ const LEAD_FIELDS = (stages, isNew) => [
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
 
-export function openRecord(table, record, { stages, onSaved, startAt }) {
+// `just` asks for a few of the boxes, in that order, such as only the next step and its date.
+export function openRecord(table, record, { stages, onSaved, just, title }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
-  const fields = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
+  const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
+  const fields = just ? just.map((key) => every.find(([name]) => name === key)) : every;
   let base = record; // what this form started from
   const warning = el('div', { class: 'warning', role: 'alert', hidden: true });
   const inputs = {};
@@ -67,7 +69,7 @@ export function openRecord(table, record, { stages, onSaved, startAt }) {
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
       el('div', { class: 'actions' },
-        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
+        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved, just, title })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
         button('Keep mine and save', () => { base = error.current; return save(); })),
     );
@@ -81,10 +83,10 @@ export function openRecord(table, record, { stages, onSaved, startAt }) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
+  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
-    !isNew && button('Move to Trash', async () => {
+    !isNew && !just && button('Move to Trash', async () => {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
       close();
       toast(`${record.name} is in Trash. You can restore it there.`);
@@ -93,10 +95,10 @@ export function openRecord(table, record, { stages, onSaved, startAt }) {
     }, 'danger-text'),
     el('span', { class: 'push' }), submit));
 
-  const past = !isNew && el('details', { class: 'past', ontoggle: (event) => {
+  const past = !isNew && !just && el('details', { class: 'past', ontoggle: (event) => {
     if (event.target.open) event.target.lastChild.replaceWith(historyList([{ type: one, id: record.id }]));
   } }, el('summary', {}, 'History'), el('div'));
 
-  openDialog(isNew ? `New ${one}` : record.name, el('div', {}, form, past), () => Object.keys(changes()).length > 0);
-  if (startAt) inputs[startAt].focus();
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+  if (just) inputs[just[0]].focus();
 }

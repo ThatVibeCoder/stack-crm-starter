@@ -169,11 +169,11 @@ tr.repeat, tr.problem { color: var(--quiet); }
 .panel h2 { margin-bottom: 10px; }
 .panel > p { margin: 0; }
 .panel ol { list-style: none; margin: 0; padding: 0; }
-.next-up li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid #e9edf3; }
+.next-up li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 0; border-top: 1px solid #e9edf3; }
 .next-up li:first-child { border-top: 0; padding-top: 0; } .next-up li:last-child { padding-bottom: 0; }
-.next-up :is(p, ol:not(:empty)) + button { margin-top: 12px; }
-.step { display: flex; flex-direction: column; align-items: flex-start; flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-button.step:hover strong { text-decoration: underline; }
+.next-up p { margin: 0; }
+.next-up ol:not(:empty) + *, .next-up p ~ button { margin-top: 12px; }
+.step { display: flex; flex-direction: column; flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
 .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; gap: 8px; }
 dl > div { display: grid; grid-template-columns: 84px 1fr; gap: 12px; }

@@ -219,7 +219,7 @@ test('on a phone: a very long name, a client with nothing filled in, and the way
   await page.locator('.row', { hasText: 'Bare' }).tap();
   await title(page, 'Bare');
   assert.match(page.url(), new RegExp(bare));
-  for (const text of ['Nothing planned.', 'Nothing filled in yet. Choose Edit to add it.', 'No notes yet.', 'No leads yet. A lead shows here once it is won.']) await page.getByText(text).waitFor();
+  for (const text of ['Nothing planned.', 'A next step is planned on a lead, and this client has none open or won.', 'Nothing filled in yet. Choose Edit to add it.', 'No notes yet.', 'No leads yet. A lead shows here once it is won.']) await page.getByText(text).waitFor();
   assert.equal(await page.evaluate(() => scrollY), 0);
   assert.ok(await fits(page));
   await page.getByRole('link', { name: 'All clients' }).tap();
@@ -286,12 +286,44 @@ test('a next step can be finished, changed and planned from the page, and the hi
 
   await box.getByRole('button', { name: 'Plan a next step' }).click();
   assert.equal(await page.evaluate(() => document.activeElement.name), 'next_step');
+  assert.deepEqual(await page.locator('dialog[open] :is(input, select, textarea)').evaluateAll((all) => all.map((one) => one.name)), ['next_step', 'next_step_date'], 'only what and when');
   await page.keyboard.type('Book the shoot');
+  await page.getByLabel('Next step date').fill(day(4));
   await page.keyboard.press('Enter');
-  await box.getByText('Book the shoot').click();
+  await box.getByText('Book the shoot').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'main', 'the keyboard is not lost');
+  await box.getByRole('button', { name: 'Change' }).click();
+  assert.equal(await page.getByLabel('Next step date').inputValue(), day(4));
+  // Someone else changes another box meanwhile. This only saves the step, so nothing clashes and theirs stays.
+  await patch(page, 'leads', 'lead-6', { source: 'Changed elsewhere' });
   await page.getByLabel('Next step', { exact: true }).fill('Book the big shoot');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await box.getByText('Book the big shoot').waitFor();
+  assert.equal((await api(page, 'GET', '/leads')).find((lead) => lead.id === 'lead-6').source, 'Changed elsewhere');
+  // The same box changed by both does warn, and keeps the small form.
+  await box.getByRole('button', { name: 'Change' }).click();
+  await patch(page, 'leads', 'lead-6', { next_step: 'Their step' });
+  await page.getByLabel('Next step', { exact: true }).fill('My step');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Next step: Their step').waitFor();
+  await page.getByRole('button', { name: 'Use the saved version' }).click();
+  assert.equal(await page.locator('dialog[open] input').count(), 2);
+  assert.equal(await page.getByLabel('Next step', { exact: true }).inputValue(), 'Their step');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await comeBack(page);
+  await box.getByText('Their step').waitFor();
+
+  // Someone only moves the lead's card, or changes another box: Done still works.
+  await patch(page, 'leads', 'lead-6', { next_step: 'Moved meanwhile' });
+  await comeBack(page);
+  await box.getByText('Moved meanwhile').waitFor();
+  await box.getByRole('button', { name: 'Done' }).click();
+  await patch(page, 'leads', 'lead-6', { source: 'Another box' });
+  await page.getByRole('button', { name: 'Mark as done' }).click();
+  await box.getByText('Moved meanwhile').waitFor({ state: 'detached' });
+  await patch(page, 'leads', 'lead-6', { next_step: 'One more' });
+  await comeBack(page);
+  await box.getByText('One more').waitFor();
 
   // Someone else changes the step first: Done says so and leaves their step alone.
   await box.getByRole('button', { name: 'Done' }).click();
@@ -471,4 +503,17 @@ test('the history: a failed load can be tried again, quick saves all show, and o
   await comeBack(page);
   await past.locator('ins', { hasText: 'By someone else' }).waitFor();
   assert.ok(await past.locator('li').count() >= 63, 'the older lines stay open');
+});
+
+test('planning a step picks the lead still being worked on, not the finished one', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  const email = 'two.jobs@example.com';
+  const { id } = await won(page, 'Finished Job', { email });
+  const { lead } = await won(page, 'Live Job', { email });
+  for (let i = 0; i < 3; i++) await api(page, 'POST', '/leads', { name: `Above ${i}`, stage: 'Talking' }); // so its card sits lower in its column than the finished one
+  await patch(page, 'leads', lead.id, { stage: 'Talking' });
+  assert.equal((await api(page, 'GET', '/leads')).find((one) => one.id === lead.id).client_id, id);
+  await go(page, `client/${id}`);
+  await page.getByRole('button', { name: 'Plan a next step' }).click();
+  await page.getByRole('heading', { name: 'Next step for Live Job' }).waitFor();
 });

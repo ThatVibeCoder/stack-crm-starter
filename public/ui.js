@@ -69,7 +69,7 @@ export function keepFocus(box, redraw) {
   if (on.isConnected) { on.focus({ preventScroll: true }); return; }
   const person = id && [...box.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id);
   const same = id ? (person?.matches('button, a') ? person : person?.querySelector('button, a')) : [...box.querySelectorAll('button, a')].find((node) => node.textContent === label);
-  same?.focus({ preventScroll: true });
+  (same ?? document.getElementById('main')).focus({ preventScroll: true }); // what they were on is gone, so stay on this screen
 }
 
 // Runs something when a button is pressed, and stops a double press from doing it twice.

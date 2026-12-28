@@ -57,15 +57,19 @@ const editClient = (which = id) => openRecord('clients', client, { stages: me.st
   keepFocus(main, draw);
   return again();
 } });
-const editLead = (lead, startAt, which = id) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, startAt, onSaved: (saved) => {
+const editLead = (lead, only = {}, which = id) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, ...only, onSaved: (saved) => {
   if (!here(which)) return current.refresh();
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
+const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}` });
 const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;
   // Uses the version they were looking at, so it can never finish a newer step they haven't seen.
-  try { saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: { next_step: '', next_step_date: '' } }); } catch (error) {
+  const clear = (version) => patch(`/leads/${lead.id}`, { version, changes: { next_step: '', next_step_date: '' } });
+  // If the lead changed but the step didn't, such as when its card was moved, it is still the step they mean.
+  const sameStep = (now) => now && now.next_step === lead.next_step && now.next_step_date === lead.next_step_date;
+  try { saved = await clear(lead.version).catch((error) => { if (sameStep(error.current)) return clear(error.current.version); throw error; }); } catch (error) {
     close();
     (here(which) ? again() : current.refresh()).catch(() => {});
     throw error;
@@ -109,17 +113,19 @@ const nothing = (text) => el('p', { class: 'quiet' }, text);
 // The next steps from their leads, soonest first, then their renewal. A date that has passed says so.
 function next() {
   const several = leads.length > 1;
-  const current = leads.filter((lead) => stageOf(lead).kind !== 'lost');
+  // The lead still being worked on comes before a finished one, for planning a step.
+  const current = leads.filter((lead) => stageOf(lead).kind !== 'lost').sort((a, b) => (stageOf(a).kind === 'won') - (stageOf(b).kind === 'won'));
   const steps = current.filter((lead) => lead.next_step || lead.next_step_date)
     .sort((a, b) => (a.next_step_date || '9999').localeCompare(b.next_step_date || '9999') || a.name.localeCompare(b.name));
   const when = (date, by) => el('span', { class: date && date < today() ? 'when late' : 'when' }, !date ? 'No date' : date < today() ? `Was due ${day(date)}` : date === today() ? 'Today' : `${by} ${day(date)}`);
   return el('div', {},
     !steps.length && !client.renewal_date && nothing('Nothing planned.'),
     el('ol', {}, steps.map((lead) => el('li', { 'data-id': `step-${lead.id}` },
-      el('button', { type: 'button', class: 'step', onclick: () => editLead(lead, 'next_step') }, el('strong', {}, stepName(lead)), when(lead.next_step_date, 'By'), (several || lead.name !== client.name) && el('span', { class: 'when' }, `Lead: ${lead.name}`)),
-      button('Done', () => finish(lead)))),
+      el('div', { class: 'step' }, el('strong', {}, stepName(lead)), when(lead.next_step_date, 'By'), (several || lead.name !== client.name) && el('span', { class: 'when' }, `Lead: ${lead.name}`)),
+      el('div', { class: 'actions' }, button('Change', () => planStep(lead)), button('Done', () => finish(lead))))),
       client.renewal_date && el('li', {}, el('div', { class: 'step' }, el('strong', {}, 'Renewal'), when(client.renewal_date, 'On')))),
-    !steps.length && current.length > 0 && button('Plan a next step', () => editLead(current[0], 'next_step')));
+    !steps.length && current.length > 0 && button('Plan a next step', () => planStep(current[0])),
+    !current.length && el('p', { class: 'quiet why' }, 'A next step is planned on a lead, and this client has none open or won.'));
 }
 
 function details() {
