@@ -1,8 +1,7 @@
-# Runs `npm test` on GitHub's computers.
-# Every pull request: Linux only, 2 to 4 cents each time, taken from GitHub's free monthly amount.
-# It also runs `npm run test:server`, once the app has it: people saving at the same moment, on a real Postgres server.
-# Windows and Mac too: GitHub > Actions > Checks > Run workflow. Mac costs 10 times as much as Linux, so it runs once.
-# It has no passwords or keys, can only read the code, and puts nothing online.
+# Runs the app's tests on GitHub's computers. It only runs for pull requests, so if you never open one, it never runs.
+# A pull request gets one Linux run. For Windows, Mac and the newest Node too: GitHub > Actions > Checks > Run workflow.
+# Who pays: public copies run free. Private copies use their owner's own monthly allowance from GitHub.
+# It has no real passwords or keys, can only read the code, and puts nothing online.
 name: Checks
 on:
   pull_request:
@@ -15,35 +14,12 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions are pinned to exact commits, so nobody can swap in different code under the same version number.
 jobs:
-  test:
-    name: ${{ matrix.on }}, Node ${{ matrix.node }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Node 22.12.0 is the oldest the app allows. 24 means the newest 24.
-        include: ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"on":"ubuntu-latest","node":"22.12.0"},{"on":"ubuntu-latest","node":"24"}]'
-          || '[{"on":"ubuntu-latest","node":"22.12.0"},{"on":"ubuntu-latest","node":"24"},{"on":"windows-latest","node":"22.12.0"},{"on":"windows-latest","node":"24"},{"on":"macos-latest","node":"24"}]') }}
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 15
-    steps:
-      # Pinned to exact commits, so nobody can swap in different code under the same version number.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node }}
-          check-latest: true
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm test
-
-  server:
-    name: Real Postgres server
+  linux:
+    name: Linux, Node 22.12.0
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       # Version 18 is what Neon gives a new project. It starts empty and is thrown away after the run,
       # so this password is made up and opens nothing else.
@@ -57,20 +33,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the app have server tests yet?
-        id: look
-        run: |
-          if grep -q '"test:server"' package.json; then echo "found=yes" >> "$GITHUB_OUTPUT"
-          else echo "::notice::No test:server in package.json yet, so nothing was checked on a real server."; fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.look.outputs.found
         with:
-          node-version: '24'
+          node-version: '22.12.0' # the oldest the app allows
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - name: People saving at the same moment, on a real Postgres server
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:made-up@127.0.0.1:5432/postgres
+        run: |
+          if grep -q '"test:server"' package.json; then npm run test:server
+          else echo "::notice::NOT CHECKED: this version has no test:server, so nothing ran on a real server."; fi
+
+  others:
+    if: github.event_name == 'workflow_dispatch'
+    name: ${{ matrix.on }}, Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # 24 means the newest 24
+          - { on: ubuntu-latest, node: '24' }
+          - { on: windows-latest, node: '22.12.0' }
+          - { on: windows-latest, node: '24' }
+          - { on: macos-latest, node: '24' }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
           check-latest: true
           package-manager-cache: false
       - run: npm ci
-        if: steps.look.outputs.found
-      - run: npm run test:server
-        if: steps.look.outputs.found
-        env:
-          TEST_DATABASE_URL: postgresql://postgres:made-up@127.0.0.1:5432/postgres
+      - run: npm test
