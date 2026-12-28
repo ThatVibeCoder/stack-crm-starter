@@ -1,6 +1,6 @@
 # Client Board
 
-A whole CRM for a small team: the screens people see, and the part behind them that saves your leads and clients.
+A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
 **What works today:** trying it on your own computer with made-up people.
 **Not ready yet:** the guided setup, and putting it online for your team. Don't put real clients in it yet.
@@ -10,28 +10,33 @@ A whole CRM for a small team: the screens people see, and the part behind them t
 
 ## Try it
 
+You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
+
 1. **Install Node first.** Get the version marked LTS from [nodejs.org](https://nodejs.org). The app needs 22.12 or newer.
-2. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**.
-3. **Bring it to your computer.** On your new copy's page, choose **Code**, then **Open with GitHub Desktop**, and follow what it says. It's a free app from GitHub.
-4. **Open a terminal in that folder.**
+2. **Install GitHub Desktop** from [desktop.github.com](https://desktop.github.com), and sign in with your GitHub account. It's free.
+3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**.
+4. **Bring it to your computer.** On your new copy's page, choose **Code**, then **Open with GitHub Desktop**, and follow what it says.
+5. **Open a terminal in that folder.**
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
-   - **Windows 11:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
-   - **Claude Code:** open the folder in it and ask it to run the app. You can skip step 5.
-5. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser.
+   - **Windows:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
+   - **Claude Code:** open the folder in it and ask it to run the app. You can skip step 6.
+6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If it doesn't, open the address shown after `Ready:`.
 
 Leave that window open while you use the app. To stop it, press Control and C.
 
-If Windows says that running scripts is disabled, type `npm.cmd start` instead.
+**If Windows says that running scripts is disabled,** type `npm.cmd` wherever this page says `npm`, like `npm.cmd start`.
 
 ## Where your data lives
 
 For now, everything you add is saved on your computer, inside the app's own folder. It isn't on GitHub.
 
 - **If you download a newer copy** into a new folder, it starts again with the made-up people. What you added is still in the old folder.
-- **If you delete the folder,** what you added is gone.
+- **If you delete the folder,** what you added is gone. Files you exported and saved somewhere else stay where you put them.
 
 ## Checking it
 
-`npm test` checks that everything works. It needs Google Chrome or Microsoft Edge.
+Run `npm start` once first, because it installs what the tests need. Stop the app, then type `npm test`.
+
+The tests that click through the screens need Google Chrome or Microsoft Edge. Without one, they're skipped, and the end of the list says how many.
 
 [SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
