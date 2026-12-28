@@ -14,10 +14,12 @@
 ## Packages, and why
 - `jose`: checks the login token. It is the one Cloudflare's own guide uses. The only one that goes online.
 - `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
+- Not `cf`, Cloudflare's newer tool. It picks a database by a long id and goes online by default, so it can't be told to leave the real copy alone.
 - `miniflare`: Cloudflare's local database, for the tests. It comes with wrangler, so keep the two matched.
 - `playwright-core`: clicks through the app in Chrome for the tests.
 
 ## Next
+- [ ] Put this folder in its own private GitHub repo.
 - [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
 - [ ] Real clients only after every check at the end of SETUP.md passes.
 - [ ] Every Friday: download a full copy (Clients, Export).

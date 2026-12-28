@@ -6,15 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { createServer } from 'node:http';
 import { ROOT, cleanEnv } from '../scripts/lib.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
-let browser, server, base;
+let browser, server, base, squatter;
 for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel }).catch(() => undefined);
 const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
 
 before(async () => {
   if (skip) return;
+  // Another app is already on the port, listening on every address. Ours must move over and open itself.
+  squatter = createServer((_, response) => response.end('another app'));
+  await new Promise((resolve) => squatter.once('error', resolve).listen(8950, '::', resolve));
   server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: '8950', CLIENT_BOARD_STATE: folder }) });
   let output = '';
   base = await new Promise((resolve, reject) => {
@@ -26,6 +30,7 @@ before(async () => {
 });
 after(async () => {
   await browser?.close();
+  squatter?.close();
   if (server) { const gone = new Promise((resolve) => server.once('close', resolve)); server.kill('SIGTERM'); await gone; }
   rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -59,6 +64,12 @@ test('nobody gets in without signing in', { skip }, async () => {
   await page.goto(base);
   await page.getByText('Nico Not-On-The-Team').click();
   await page.getByText('is not on this team').waitFor();
+});
+
+test('npm start moves over when another app has the port', { skip }, async () => {
+  assert.notEqual(new URL(base).port, '8950');
+  assert.equal(new URL(base).hostname, '127.0.0.1');
+  assert.match(await (await fetch(`${base}/made-up-login`)).text(), /Who are you today/);
 });
 
 test('drag a card, refresh, and it stays', { skip }, async () => {
@@ -158,6 +169,36 @@ test('import shows a preview, then adds, and the full copy downloads', { skip },
   assert.ok(copy.tables.clients.some((c) => c.name === 'Wren Adler'));
 });
 
+test('import reads accents from an older Windows file, and refuses a damaged one', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  await page.getByRole('button', { name: 'Import' }).click();
+  const choose = (buffer) => page.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer });
+  await choose(Buffer.from('Name,Email\r\nRen\u00e9e No\u00ebl,renee@example.com\r\n', 'latin1'));
+  await page.getByRole('cell', { name: 'Ren\u00e9e No\u00ebl' }).waitFor();
+  await page.getByText('older way of saving accents').waitFor();
+  await choose(Buffer.from('Name,Email\r\nRen\u00e9e,renee@example.com\r\n', 'utf8'));
+  await page.getByRole('cell', { name: 'Ren\u00e9e', exact: true }).waitFor();
+  await choose(Buffer.from('Name,Email\r\nRen\ufffde,renee@example.com\r\n', 'utf8'));
+  await page.getByText("can't be read safely").waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Add \d/ }).count(), 0);
+});
+
+test('back to Won with the client in Trash: it offers to restore them', { skip }, async () => {
+  const page = await open('owner');
+  const api = (method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, headers: { 'x-client-board': '1' }, body: b && JSON.stringify(b) })).json(), [method, path, body]);
+  const lead = await api('POST', '/leads', { name: 'Pia Trashed', email: 'pia@example.com', stage: 'Lost' });
+  const won = await api('PATCH', `/leads/${lead.id}`, { version: 1, changes: { stage: 'Won' } });
+  await api('POST', `/clients/${won.client_id}/trash`, { version: 1 });
+  await api('PATCH', `/leads/${lead.id}`, { version: 2, changes: { stage: 'Lost' } });
+  await page.reload();
+  await cardIn(page, 'Lost', 'Pia Trashed').waitFor();
+  await drag(page, 'Pia Trashed', 'Won');
+  await page.getByText('client record for Pia Trashed is in Trash').waitFor();
+  await page.getByRole('button', { name: 'Restore client' }).click();
+  await page.getByText('is back on the client list').waitFor();
+  assert.ok((await api('GET', '/clients')).some((c) => c.name === 'Pia Trashed'));
+});
+
 test('staff do not see owner buttons', { skip }, async () => {
   const page = await open('staff', 'clients');
   await page.locator('.row').first().waitFor();
@@ -185,4 +226,9 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
     await page.locator(`.screen.${screen} h1`).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} is too wide`);
   }
+  await page.goto(`${base}/#clients`);
+  await page.locator('.row', { hasText: 'Ben Moss' }).click();
+  await page.waitForTimeout(300);
+  const save = await page.getByRole('button', { name: 'Save', exact: true }).boundingBox();
+  assert.ok(save.y + save.height <= 844, 'Save is on screen without scrolling');
 });

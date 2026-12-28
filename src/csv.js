@@ -41,6 +41,7 @@ export function parseCsv(source) {
 
 export function readClients(source) {
   if (typeof source !== 'string' || !source.trim()) throw new Refusal(400, 'That file is empty.');
+  if (source.includes('\uFFFD')) throw new Refusal(400, 'Some letters in this file are damaged. Save it again as "CSV UTF-8" and try again.');
   const [heads, ...lines] = parseCsv(source);
   if (lines.length > MAX_ROWS) throw new Refusal(400, `That file has ${lines.length} rows. The limit is ${MAX_ROWS} at a time.`);
   const ignored = [];

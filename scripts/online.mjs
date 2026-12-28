@@ -5,7 +5,9 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
-import { ROOT, readConfig, wrangler } from './lib.mjs';
+import { ROOT, readConfig, stopPlainly, wrangler } from './lib.mjs';
+
+process.on('uncaughtException', stopPlainly);
 
 const [copy, job, ...rest] = process.argv.slice(2);
 const YES = 'yes, change the real one';

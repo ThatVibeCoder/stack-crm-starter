@@ -1,7 +1,6 @@
 // `npm start`: runs the app on this computer with made-up clients. Nothing goes online.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -14,7 +13,8 @@ if (!existsSync(`${root}node_modules/wrangler`)) {
   console.log('First time here, so installing what the app needs...');
   if (spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' }).status !== 0) process.exit(1);
 }
-const { WRANGLER, cleanEnv, wrangler } = await import('./lib.mjs');
+const { WRANGLER, cleanEnv, portIsFree, stopPlainly, wrangler } = await import('./lib.mjs');
+process.on('uncaughtException', stopPlainly);
 
 const state = process.env.CLIENT_BOARD_STATE ?? `${root}.wrangler/state`;
 const local = ['--local', '--persist-to', state];
@@ -26,14 +26,11 @@ if (!total) {
   console.log('Added made-up clients and leads.');
 }
 
-const isFree = (port) => new Promise((resolve) => {
-  const server = createServer().once('error', () => resolve(false)).once('listening', () => server.close(() => resolve(true)));
-  server.listen(port, '127.0.0.1');
-});
 let port = Number(process.env.PORT ?? 8787);
-while (!(await isFree(port))) port++;
+while (!(await portIsFree(port))) port++;
 
-const url = `http://localhost:${port}`;
+// The number, not "localhost", so this can never open some other app.
+const url = `http://127.0.0.1:${port}`;
 const child = spawn(process.execPath, [WRANGLER, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
   '--inspector-port', '0', '--persist-to', state, '--var', 'MADE_UP_LOGIN:yes', '--show-interactive-dev-session=false', '--log-level', 'warn'],
 { cwd: root, env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] });

@@ -1,6 +1,7 @@
 import { button, closeDialog, day, el, heading, openDialog, toast, today } from './ui.js';
 import { get, post } from './server.js';
 import { openRecord } from './form.js';
+import { readCsv } from './read-csv.js';
 
 let clients = [];
 let main, me;
@@ -46,14 +47,15 @@ function draw(list) {
 function importDialog() {
   const result = el('div', { 'aria-live': 'polite' });
   const file = el('input', { type: 'file', accept: '.csv,text/csv', 'aria-label': 'CSV file', onchange: async () => {
-    try { if (file.files[0]) await preview(await file.files[0].text()); } catch (error) { result.replaceChildren(el('p', { class: 'warning' }, error.message)); }
+    try { if (file.files[0]) { const { text, older } = readCsv(await file.files[0].arrayBuffer()); await preview(text, older); } } catch (error) { result.replaceChildren(el('p', { class: 'warning' }, error.message)); }
   } });
 
-  async function preview(csv) {
+  async function preview(csv, older) {
     const plan = await post('/import/preview', { csv });
     const words = { new: 'Will be added', repeat: 'Skipped, repeat', problem: 'Skipped, problem' };
     result.replaceChildren(
       el('p', {}, el('strong', {}, `${plan.counts.new} to add`), `, ${plan.counts.repeat} ${plan.counts.repeat === 1 ? 'repeat' : 'repeats'} and ${plan.counts.problem} with a problem. Nothing is saved yet.`),
+      older && el('p', { class: 'quiet' }, 'This file uses an older way of saving accents. Check that names like Ren\u00e9e look right below.'),
       plan.ignored.length > 0 && el('p', { class: 'quiet' }, `Columns that won't come in: ${plan.ignored.join(', ')}`),
       el('div', { class: 'preview' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Row', 'Name', 'Email', 'What happens'].map((head) => el('th', {}, head)))),
@@ -67,7 +69,7 @@ function importDialog() {
           await reload();
         } catch (error) {
           toast(error.message, true);
-          if (error.status === 409) await preview(csv);
+          if (error.status === 409) await preview(csv, older);
         }
       }, 'main')));
   }

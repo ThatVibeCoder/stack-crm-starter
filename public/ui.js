@@ -61,7 +61,7 @@ export function closeDialog() {
   document.getElementById('dialog').close();
 }
 
-export function ask(title, text, yes, run) {
+export function ask(title, text, yes, run, { no = 'Cancel', look = 'danger' } = {}) {
   openDialog(title, el('div', {}, el('p', {}, text),
-    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button('Cancel', closeDialog), button(yes, async () => { await run(); closeDialog(); }, 'danger'))));
+    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(); closeDialog(); }, look))));
 }

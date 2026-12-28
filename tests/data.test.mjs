@@ -220,3 +220,17 @@ test('the restore check notices one changed note, client link or line of history
     assert.match(found[0], new RegExp(word));
   }
 });
+
+test('back to Won with the client in Trash says so, and makes no second client', async () => {
+  const won = (await owner.patch('/leads/lead-5', { version: 1, changes: { stage: 'Won' } })).body;
+  assert.equal(won.client_in_trash, null);
+  await owner.post(`/clients/${won.client_id}/trash`, { version: 1 });
+  await owner.patch('/leads/lead-5', { version: 2, changes: { stage: 'Talking' } });
+  const again = (await owner.patch('/leads/lead-5', { version: 3, changes: { stage: 'Won' } })).body;
+  assert.deepEqual([again.made_client, again.client_in_trash], [null, { id: won.client_id, name: 'Jo Winters', version: 2 }]);
+  assert.equal((await owner.post(`/clients/${won.client_id}/restore`, { version: 2 })).status, 200);
+});
+
+test('import refuses text that is already damaged', async () => {
+  assert.equal((await owner.post('/import/preview', { csv: 'Name\nRen\ufffde' })).status, 400);
+});

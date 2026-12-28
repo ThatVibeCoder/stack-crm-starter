@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { join, relative } from 'node:path';
 import { after, before, test } from 'node:test';
-import { ROOT, loadSql, migrationFiles, readConfig } from '../scripts/lib.mjs';
+import { ROOT, loadSql, migrationFiles, plainWords, readConfig } from '../scripts/lib.mjs';
 import { STAFF_ONLY } from '../src/fields.js';
 import { OTHER_BUSINESS, openApp } from './helpers.mjs';
 
@@ -106,7 +108,12 @@ test('database changes are numbered files in order', () => {
 });
 
 test('no keys, .env files or strange packages', () => {
-  const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').filter((name) => existsSync(ROOT + name));
+  // In a git repo, look at what git would save. In a plain copy of the folder, look at everything.
+  const files = existsSync(`${ROOT}.git`)
+    ? spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').filter((name) => existsSync(ROOT + name))
+    : readdirSync(ROOT, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+      .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+      .filter((name) => !/^(node_modules|\.wrangler|\.tmp|backups)\//.test(name));
   assert.ok(files.length > 20);
   assert.deepEqual(files.filter((name) => /(^|\/)\.(env|dev\.vars)/.test(name)), []);
   for (const name of files.filter((f) => f !== 'package-lock.json')) {
@@ -115,4 +122,32 @@ test('no keys, .env files or strange packages', () => {
   const { dependencies, devDependencies } = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8'));
   assert.deepEqual(Object.keys(dependencies), ['jose'], 'adding a package is a choice: update this list and say why in NOTES.md');
   for (const version of Object.values({ ...dependencies, ...devDependencies })) assert.match(version, /^\d/, 'versions are pinned');
+});
+
+test("Claude's block list covers the real copy, with both of Cloudflare's tools", () => {
+  const { deny } = JSON.parse(readFileSync(`${ROOT}.claude/settings.json`, 'utf8')).permissions;
+  const rules = deny.filter((rule) => rule.startsWith('Bash(')).map((rule) => new RegExp(`^${rule.slice(5, -1).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`));
+  const blocked = (command) => rules.some((rule) => rule.test(command));
+  for (const command of ['cf deploy', 'cf d1 query 2222 --sql="DROP TABLE clients"', 'cf d1 migrations apply 2222', 'cf d1 time-travel restore 2222', 'cloudflare deploy',
+    'npx cf deploy', 'npx cf@latest d1 query 2222', 'npx --yes cf d1 list', 'npm exec cf deploy', 'npm exec -- cf deploy', './node_modules/.bin/cf deploy',
+    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
+    assert.ok(blocked(command), command);
+  }
+  for (const command of ['npm start', 'npm test', 'npm run practice:deploy', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);
+});
+
+test("problems from Cloudflare's tool come out in plain words", () => {
+  const cases = [
+    ['\u2718 [ERROR] You need to register a workers.dev subdomain before publishing to workers.dev\nhttps://dash.cloudflare.com/123/workers/onboarding', /choose one[\s\S]*step 3/],
+    ['[ERROR] In a non-interactive environment, it\'s necessary to set a CLOUDFLARE_API_TOKEN', /npx wrangler login/],
+    ['getaddrinfo ENOTFOUND api.cloudflare.com', /internet/],
+    ["[ERROR] Couldn't find a D1 DB with the name or binding 'x'", /database_id/],
+    ['\u001b[31m\u2718 \u001b[41;31m[\u001b[41;97mERROR\u001b[41;31m]\u001b[0m Odd thing happened', /It said: Odd thing happened/],
+  ];
+  for (const [output, expected] of cases) assert.match(plainWords(output), expected);
+});
+
+test('the first database file is finished: changes go in a new one', () => {
+  const hash = createHash('sha256').update(readFileSync(`${ROOT}migrations/0001_start.sql`, 'utf8').replaceAll('\r\n', '\n')).digest('hex');
+  assert.equal(hash, '01970b20c0367d1581f8212854e4289c020e4bb5936818f402a15eddbbe19773', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
 });

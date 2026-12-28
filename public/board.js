@@ -2,6 +2,7 @@
 import { button, day, el, heading, money, toast, today } from './ui.js';
 import { get, patch } from './server.js';
 import { openRecord } from './form.js';
+import { sayWhatHappened } from './won.js';
 
 let leads = [];
 let main, me;
@@ -122,7 +123,7 @@ function pickUp(event, node, lead) {
     // The browser sends a click after a drag. Swallow that one so the card doesn't open.
     const swallow = (click) => { click.preventDefault(); click.stopPropagation(); };
     addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => removeEventListener('click', swallow, { capture: true }), 50);
+    setTimeout(() => removeEventListener('click', swallow, { capture: true }), 0);
     if (e.type === 'pointerup' && spot) drop(lead, spot); else render();
   };
   const handlers = { pointermove: move, pointerup: stop, pointercancel: stop, keydown: stop };
@@ -144,7 +145,7 @@ async function drop(lead, { stage, before }) {
   try {
     const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stage === lead.stage ? {} : { stage }, before_id: before });
     put(lead.id, saved);
-    if (saved.made_client) toast(`${saved.made_client} is now a client too.`);
+    sayWhatHappened(saved);
   } catch (error) {
     put(lead.id, lead);
     toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);

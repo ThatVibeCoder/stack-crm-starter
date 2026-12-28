@@ -83,11 +83,12 @@ dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
 dialog::backdrop { background: rgb(28 37 54 / .4); }
 .dialog-top { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 14px 12px 22px; background: var(--card); border-bottom: 1px solid var(--line); }
 .dialog-top h2 { font-size: 19px; overflow-wrap: anywhere; }
-.dialog-body { padding: 18px 22px 22px; }
+.dialog-body { padding: 18px 22px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .grid label > span { display: block; font-size: 14px; color: var(--quiet); margin-bottom: 4px; }
 .grid .wide { grid-column: 1 / -1; }
 .form-end { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+.form-end.stay { position: sticky; bottom: 0; margin: 14px -22px 0; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--line); }
 .push { flex: 1; }
 .warning { background: var(--bad-pale); border: 1px solid #ecc9c6; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; overflow-wrap: anywhere; }
 .warning p { margin: 6px 0 0; } .warning ul { margin: 2px 0 10px; padding-left: 20px; }
@@ -98,7 +99,7 @@ th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #e9edf3; 
 th { position: sticky; top: 0; background: var(--card); }
 tr.repeat, tr.problem { color: var(--quiet); }
 
-details.past { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+details.past { margin-top: 12px; }
 details.past summary { cursor: pointer; color: var(--quiet); }
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { padding: 12px 2px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

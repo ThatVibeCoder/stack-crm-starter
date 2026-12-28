@@ -177,7 +177,10 @@ function dataFor(db, user) {
     // Moving a card up or down inside its column saves, but isn't worth a line in the history.
     const saved = await change('leads', row, changed, changed.stage ? 'moved' : 'changed',
       { log: Object.keys(log).length ? log : null, first });
-    return { ...saved, made_client: madeClient };
+    // Won before, but that client has since gone to Trash. Tell the screen, so it can offer to bring them back.
+    const inTrash = changed.stage === 'Won' && row.client_id ? await sql(
+      'SELECT id, name, version FROM clients WHERE id = ? AND account_id = ? AND deleted_at IS NOT NULL', row.client_id, account).first() : null;
+    return { ...saved, made_client: madeClient, client_in_trash: inTrash };
   }
 
   // ---- Trash ----

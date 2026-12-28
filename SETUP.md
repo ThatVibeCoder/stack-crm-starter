@@ -17,7 +17,13 @@ Run `npm start`, then `npm test` in a second window.
 Run `npx wrangler login`. A browser page opens. Choose the right account and allow it.
 **You should see:** "Successfully logged in". Check the account name with `npx wrangler whoami`.
 
-## 3. Make two databases
+## 3. Choose your workers.dev name, then make two databases
+Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
+goes in every address you publish. To pick your own, select **Change** next to **Your subdomain**. If you already have a live
+app at a workers.dev address, leave the name alone: changing it changes that app's address too.
+**You should see:** a name ending in `.workers.dev`. Without one, step 4 stops and sends you back here.
+
+Now the databases:
 ```
 npx wrangler d1 create client-board-practice --update-config=false
 npx wrangler d1 create client-board-real --update-config=false

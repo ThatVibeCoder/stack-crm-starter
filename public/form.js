@@ -2,6 +2,7 @@
 import { button, closeDialog, el, openDialog, toast } from './ui.js';
 import { patch, post } from './server.js';
 import { historyList } from './history.js';
+import { sayWhatHappened } from './won.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -45,7 +46,7 @@ export function openRecord(table, record, { stages, onSaved }) {
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
       closeDialog();
-      toast(saved.made_client ? `Saved. ${saved.made_client} is now a client too.` : 'Saved.');
+      sayWhatHappened(saved, 'Saved.');
       await onSaved(saved);
     } catch (error) {
       if (!error.current) throw error;
@@ -76,7 +77,7 @@ export function openRecord(table, record, { stages, onSaved }) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, grid, el('div', { class: 'form-end' },
+  } }, warning, grid, el('div', { class: 'form-end stay' },
     !isNew && button('Move to Trash', async () => {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
       closeDialog();
