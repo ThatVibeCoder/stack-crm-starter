@@ -30,6 +30,7 @@ export const VIEWS = {
 // "#clients/paused" is the Clients screen showing the Paused shortcut.
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
+  if (name === 'client') return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' }; // "#client/<id>" is one client's page
   if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };
   return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };
 }

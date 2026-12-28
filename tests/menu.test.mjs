@@ -86,7 +86,9 @@ test('Find opens with a slash, searches both lists, and opens the person', { ski
   await box.fill('moss');
   await page.getByRole('option', { name: /Ben Moss/ }).waitFor();
   await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: 'Ben Moss' }).waitFor();
+  await page.getByRole('heading', { name: 'Ben Moss', level: 1 }).waitFor();
+  assert.match(page.url(), /#client\/client-2$/);
+  await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Phone').fill('1/2');
   assert.equal(await page.getByLabel('Phone').inputValue(), '1/2', 'a slash while typing is only a slash');
   assert.deepEqual(page.errors, []);

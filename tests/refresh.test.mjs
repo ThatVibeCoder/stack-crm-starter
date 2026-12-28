@@ -63,9 +63,11 @@ test('a click that lands while the screen refreshes still counts', { skip }, asy
     await Promise.all([page.waitForResponse(`**/api/${table}`), comeBack(page)]);
     await page.waitForTimeout(200);
     await page.mouse.up();
-    await page.locator('dialog[open]').waitFor();
+    const row = target === '.row'; // a client opens on their own page, everything else in a dialog
+    await page.locator(row ? '.screen.client h1' : 'dialog[open]').waitFor();
+    if (row) await page.goBack();
     await page.locator(`.screen.${screen}`).getByText(name, { exact: true }).waitFor(); // and the refresh still arrives
-    await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+    if (!row) await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
   }
   assert.deepEqual(page.errors, []);
 });
@@ -119,12 +121,16 @@ test('save someone and open them again at once: the new details show, even if th
     await api(page, 'POST', `/${table}`, { name });
     await page.goto(`${base}/#history`);
     await page.goto(`${base}/#${screen}`);
-    await page.locator(target, { hasText: name }).click();
+    const reopen = async () => { // a client's form is on their own page, a lead's is on the board
+      if (table === 'clients') await page.getByRole('button', { name: 'Edit', exact: true }).click(); else await page.locator(target, { hasText: name }).click();
+    };
+    if (table === 'clients') await page.locator(target, { hasText: name }).click();
+    await reopen();
     await page.getByLabel(label, { exact: true }).fill('555-0199');
     await page.route(`**/api/${table}`, async (route) => { await new Promise((go) => setTimeout(go, 1500)); await route.continue(); });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.locator('dialog[open]').waitFor({ state: 'detached' });
-    await page.locator(target, { hasText: name }).click();
+    await reopen();
     assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), '555-0199');
     await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
     await page.unrouteAll({ behavior: 'wait' });
@@ -174,13 +180,13 @@ test('a list asked for before a drag cannot put the card back when it arrives la
 
 test('a list asked for before a save cannot bring the old details back', { skip }, async () => {
   const page = await open('owner', 'clients');
-  for (const [screen, table, target] of [['leads', 'leads', '.card .open'], ['clients', 'clients', '.row']]) {
-    await api(page, 'POST', `/${table}`, { name: `Before ${screen}` });
+  for (const [screen, table, target] of [['leads', 'leads', '.card .open'], ['client', 'clients', 'h1']]) {
+    const { id } = await api(page, 'POST', `/${table}`, { name: `Before ${screen}` });
     await page.goto(`${base}/#history`);
-    await page.goto(`${base}/#${screen}`);
+    await page.goto(`${base}/#${table === 'clients' ? `client/${id}` : screen}`);
     await page.locator(target, { hasText: `Before ${screen}` }).waitFor();
     const held = await holdNextList(page, table);
-    await page.locator(target, { hasText: `Before ${screen}` }).click();
+    if (table === 'clients') await page.getByRole('button', { name: 'Edit', exact: true }).click(); else await page.locator(target, { hasText: `Before ${screen}` }).click();
     await page.getByLabel('Name', { exact: true }).fill(`After ${screen}`);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.locator(target, { hasText: `After ${screen}` }).waitFor();

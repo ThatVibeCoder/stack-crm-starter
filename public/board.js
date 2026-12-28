@@ -1,5 +1,5 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
-import { button, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
+import { button, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
 import { getFresh, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
@@ -74,7 +74,7 @@ const menuEdge = () => document.getElementById('side').getBoundingClientRect().r
 const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (saved) => {
   // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
   if (saved && leads.some((other) => other.id === saved.id)) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, render); }
-  return reload();
+  return current.refresh();
 } });
 
 // ---- dragging ----

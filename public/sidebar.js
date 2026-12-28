@@ -97,13 +97,13 @@ export function closeMenu(focusOn = document.getElementById('open-menu')) {
   focusOn?.focus({ preventScroll: true });
 }
 
-export function markPlace(name, view) {
+export function markPlace(name, view, parent = name) {
   const here = address(name, view);
   for (const link of side.querySelectorAll('nav a')) {
     const href = link.getAttribute('href');
     // Inside a shortcut, its parent is marked too. When the menu is folded, that is the only one showing.
     if (href === here) link.setAttribute('aria-current', 'page');
-    else if (href === `#${name}`) link.setAttribute('aria-current', 'true');
+    else if (href === `#${parent}`) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
   }
 }

@@ -36,6 +36,10 @@ export function heading(title, about, ...actions) {
   return el('div', { class: 'heading' }, el('div', {}, el('h1', {}, title), about && el('p', { class: 'quiet' }, about)), el('div', { class: 'actions' }, actions));
 }
 
+// Gets the latest for whichever screen is open now. A form can outlive the screen it was opened from:
+// pressing Back leaves it open, and the save must then show on the screen they landed on. app.js fills this in.
+export const current = { refresh: async () => {} };
+
 // After a save, the screen catches up. If only that part fails, say the save worked, so nobody saves it twice.
 export async function catchUpAfterSave(run) {
   try { await run(); } catch { toast("It is saved, but this screen couldn't update. Refresh the page to see it.", true); }
@@ -61,10 +65,11 @@ export function keepFocus(box, redraw) {
   const id = on?.closest('[data-id]')?.dataset.id;
   const label = on?.textContent;
   redraw();
-  if (!on || on.isConnected) return;
+  if (!on || document.activeElement === on) return;
+  if (on.isConnected) { on.focus({ preventScroll: true }); return; }
   const person = id && [...box.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id);
-  const same = id ? (person?.matches('button') ? person : person?.querySelector('button')) : [...box.querySelectorAll('.heading :is(button, a)')].find((node) => node.textContent === label);
-  same?.focus({ preventScroll: true });
+  const same = id ? (person?.matches('button, a') ? person : person?.querySelector('button, a')) : [...box.querySelectorAll('button, a')].find((node) => node.textContent === label);
+  (same ?? document.getElementById('main')).focus({ preventScroll: true }); // what they were on is gone, so stay on this screen
 }
 
 // Runs something when a button is pressed, and stops a double press from doing it twice.
@@ -81,6 +86,7 @@ export function openDialog(title, content, isDirty = () => false) {
   const dialog = document.getElementById('dialog');
   document.body.append(document.getElementById('toast'));
   const mayClose = () => !isDirty() || confirm('Close without saving what you typed?');
+  dialog.mayClose = mayClose;
   dialog.oncancel = (event) => { if (!mayClose()) event.preventDefault(); };
   dialog.replaceChildren(
     el('div', { class: 'dialog-top' }, el('h2', { id: 'dialog-title' }, title),
@@ -88,6 +94,14 @@ export function openDialog(title, content, isDirty = () => false) {
     el('div', { class: 'dialog-body' }, content),
   );
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0; // it is the same box each time, and would open where the last one was left
+}
+// For a link inside a dialog: closes it, unless they'd rather keep what they typed.
+export function leaveDialog() {
+  const dialog = document.getElementById('dialog');
+  if (!dialog.mayClose()) return false;
+  closeDialog();
+  return true;
 }
 export function closeDialog() {
   document.body.append(document.getElementById('toast'));
@@ -95,6 +109,9 @@ export function closeDialog() {
 }
 
 export function ask(title, text, yes, run, { no = 'Cancel', look = 'danger' } = {}) {
-  openDialog(title, el('div', {}, el('p', {}, text),
-    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(); closeDialog(); }, look))));
+  // If they closed this and opened something else while it was saving, leave that alone.
+  const close = () => { if (box.isConnected) closeDialog(); };
+  const box = el('div', {}, el('p', {}, text),
+    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(close); close(); }, look)));
+  openDialog(title, box);
 }
