@@ -14,17 +14,21 @@ You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
 
 1. **Install Node first.** Get the version marked LTS from [nodejs.org](https://nodejs.org). The app needs 22.12 or newer.
 2. **Install GitHub Desktop** from [desktop.github.com](https://desktop.github.com), and sign in with your GitHub account. It's free.
-3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**.
+3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**. If Claude Code or Codex already downloaded this one for you, ask it to put it in your own private GitHub repo, and skip step 4.
 4. **Bring it to your computer.** On your new copy's page, choose **Code**, then **Open with GitHub Desktop**, and follow what it says.
 5. **Open a terminal in that folder.**
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
    - **Windows:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
-   - **Claude Code:** open the folder in it and ask it to run the app. You can skip step 6.
+   - **Claude Code or Codex:** open the folder in it and ask it to run the app. You can skip step 6.
 6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If it doesn't, open the address shown after `Ready:`.
 
 Leave that window open while you use the app. To stop it, press Control and C.
 
 **If Windows says that running scripts is disabled,** type `npm.cmd` wherever this page says `npm`, like `npm.cmd start`.
+
+## Make it yours
+
+Open the folder in Claude Code or Codex and say what you want in plain words, like "make the menu green". [Changing the app](docs/changing-the-app.md) says what's safe to change and what needs care.
 
 ## Where your data lives
 
