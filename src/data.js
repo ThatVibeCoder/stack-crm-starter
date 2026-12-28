@@ -17,7 +17,7 @@ const GAP = 1024; // space left between cards, so a card can be dropped in betwe
 
 // `needed` is only ever another list in the tests.
 export async function openData(db, email, copy, needed = CHANGES) {
-  await checkDatabase(db, copy, needed);
+  await checkDatabase(db, email, copy, needed);
   const { rows: [user] } = await db.query(
     `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color
      FROM team JOIN accounts ON accounts.id = team.account_id
@@ -28,7 +28,7 @@ export async function openData(db, email, copy, needed = CHANGES) {
 // The first question on every request, before anyone's data is read: is this the right database, and does it have every
 // change this app needs? If not, or if we can't tell, the app is closed. One that is AHEAD is fine: changes only add, so
 // the app from before them still works.
-async function checkDatabase(db, copy, needed) {
+async function checkDatabase(db, email, copy, needed) {
   const { rows: [found] } = await db.query('SELECT (SELECT max(copy) FROM this_copy) AS copy, ARRAY(SELECT name FROM schema_changes) AS changes').catch((error) => {
     if (error instanceof Refusal) throw error; // not reached, and it already says so plainly
     if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
@@ -37,8 +37,11 @@ async function checkDatabase(db, copy, needed) {
   });
   if (found.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
   if (needed.every((name) => found.changes.includes(name))) return;
+  // Closed either way. This only decides who is shown the fix, and if we can't tell, it isn't shown.
+  const { rows: [user] } = await db.query('SELECT role FROM team WHERE email = $1 AND active = 1', [email]).catch(() => ({ rows: [] }));
+  if (user?.role !== 'owner') throw new Refusal(503, 'The app is closed for now, because an update isn\'t finished. Being closed loses nothing, but nothing new can be saved yet. Please tell the owner.');
   const fix = copy === 'local' ? 'stop the app with Control and C, then run: npm start' : `open a Terminal window in the app's folder and run this, then refresh this page: npm run ${copy}:db`;
-  throw new Refusal(503, `The app is closed until an update is finished: it is newer than its database. Being closed loses nothing, but nothing new can be saved yet. Not the owner? Please tell them. The owner can fix it: ${fix}`);
+  throw new Refusal(503, `The app is newer than its database, so it is closed until the database catches up. Being closed loses nothing, but nothing new can be saved yet. To fix it, ${fix}`);
 }
 
 function dataFor(db, user) {
