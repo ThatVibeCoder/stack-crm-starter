@@ -1,0 +1,91 @@
+// `npm start` when things go wrong: an install that was cut off, and two copies started at the same moment.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { ROOT, cleanEnv } from '../scripts/lib.mjs';
+
+const folder = mkdtempSync(join(tmpdir(), 'client-board-start-'));
+after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
+
+// Runs a start script until it prints `until`, or ends. stop() ends it the way Control and C does.
+async function start(script, until, env) {
+  const child = spawn(process.execPath, [script], { env: cleanEnv({ NO_OPEN: '1', ...env }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = new Promise((resolve) => child.once('close', resolve));
+  const run = { output: '', stop: async () => { child.kill('SIGTERM'); await ended; } };
+  await Promise.race([ended.then((status) => { run.status = status; }), new Promise((resolve) => {
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { run.output += data; if (until.test(run.output)) resolve(); });
+  })]);
+  return run;
+}
+
+test('an install that lost a piece is noticed and done again', async () => {
+  // A copy of the app with only the packages the check tries, and a stand-in for npm that needs no internet.
+  const copy = join(folder, 'copy');
+  const packages = join(copy, 'node_modules');
+  const lock = JSON.parse(readFileSync(`${ROOT}node_modules/.package-lock.json`, 'utf8')).packages;
+  const engine = (scope) => readdirSync(`${ROOT}node_modules/${scope}`).find((name) => /^(workerd-)?(darwin|linux|win32|windows)/.test(name));
+  const engines = [`@cloudflare/${engine('@cloudflare')}`, `@esbuild/${engine('@esbuild')}`];
+  const wanted = new Set();
+  const need = (name) => {
+    if (wanted.has(name) || !lock[`node_modules/${name}`]) return;
+    wanted.add(name);
+    if (name !== 'wrangler') Object.keys(lock[`node_modules/${name}`].dependencies ?? {}).forEach(need);
+  };
+  ['workerd', 'esbuild', 'wrangler', 'pg', '@electric-sql/pglite', ...engines].forEach(need);
+  for (const name of wanted) cpSync(`${ROOT}node_modules/${name}`, join(packages, name), { recursive: true, mode: constants.COPYFILE_FICLONE });
+  for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
+  const mark = join(packages, '.package-lock.json');
+  writeFileSync(mark, '{}');
+
+  const away = join(folder, 'away');
+  const bin = join(folder, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'npm.mjs'), `import { appendFileSync, renameSync } from 'node:fs';
+    appendFileSync(process.env.NPM_LOG, process.argv.slice(2).join(' ') + '\\n');
+    if (process.env.NPM_FIXES) renameSync(process.env.AWAY, process.env.NPM_FIXES);`);
+  writeFileSync(join(bin, 'npm'), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, 'npm.mjs')}" "$@"\n`);
+  writeFileSync(join(bin, 'npm.cmd'), `@"${process.execPath}" "${join(bin, 'npm.mjs')}" %*\r\n`);
+  chmodSync(join(bin, 'npm'), 0o755);
+  const log = join(folder, 'npm.log');
+  const run = async (fixes = '') => {
+    rmSync(log, { force: true });
+    const started = await start(join(copy, 'scripts', 'start.mjs'), /Getting the database/, {
+      PATH: `${bin}${delimiter}${process.env.PATH}`, NPM_LOG: log, NPM_FIXES: fixes, AWAY: away, CLIENT_BOARD_STATE: join(folder, 'copy-data') });
+    await started.stop();
+    return { ...started, npm: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+  };
+
+  const whole = await run();
+  assert.deepEqual([whole.npm, /Getting the database/.test(whole.output)], ['', true], `nothing is missing, so nothing is installed\n${whole.output}`);
+  for (const piece of ['.package-lock.json', ...engines, 'workerd', 'esbuild', 'wrangler', 'pg', '@electric-sql/pglite', '@electric-sql/pglite/dist']) {
+    const place = join(packages, piece);
+    mkdirSync(dirname(place), { recursive: true });
+    renameSync(place, away);
+    const stuck = await run(); // npm says it worked, but the piece is still missing
+    assert.deepEqual([stuck.npm, stuck.status], ['ci\n', 1], piece);
+    assert.match(stuck.output, /Check your internet, then run npm start again/, piece);
+    assert.doesNotMatch(stuck.output, /\n\s+at |Getting the database/, piece);
+    const fixed = await run(place);
+    assert.deepEqual([fixed.npm, /Getting the database/.test(fixed.output)], ['ci\n', true], `${piece}\n${fixed.output}`);
+  }
+});
+
+test('two copies started at once each open their own', async () => {
+  const free = createServer();
+  const port = await new Promise((resolve) => free.listen(0, '127.0.0.1', () => { const found = free.address().port; free.close(() => resolve(found)); }));
+  const both = await Promise.all(['one', 'two'].map((name) => start(`${ROOT}scripts/start.mjs`, /Ready: \S+/, { PORT: String(port), CLIENT_BOARD_STATE: join(folder, name) })));
+  try {
+    const urls = both.map(({ output }) => /Ready: (\S+)/.exec(output)?.[1]);
+    assert.ok(urls[0] && urls[1] && urls[0] !== urls[1], both.map((run) => run.output).join('\n---\n'));
+    for (const { output } of both) assert.doesNotMatch(output, /ERROR|already in use/);
+    // A lead added in one must not turn up in the other.
+    const api = (url, path, options) => fetch(`${url}/api${path}`, { ...options, headers: { cookie: 'made_up_login=owner', 'x-client-board': '1' } }).then((r) => r.json());
+    await api(urls[0], '/leads', { method: 'POST', body: JSON.stringify({ name: 'Only in one' }) });
+    const names = await Promise.all(urls.map(async (url) => (await api(url, '/leads')).filter((lead) => lead.name === 'Only in one').length));
+    assert.deepEqual(names, [1, 0]);
+  } finally { await Promise.all(both.map((run) => run.stop())); }
+});

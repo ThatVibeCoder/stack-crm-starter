@@ -9,9 +9,18 @@ if (major < 22 || (major === 22 && minor < 12)) {
   console.error(`This needs Node 22.12 or newer. You have ${process.versions.node}. Get the current one at nodejs.org.`);
   process.exit(1);
 }
-if (!['wrangler', 'pg', '@electric-sql/pglite'].every((name) => existsSync(`${root}node_modules/${name}`))) {
-  console.log('First time here, so installing what the app needs...');
-  if (spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' }).status !== 0) process.exit(1);
+// npm writes .package-lock.json last, so without it the install was cut off. And npm can say it finished without the
+// engines (Cloudflare's, and the one that builds the app), if the internet dropped. So try each part, not just look for it.
+const TRY = "require('workerd'); require('esbuild').transformSync(''); require.resolve('wrangler/package.json'); require('pg'); require('@electric-sql/pglite')";
+const installed = () => existsSync(`${root}node_modules/.package-lock.json`)
+  && spawnSync(process.execPath, ['-e', TRY], { cwd: root }).status === 0;
+if (!installed()) {
+  console.log('Installing what the app needs. The first time takes a minute or two...');
+  const { status } = spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+  if (status !== 0 || !installed()) {
+    console.error('\nThe install did not finish. Check your internet, then run npm start again.');
+    process.exit(1);
+  }
 }
 const { WRANGLER, cleanEnv, portIsFree, stopPlainly } = await import('./lib.mjs');
 process.on('uncaughtException', stopPlainly);
@@ -44,25 +53,63 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
   console.log('Added made-up clients and leads.');
 }
 
+let child;
+let stopping = false;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { stopping = true; child?.kill('SIGTERM'); });
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Starts the app on a port. Gives back its address, or null if another program got that port first. Two copies of
+// this app starting together both see the port free, and both answer the same way. So ours is given a random word,
+// and only the server that says it back is ours.
+async function startOn(port) {
+  const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
+  const word = crypto.randomUUID();
+  child = spawn(process.execPath, [WRANGLER, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
+    '--inspector-port', '0', '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
+    '--show-interactive-dev-session=false', '--log-level', 'warn'],
+  { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const ours = child;
+  // Held back until we know how it went, so losing a port to someone else doesn't print a frightening error.
+  let held = [];
+  const showAll = () => { for (const data of held ?? []) process.stderr.write(data); held = null; };
+  for (const stream of [ours.stdout, ours.stderr]) stream.on('data', (data) => { if (held) held.push(data); else process.stderr.write(data); });
+  ours.gone = new Promise((resolve) => ours.once('exit', (code) => resolve(code ?? 0)));
+  let ended = false;
+  ours.gone.then(() => { ended = true; });
+  for (let tries = 0; tries < 240; tries++) {
+    await wait(250);
+    const answer = await fetch(`${url}/made-up-login`, { signal: AbortSignal.timeout(5000) }).then((r) => r.headers.get('x-started-as') ?? 'someone else', () => null);
+    if (answer === word) { showAll(); return url; }
+    if (stopping) return null;
+    if (answer || ended) {
+      const taken = answer || !(await portIsFree(port));
+      ours.kill('SIGTERM');
+      const code = await ours.gone;
+      if (taken) { console.log(`Something else just took port ${port}, so trying the next one.`); return null; }
+      showAll();
+      await database.close();
+      process.exit(code || 1);
+    }
+  }
+  showAll();
+  ours.kill('SIGTERM');
+  throw new Error('The app did not start within a minute.');
+}
+
 let port = Number(process.env.PORT ?? 8787);
-while (!(await portIsFree(port))) port++;
-
-// The number, not "localhost", so this can never open some other app.
-const url = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, [WRANGLER, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
-  '--inspector-port', '0', '--var', 'MADE_UP_LOGIN:yes', '--var', `DATABASE_URL:${database.url}`, '--show-interactive-dev-session=false', '--log-level', 'warn'],
-{ cwd: root, env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] });
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill('SIGTERM'));
-child.on('exit', async (code) => { await database.close(); process.exit(code ?? 0); });
-
-for (let tries = 0; tries < 120; tries++) {
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const ready = await fetch(`${url}/made-up-login`).then((r) => r.ok, () => false);
-  if (!ready) continue;
+let url = null;
+while (!url && !stopping) {
+  while (!(await portIsFree(port))) port++;
+  url = await startOn(port);
+  if (!url) port++;
+}
+if (url) {
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);
   if (!process.env.NO_OPEN) {
     const opener = { darwin: 'open', win32: 'explorer' }[process.platform] ?? 'xdg-open';
     spawn(opener, [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
   }
-  break;
 }
+const code = await child?.gone;
+await database.close();
+process.exit(code ?? 0);
