@@ -14,7 +14,9 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 ## Where things are
 - `src/` is the server, `public/` is the screens, `tests/` are the checks. No build step.
 - `src/data.js` is the only file that touches the database. It fills in the account from the login.
-- `npm start` runs it here with made-up people. `npm test` checks everything.
+- `npm start` runs it here with made-up people. `npm test` checks everything. In a new folder, run `npm ci` first.
+- Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
+  and check the words are still easy to read.
 - Going online: SETUP.md, not ready yet.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
@@ -41,7 +43,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Clients signing in here. That is a separate project.
 
 ## Before you say it's done
-- Add a test for what you changed, run `npm test`, and try it on screen, on a phone size too.
+- Add a test for what you changed, run `npm test`, and try it on screen, at phone size too.
 - Database changes are a new numbered file in `migrations/`, yours from 9001. They add. They never remove or rename.
 - Have someone who didn't make the change check it: the `checker` agent in Claude Code. In Codex, a new session told
   "Read .claude/agents/checker.md and do what it says". A color or a word only needs the tests and a look.

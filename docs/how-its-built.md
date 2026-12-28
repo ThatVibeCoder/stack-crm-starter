@@ -25,6 +25,7 @@ All free to reuse: jose and miniflare are MIT, wrangler is MIT or Apache 2.0, pl
 
 ## Database changes
 - A change is a new numbered file in `migrations/`. The template's start at 0001. **Yours start at 9001**, and your own table and column names start with `own_`, like `own_last_call`, so a newer version never brings the same number or name.
+- A new table has to be added to the full copy by hand, or backups lose it. See "For the agent" in docs/changing-the-app.md.
 - They only add. They never remove or rename. Someone who didn't write it reads every line.
 
 ## Later, not now

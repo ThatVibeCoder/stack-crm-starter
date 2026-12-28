@@ -22,6 +22,7 @@ merger adds things to main. Still don't ask the owner about branches: say "it's 
 - **Pick one merger,** a person or one agent, and write the name in BUSINESS.md. It needs a GitHub repo.
 - **Everyone gets their own folder.** Two people: each opens the repo on their own computer. Two agents on one computer:
   `git fetch origin`, then `git worktree add ../stack-crm-short-name -b short-name origin/main`. Each folder has its own made-up data.
+  Run `npm ci` once in each new folder: it installs what the app and its tests need.
 - **Say what you're changing,** so two of you don't change the same thing. Only one database change at a time.
 
 ## Each change
