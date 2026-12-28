@@ -3,13 +3,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Refusal } from '../src/refusal.js';
 import { ROOT } from './lib.mjs';
 
-export const migrationFiles = () => readdirSync(`${ROOT}migrations`).filter((name) => name.endsWith('.sql')).sort();
-const read = (name) => readFileSync(`${ROOT}migrations/${name}`, 'utf8');
+// `folder` is only ever another one in the tests.
+const FOLDER = `${ROOT}migrations`;
+export const migrationFiles = (folder = FOLDER) => readdirSync(folder).filter((name) => name.endsWith('.sql')).sort();
 
-export async function pending(db) {
+export async function pending(db, folder = FOLDER) {
   const { rows: [{ started }] } = await db.query("SELECT to_regclass('schema_changes') IS NOT NULL AS started");
   const done = started ? (await db.query('SELECT name FROM schema_changes')).rows.map((row) => row.name) : [];
-  return migrationFiles().filter((name) => !done.includes(name));
+  return migrationFiles(folder).filter((name) => !done.includes(name));
 }
 
 // Which copy this database belongs to: 'local', 'practice', 'real', or null for a new one.
@@ -25,13 +26,13 @@ export async function checkStages(tx) {
   if (rows.length) throw new Refusal(400, 'A business needs exactly one won stage, exactly one lost stage, and at least one open stage. Nothing was changed.');
 }
 
-export async function migrate(db, copy) {
+export async function migrate(db, copy, folder = FOLDER) {
   await db.query('CREATE TABLE IF NOT EXISTS schema_changes (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   await db.query('ALTER TABLE schema_changes ENABLE ROW LEVEL SECURITY');
   await db.transaction(async (tx) => {
     await tx.query('LOCK TABLE schema_changes IN EXCLUSIVE MODE'); // two people running this at once take turns
-    for (const name of await pending(tx)) {
-      await tx.query(read(name));
+    for (const name of await pending(tx, folder)) {
+      await tx.query(readFileSync(`${folder}/${name}`, 'utf8'));
       await tx.query('INSERT INTO schema_changes (name, applied_at) VALUES ($1, $2)', [name, new Date().toISOString()]);
     }
     await checkStages(tx);
