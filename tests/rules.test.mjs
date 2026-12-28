@@ -125,7 +125,9 @@ test('no keys, .env files or strange packages', () => {
 });
 
 test("Claude's block list covers the real copy, with both of Cloudflare's tools", () => {
-  const { deny } = JSON.parse(readFileSync(`${ROOT}.claude/settings.json`, 'utf8')).permissions;
+  const { deny, ask } = JSON.parse(readFileSync(`${ROOT}.claude/settings.json`, 'utf8')).permissions;
+  // Claude Code reads a rule ending in :* as plain text, so a * earlier in it never matches.
+  for (const rule of [...deny, ...ask]) assert.doesNotMatch(rule, /\*.*:\*\)$/, rule);
   const rules = deny.filter((rule) => rule.startsWith('Bash(')).map((rule) => new RegExp(`^${rule.slice(5, -1).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`));
   const blocked = (command) => rules.some((rule) => rule.test(command));
   for (const command of ['cf deploy', 'cf d1 query 2222 --sql="DROP TABLE clients"', 'cf d1 migrations apply 2222', 'cf d1 time-travel restore 2222', 'cloudflare deploy',

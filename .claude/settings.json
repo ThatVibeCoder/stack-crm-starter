@@ -7,7 +7,7 @@
       "Bash(*wrangler*-e=real*)",
       "Bash(*wrangler*client-board-real*)",
       "Bash(*CLOUDFLARE_ENV=real*)",
-      "Bash(*npm run real:*)",
+      "Bash(*npm run real*)",
       "Bash(*online.mjs real*)",
       "Bash(cf *)",
       "Bash(cloudflare *)",
@@ -27,7 +27,7 @@
       "Bash(*wrangler*deploy*)",
       "Bash(*wrangler*delete*)",
       "Bash(*wrangler*time-travel restore*)",
-      "Bash(*npm run practice:*)",
+      "Bash(*npm run practice*)",
       "Bash(git push *)"
     ]
   }
