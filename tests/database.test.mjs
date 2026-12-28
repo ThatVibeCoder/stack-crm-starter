@@ -1,7 +1,7 @@
 // What Postgres does differently from the first version's database, and what happens when it can't be reached.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { ROOT, cleanEnv } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { openData } from '../src/data.js';
 import { connectionSettings, openDatabase } from '../src/db.js';
+import firstVersionCopy from './first-version-copy.mjs';
 import { newDatabase, openApp } from './helpers.mjs';
 
 let app;
@@ -172,7 +173,7 @@ test("this computer's database keeps callers apart, even when one hangs up in th
 test('a full copy from the first version of the app still loads', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
   try {
-    writeFileSync(join(folder, 'old.json'), readFileSync(`${ROOT}tests/first-version-copy.json`));
+    writeFileSync(join(folder, 'old.json'), JSON.stringify(firstVersionCopy));
     const check = await run(['scripts/restore-check.mjs', join(folder, 'old.json')], { CLIENT_BOARD_BACKUPS: folder });
     assert.equal(check.status, 0, check.output);
     assert.equal(check.output.match(/every field the same/g).length, 6);
@@ -201,8 +202,9 @@ test('the practice commands: set up, name the owner, refuse a second one, load a
       assert.match((await online(other.url, 'db')).output, /something else in it/);
     } finally { await other.close(); }
 
-    await run(['scripts/restore-check.mjs', 'tests/first-version-copy.json'], { CLIENT_BOARD_BACKUPS: folder });
-    const file = join(folder, readdirSync(folder)[0]);
+    writeFileSync(join(folder, 'old.json'), JSON.stringify(firstVersionCopy));
+    await run(['scripts/restore-check.mjs', join(folder, 'old.json')], { CLIENT_BOARD_BACKUPS: folder });
+    const file = join(folder, readdirSync(folder).find((name) => name.endsWith('.sql')));
     assert.match((await online(practice.url, 'load', file)).output, /already has a business/);
     const empty = await newDatabase('practice', false);
     try {
