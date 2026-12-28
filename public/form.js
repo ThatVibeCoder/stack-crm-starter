@@ -61,7 +61,10 @@ export function openRecord(table, record, { stages, onSaved }) {
       el('strong', {}, error.message),
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
-      button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
+      el('div', { class: 'actions' },
+        button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
+        // Only sends the boxes this person changed, so the other person's other changes stay.
+        button('Keep mine and save', () => { base = error.current; return save(); })),
     );
     warning.hidden = false;
     warning.scrollIntoView({ block: 'nearest' });

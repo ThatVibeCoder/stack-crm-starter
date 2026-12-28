@@ -33,7 +33,14 @@ function row(item, short) {
   const fields = item.action === 'changed' || item.action === 'moved'
     ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
   return el('li', {},
-    el('div', {}, el('strong', {}, item.actor_name), ` ${item.action}`, !short && ` ${item.record_type === 'account' ? 'everything' : item.record_name}`),
+    el('div', {}, el('strong', {}, item.actor_name), ` ${sentence(item, short)}`),
     fields.map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(item.before?.[key])), ' to ', el('ins', {}, say(item.after[key])))),
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
+}
+
+function sentence({ action, record_type: type, record_name: name }, short) {
+  if (short) return action;
+  if (type === 'account') return `${action} everything`;
+  const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle
+  return [verb, type, name, ...rest].join(' ');
 }

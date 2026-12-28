@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { ROOT, loadSql, migrationFiles, readConfig } from '../scripts/lib.mjs';
@@ -95,7 +95,7 @@ test('database changes are numbered files in order', () => {
 });
 
 test('no keys, .env files or strange packages', () => {
-  const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n');
+  const files = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').filter((name) => existsSync(ROOT + name));
   assert.ok(files.length > 20);
   assert.deepEqual(files.filter((name) => /(^|\/)\.(env|dev\.vars)/.test(name)), []);
   for (const name of files.filter((f) => f !== 'package-lock.json')) {

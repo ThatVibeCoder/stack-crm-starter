@@ -84,8 +84,13 @@ if (job === 'deploy') {
   console.log(output);
   const address = /https:\/\/[\w.-]+\.workers\.dev/.exec(output)?.[0];
   if (!address) stop('It published, but the address was not in the answer. Open it in a private window and check it asks you to sign in.');
-  await new Promise((resolve) => setTimeout(resolve, 5000));
-  const visit = await fetch(`${address}/api/me`, { redirect: 'manual' });
+  // A brand new address can take a minute to start answering.
+  let visit;
+  for (let tries = 0; tries < 12 && !(visit && [200, 302, 401].includes(visit.status)); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.WAIT_MS ?? 5000)));
+    visit = await fetch(`${address}/api/me`, { redirect: 'manual' }).catch(() => undefined);
+  }
+  if (!visit) stop(`It published, but the address isn't answering yet, so the signed-out check has NOT been done. Open ${address} in a private window in a few minutes. It must ask you to sign in.`);
   const toLogin = visit.status === 302 && /\.cloudflareaccess\.com\//.test(visit.headers.get('location') ?? '');
   if (toLogin) console.log(`Good: a signed-out visitor is sent to the login page. ${address}`);
   else if (visit.status === 401) console.log(`The app is up and refusing everyone, but the Cloudflare login is not in front of it yet. Do the login step in SETUP.md. ${address}`);

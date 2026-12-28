@@ -53,7 +53,7 @@ function importDialog() {
     const plan = await post('/import/preview', { csv });
     const words = { new: 'Will be added', repeat: 'Skipped, repeat', problem: 'Skipped, problem' };
     result.replaceChildren(
-      el('p', {}, el('strong', {}, `${plan.counts.new} to add`), `, ${plan.counts.repeat} repeats and ${plan.counts.problem} with a problem. Nothing is saved yet.`),
+      el('p', {}, el('strong', {}, `${plan.counts.new} to add`), `, ${plan.counts.repeat} ${plan.counts.repeat === 1 ? 'repeat' : 'repeats'} and ${plan.counts.problem} with a problem. Nothing is saved yet.`),
       plan.ignored.length > 0 && el('p', { class: 'quiet' }, `Columns that won't come in: ${plan.ignored.join(', ')}`),
       el('div', { class: 'preview' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Row', 'Name', 'Email', 'What happens'].map((head) => el('th', {}, head)))),

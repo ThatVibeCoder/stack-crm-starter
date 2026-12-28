@@ -107,6 +107,18 @@ test('edit one client in two windows: the second save warns and keeps what was t
   assert.equal(await two.getByLabel('Service').inputValue(), 'From window two');
   await two.getByRole('button', { name: 'Use the saved version' }).click();
   assert.equal(await two.getByLabel('Service').inputValue(), 'From window one');
+
+  // Or keep yours on purpose. The other person's change to a different box stays.
+  await one.locator('.row', { hasText: 'Ada Lark' }).click();
+  await one.getByLabel('Phone').fill('555-7777');
+  await one.getByRole('button', { name: 'Save' }).click();
+  await one.locator('dialog[open]').waitFor({ state: 'detached' });
+  await two.getByLabel('Service').fill('Kept on purpose');
+  await two.getByRole('button', { name: 'Save', exact: true }).click();
+  await two.getByRole('button', { name: 'Keep mine and save' }).click();
+  await two.getByText('Saved.').waitFor();
+  await two.locator('.row', { hasText: 'Ada Lark' }).click();
+  assert.deepEqual([await two.getByLabel('Service').inputValue(), await two.getByLabel('Phone').inputValue()], ['Kept on purpose', '555-7777']);
 });
 
 test('add, trash and restore a client, and code typed into a name stays text', { skip }, async () => {
