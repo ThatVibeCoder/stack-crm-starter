@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, beforeEach, test } from 'node:test';
-import { ROOT, WRANGLER, cleanEnv, hideAddresses } from '../scripts/lib.mjs';
+import { ROOT, WRANGLER, cleanEnv, hideAddresses, neverShow } from '../scripts/lib.mjs';
 import { newDatabase } from './helpers.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-online-'));
@@ -141,6 +141,8 @@ test('a database address is never printed or kept, even when something fails', a
   for (const text of [output, kept, readFileSync(log, 'utf8')]) assert.ok(!text.includes(database.url), text);
   assert.match(kept, /address hidden/, 'the stand-in did print it, so this test means something');
   assert.equal(hideAddresses("at 'postgresql://me:p@ss@db.example.com/x?y=1' now"), "at '(database address hidden)' now");
+  neverShow('postgresql://olive:p%40ss@db.example.com/x');
+  assert.equal(hideAddresses('user "olive" p@ss p%40ss at db.example.com'), 'user "(hidden)" (hidden) (hidden) at (hidden)');
 });
 
 test('a Cloudflare key saved on the computer stops it, in the settings or in a .env file', async () => {

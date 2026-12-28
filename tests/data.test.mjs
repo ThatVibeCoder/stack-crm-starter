@@ -127,10 +127,9 @@ test('only what is in Trash can be erased, and the history forgets the details',
 test('emptying Trash leaves alone anything added after you looked', async () => {
   await owner.post('/clients/client-1/trash', { version: 1 });
   await owner.post('/leads/lead-1/trash', { version: 1 });
-  const { as_of: asOf } = (await owner.get('/trash')).body;
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  const { items } = (await owner.get('/trash')).body;
   await staff.post('/clients/client-2/trash', { version: 1 });
-  assert.equal((await owner.post('/trash/empty', { as_of: asOf })).body.erased, 2);
+  assert.equal((await owner.post('/trash/empty', { items })).body.erased, 2);
   assert.deepEqual((await owner.get('/trash')).body.items.map((i) => i.id), ['client-2']);
 });
 

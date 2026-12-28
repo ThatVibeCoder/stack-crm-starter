@@ -71,12 +71,12 @@ test('every save takes the lock before anything else', async () => {
     const saves = {
       addClient: [{ name: 'A' }], saveClient: ['client-1', { version: 1, changes: { name: 'B' } }],
       addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage_id: 'stage-won' } }],
-      moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }], listTrash: [],
-      erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ as_of: '2099-01-01T00:00:00.000Z' }],
+      moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }],
+      erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ items: [] }],
       runImport: [{ csv: 'Name\nX', expected: 1 }], exportAll: [],
       addTeammate: [{ name: 'T', email: 't@example.com', role: 'member' }], saveTeammate: ['team-sam', { version: 1, changes: { name: 'S' } }],
     };
-    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'previewImport', 'listTeam'];
+    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam'];
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
     for (const [name, args] of Object.entries(saves)) {
@@ -103,23 +103,51 @@ test('someone turned off or demoted while their save was on its way is refused',
   } finally { await local.close(); }
 });
 
-test('something trashed in the same instant as the list is never erased with it', async () => {
+test('emptying Trash takes exactly what was on the list, whatever the times say', async () => {
   const local = await newDatabase('practice', true);
   try {
-    const stopped = (tx) => ({ query: (text, values) => tx.query(text.replaceAll('clock_timestamp()', "CAST('2026-12-28T12:00:00.123Z' AS TIMESTAMPTZ)"), values) });
-    const still = { query: local.db.query, transaction: (work) => local.db.transaction((tx) => work(stopped(tx))) }; // the clock never moves
-    const data = await openData(still, 'olive@example.com', 'practice');
-    const { as_of: asOf } = await data.listTrash();
-    await data.moveToTrash('leads', 'lead-1', { version: 1 });
-    assert.deepEqual(await data.emptyTrash({ as_of: asOf }), { erased: 0 });
-    const real = await openData(local.db, 'olive@example.com', 'practice');
-    for (let i = 0; i < 30; i++) { // and what IS on the list always goes, however quick it was
-      const { id } = await real.addLead({ name: 'Quick' });
-      await real.moveToTrash('leads', id, { version: 1 });
-      const { items, as_of: now } = await real.listTrash();
-      assert.equal((await real.emptyTrash({ as_of: now })).erased, items.length);
-    }
+    const data = await openData(local.db, 'olive@example.com', 'practice');
+    for (const id of ['lead-1', 'lead-2', 'lead-3', 'lead-4']) await data.moveToTrash('leads', id, { version: 1 });
+    const seen = await data.listTrash();
+    const late = await data.addLead({ name: 'Never shown' });
+    await data.moveToTrash('leads', late.id, { version: 1 });
+    // Its save finished last but started first, so its time is the oldest.
+    await local.db.query("UPDATE leads SET deleted_at = '2001-01-01T00:00:00.000Z' WHERE id = $1", [late.id]);
+    await data.restore('leads', 'lead-2', { version: 2 }); // brought back
+    await data.restore('leads', 'lead-3', { version: 2 }); // brought back, and thrown out again by someone who saw that
+    await data.moveToTrash('leads', 'lead-3', { version: 3 });
+    assert.deepEqual(await data.emptyTrash(seen), { erased: seen.items.length - 2 });
+    const left = (await local.db.query("SELECT id FROM leads WHERE id = ANY ($1) ORDER BY id", [['lead-1', 'lead-2', 'lead-3', 'lead-4', late.id]])).rows.map((row) => row.id);
+    assert.deepEqual(left, ['lead-2', 'lead-3', late.id].sort());
+    for (const items of [undefined, 'all', [null], [{ type: 'team', id: 'team-sam', version: 1 }], [{ type: 'leads', id: 'lead-3' }]]) await assert.rejects(data.emptyTrash({ items }), { status: 400 });
   } finally { await local.close(); }
+});
+
+test('a database that refuses never shows its name, user or password', async () => {
+  const { createServer } = await import('node:net');
+  const said = [];
+  const log = console.error;
+  console.error = (...words) => said.push(words.join(' '));
+  try {
+    for (const [code, words] of [['28P01', /name or password/], ['3D000', /no database with the name/], ['XX000', /couldn't be reached/]]) {
+      const text = `SFATAL\0C${code}\0Msecret-user or secret-name at secret-host is wrong\0\0`;
+      const server = createServer((socket) => socket.on('error', () => {}).once('data', () => {
+        const size = Buffer.alloc(4);
+        size.writeInt32BE(text.length + 4);
+        socket.end(Buffer.concat([Buffer.from('E'), size, Buffer.from(text)]));
+      }));
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const db = openDatabase(`postgresql://secret-user:secret-pass@127.0.0.1:${server.address().port}/secret-name`);
+      await assert.rejects(db.query('SELECT 1'), (error) => { said.push(error.stack); return error.status === 503 && words.test(error.message); });
+      await db.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+    const nowhere = openDatabase('postgresql://secret-user:secret-pass@secret-host.invalid/secret-name');
+    await assert.rejects(nowhere.query('SELECT 1'), (error) => { said.push(error.stack); return error.status === 503; });
+    await nowhere.close();
+  } finally { console.error = log; }
+  assert.ok(said.length >= 8);
+  assert.doesNotMatch(said.join('\n'), /secret-/);
 });
 
 test('if a save fails halfway, nothing of it is kept', async () => {

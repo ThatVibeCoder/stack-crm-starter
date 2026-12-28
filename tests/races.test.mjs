@@ -4,7 +4,7 @@
 // but not the lock. `npm run test:server` runs the same file on a real Postgres server, where they truly overlap.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
 import { copyOf, migrate } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
@@ -41,6 +41,8 @@ before(async () => {
   for (let i = 0; i < PEOPLE; i++) people.push(openDatabase(url));
   await Promise.all(people.map((p) => p.query('SELECT 1'))); // everyone is connected before the start
 });
+// So one test that fails halfway can't make the next ones fail too.
+beforeEach(() => db.query("UPDATE team SET role = 'owner', active = 1 WHERE id IN ('team-uma', 'team-olive')"));
 after(async () => { await Promise.all(people.map((p) => p.close())); await stop?.(); });
 
 const as = (i, who = 'olive') => openData(people[i], `${who}@example.com`, 'practice');
@@ -129,7 +131,7 @@ race('emptying Trash never erases something that was not on the list', async () 
       async () => { seen = await owner.listTrash(); },
       ...staff.map((data, i) => () => data.moveToTrash('leads', leads[i].id, { version: 1 })),
     ]);
-    const { erased } = await owner.emptyTrash({ as_of: seen.as_of });
+    const { erased } = await owner.emptyTrash(seen);
     assert.equal(erased, seen.items.length);
     for (const lead of leads.slice(0, -1)) assert.equal(Boolean(await leadNow(lead.id)), !seen.items.some((item) => item.id === lead.id));
   }

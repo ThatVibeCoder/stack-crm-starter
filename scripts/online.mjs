@@ -14,7 +14,7 @@ import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { openDatabase } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
-import { ROOT, readConfig, stopPlainly } from './lib.mjs';
+import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkStages, copyOf, migrate, pending } from './migrate.mjs';
 
@@ -62,6 +62,7 @@ async function ownerSaysYes(what) {
 // Opens a copy's database, and makes sure it really is that copy's.
 async function open(name) {
   const address = (name === 'practice' && process.env.PRACTICE_DATABASE_URL) || await askHidden(`Paste the ${name} database's address`);
+  neverShow(address);
   const db = openDatabase(address);
   const found = await copyOf(db);
   if (found && found !== name) stop(`That is the ${found} database, not the ${name} one. Nothing was changed.`);
@@ -175,7 +176,7 @@ if (job === 'deploy') {
   cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
   const output = cloudflare(['deploy', '--env', copy]);
   signOut();
-  console.log(output);
+  console.log(hideAddresses(output));
   if (otherSignIn()) {
     console.log(`Good to know: this computer also has its own Cloudflare sign-in, from something else. This command didn't use it or change it.
 If it is for the same Cloudflare account, anything on this computer, an agent too, could use it to change this app. If you don't need it: npx wrangler logout\n`);

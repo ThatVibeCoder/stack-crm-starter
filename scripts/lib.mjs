@@ -53,7 +53,22 @@ export function plainWords(raw) {
 
 // For the last line of defence in a script: say it plainly, and keep the full text for Claude to read.
 // A database address holds the password, so it must never be printed or kept in a file.
-export const hideAddresses = (text) => String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
+// Other tools' errors can name just a piece of it, so a script that has an address says so with neverShow().
+const pieces = new Set();
+export function neverShow(address) {
+  let url;
+  try { url = new URL(address); } catch { return; }
+  for (const piece of [url.password, url.hostname, url.username]) {
+    let plain = piece;
+    try { plain = decodeURIComponent(piece); } catch { /* a stray % sign: hide it as it is */ }
+    for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
+  }
+}
+export function hideAddresses(text) {
+  let safe = String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
+  for (const piece of [...pieces].sort((a, b) => b.length - a.length)) safe = safe.replaceAll(piece, '(hidden)');
+  return safe;
+}
 
 export function stopPlainly(error) {
   mkdirSync(`${ROOT}.tmp`, { recursive: true });

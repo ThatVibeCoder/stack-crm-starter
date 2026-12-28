@@ -18,7 +18,7 @@ test('staff are refused everything that is for the owner, on the server', async 
   assert.equal(trash.status, 200);
   const tries = [
     ['post', '/export', {}], ['post', '/import/preview', { csv: 'Name\nX' }], ['post', '/import', { csv: 'Name\nX', expected: 1 }],
-    ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' }],
+    ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { items: [] }],
     ['get', '/team'], ['post', '/team', { name: 'A', email: 'a@example.com', role: 'owner' }],
     ['patch', '/team/team-sam', { version: 1, changes: { role: 'owner' } }],
   ];
@@ -38,7 +38,8 @@ test('one business can never see or touch another', async () => {
   assert.equal((await app.owner.patch('/leads/other-lead', body)).status, 404);
   assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
   for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
-  await app.owner.post('/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' });
+  const theirs = [1, 2, 3].map((version) => ({ type: 'clients', id: 'other-trashed', version }));
+  for (const item of theirs) assert.deepEqual((await app.owner.post('/trash/empty', { items: [item] })).body, { erased: 0 });
   assert.deepEqual((await app.owner.get('/history?type=client&id=other-client')).body.items, []);
   assert.deepEqual((await app.db.query("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id")).rows, before2);
 });

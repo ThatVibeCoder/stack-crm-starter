@@ -33,7 +33,7 @@ export function openDatabase(address) {
     opening ??= (async () => {
       client = new pg.Client(connectionSettings(address));
       client.on('error', () => {}); // a dropped connection also fails the question being asked, and that is where it's handled
-      await client.connect();
+      try { await client.connect(); } catch (error) { throw couldNotConnect(error); }
     })();
     return opening;
   };
@@ -70,11 +70,21 @@ export function openDatabase(address) {
 const UNREACHABLE = /^(08|53|57P)/; // Postgres's own codes for: connection trouble, full, shutting down
 const BUSY = ['55P03', '25P03', '40001', '40P01'];
 
+// Postgres and Node put the server's name or the user's name in these errors, and that is part of the address. So only the
+// error's code is ever shown or logged.
+function couldNotConnect(error) {
+  console.error('Could not connect to the database:', error.code ?? 'no code');
+  if (/^28/.test(error.code)) return new Refusal(503, "The database didn't accept the name or password in its address. Copy the whole address again.");
+  if (error.code === '3D000') return new Refusal(503, 'The database server answered, but it has no database with the name in the address. Copy the whole address again.');
+  if (error.code === 'ENOTFOUND') return new Refusal(503, "The database couldn't be found. Check the internet, and that the whole address was copied.");
+  return new Refusal(503, "The database couldn't be reached just now. Nothing was saved. Try again in a minute.");
+}
+
 function inPlainWords(error) {
   if (error instanceof Refusal) return error;
   const answered = error instanceof pg.DatabaseError;
   if (answered && BUSY.includes(error.code)) return new Refusal(503, 'Someone else was saving at the same moment. Nothing was saved. Try again.');
   if (answered && !UNREACHABLE.test(error.code)) return error;
-  console.error('Database not reachable:', error.code ?? '', error.message);
+  console.error('Database not reachable:', error.code ?? 'no code');
   return new Refusal(503, "The database couldn't be reached just now. Nothing was saved. Try again in a minute.");
 }

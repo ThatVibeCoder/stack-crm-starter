@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
+import { claimFolder } from '../scripts/one-at-a-time.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-start-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
@@ -93,6 +94,35 @@ test('stopping ends everything it started, so starting again right away works th
     assert.ok(await portIsFree(port), `nothing is left behind after ${how}`);
   }
   rmSync(join(folder, 'again'), { recursive: true }); // Windows refuses this while anything still has a file open
+});
+
+test('one folder, one app: an old in-use file never locks anyone out, and a running app always does', async () => {
+  const state = join(folder, 'claimed');
+  const file = join(state, 'in-use');
+  mkdirSync(state);
+  const other = createServer((socket) => socket.end('hello')).listen(0, '127.0.0.1'); // some other program has that number now
+  await new Promise((resolve) => other.once('listening', resolve));
+  try {
+    for (const old of ['', '0', String(process.pid), `${await freePort()} abc`, `${other.address().port} abc`, '99999999 abc']) {
+      writeFileSync(file, old);
+      const letGo = await claimFolder(state);
+      assert.ok(letGo, `"${old}" is left over`);
+      assert.equal(await claimFolder(state), null, 'now it is running');
+      letGo();
+      assert.ok(!existsSync(file));
+    }
+  } finally { other.close(); }
+  const paused = createServer(() => {}).listen(0, '127.0.0.1'); // answers the door but says nothing
+  await new Promise((resolve) => paused.once('listening', resolve));
+  writeFileSync(file, `${paused.address().port} abc`);
+  assert.equal(await claimFolder(state), null, 'may be the app, paused');
+  paused.close();
+  for (let round = 0; round < 10; round++) {
+    writeFileSync(file, 'old');
+    const claims = (await Promise.all([1, 2, 3, 4].map(() => claimFolder(state)))).filter(Boolean);
+    assert.equal(claims.length, 1, 'several at once: one gets it');
+    claims[0]();
+  }
 });
 
 test('two copies started at once each open their own', async () => {

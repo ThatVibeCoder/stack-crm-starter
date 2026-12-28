@@ -209,19 +209,11 @@ function dataFor(db, user) {
     return change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
   });
 
-  // This waits its turn like a save does, and emptyTrash() only takes what went in BEFORE `as_of`. So something that
-  // isn't in this list can never be erased with it, even if it went in during the same thousandth of a second.
-  const listTrash = () => write(async (sql, start) => {
-    const inTrash = async (type) => (await sql(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
+  async function listTrash() {
+    const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
     const items = [...await inTrash('clients'), ...await inTrash('leads')];
-    // If the last one went in this very moment, let the clock move past it, so it counts as on the list.
-    let now = start;
-    for (let tries = 0; tries < 5 && items.some((item) => item.deleted_at >= now); tries++) {
-      await sql('SELECT pg_sleep(0.002)');
-      [{ now }] = (await sql('SELECT clock_timestamp() AS now')).map((row) => ({ now: row.now.toISOString() }));
-    }
-    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), as_of: now };
-  });
+    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)) };
+  }
 
   // Deletes for good, and blanks each person's details in the history. Returns how many.
   async function eraseRows(sql, now, table, rows) {
@@ -238,12 +230,17 @@ function dataFor(db, user) {
     { erased: await eraseRows(sql, now, table, [await findFresh(sql, table, id, version, true)]) }
   ), { owner: true });
 
-  // Empties what the owner was looking at. Anything put in Trash after that stays.
-  const emptyTrash = ({ as_of: asOf }) => write(async (sql, now) => {
-    if (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(asOf)) throw new Refusal(400, 'Open Trash first, then empty it.');
+  // Erases exactly what the owner was shown: each item's type, id and version. Never "everything older than this time":
+  // two people's saves can finish in a different order than they started, so a time can take something nobody saw.
+  // Anything restored or changed since then has a new version, so it stays.
+  const emptyTrash = ({ items }) => write(async (sql, now) => {
+    const fine = Array.isArray(items) && items.every((item) => ['leads', 'clients'].includes(item?.type) && typeof item.id === 'string' && !item.id.includes('\0') && Number.isInteger(item.version) && Math.abs(item.version) < 2 ** 31);
+    if (!fine) throw new Refusal(400, 'Open Trash first, then empty it.');
     let erased = 0;
     for (const table of ['leads', 'clients']) {
-      erased += await eraseRows(sql, now, table, await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at < $2 ORDER BY id`, account, asOf));
+      const shown = new Map(items.filter((item) => item.type === table).map((item) => [item.id, item.version]));
+      const rows = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at IS NOT NULL AND id = ANY ($2) ORDER BY id`, account, [...shown.keys()]);
+      erased += await eraseRows(sql, now, table, rows.filter((row) => row.version === shown.get(row.id)));
     }
     return { erased };
   }, { owner: true });
