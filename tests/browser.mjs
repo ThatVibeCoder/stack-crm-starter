@@ -13,9 +13,36 @@ export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, is
 export const PORT = 20_000 + ((process.pid * 37) % 19_000);
 export let base, browser;
 let server, otherApp;
-for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).catch(() => undefined);
+// Now and then macOS leaves a new Chrome stuck before its first window. That isn't our app, so try one fresh Chrome, and say so.
+let stuckOne = false; // a stuck Chrome that was left behind
+browser = await freshBrowser() ?? await freshBrowser();
+if (browser === null) { console.error('The browser got stuck twice before its first window, so this file was not checked. Run it again.'); process.exit(1); }
 export const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
 const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
+
+// A browser that has opened a window, null if it got stuck, or undefined if there is none on this computer.
+// Only a missing browser may skip these tests. If one is installed but won't start, that is a failure.
+async function freshBrowser() {
+  for (const channel of ['chrome', 'msedge']) {
+    const starting = chromium.launch({ channel, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false });
+    try {
+      const started = await inTime(starting, 20_000);
+      if (started && await inTime(started.newContext().then(async (context) => { await context.newPage(); await context.close(); return true; }), 10_000)) return started;
+    } catch (error) {
+      if (/distribution '[\w-]+' is not found/.test(error.message)) continue;
+      throw error;
+    }
+    console.error('The browser got stuck before its first window.');
+    stuckOne = true;
+    return null;
+  }
+}
+// What the promise gives, or null if it takes longer than this.
+function inTime(promise, ms) {
+  let timer;
+  promise.catch(() => {}); // it may still fail after we stopped waiting
+  return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms, null); })]).finally(() => clearTimeout(timer));
+}
 
 // When the test runner's time limit stops this file, stop at once. Playwright's own way waits for Chrome, which may be the thing that is stuck.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGTERM'); process.exit(1); });
@@ -45,11 +72,13 @@ const within = (what, promise) => {
 };
 export async function stopApp() {
   const late = [];
-  if (browser) late.push(await within('the browser', browser.close()));
+  if (browser && await within('the browser', browser.close()) === 'late') stuckOne = true; // not our app, so not a failure
   otherApp?.close();
   if (server) { server.kill('SIGTERM'); late.push(await within('the app', server.gone)); }
   rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   if (late.includes('late')) { process.exitCode = 1; setTimeout(() => process.exit(1), 1000).unref(); }
+  // A stuck browser would keep this file open forever. Leaving ends it, and by now the tests have their answers and the cleanup is done.
+  else if (stuckOne) setTimeout(() => process.exit(), 3000).unref();
 }
 
 // Chrome sometimes never answers when asked for a new window, and that wait has no limit of its own.
