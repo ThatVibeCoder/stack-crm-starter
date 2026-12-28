@@ -153,9 +153,12 @@ test('the check comes before anyone\'s data is read, and if it fails the app is 
 
 test('a database change may only add, so the app from before it keeps working', () => {
   for (const sql of ['ALTER TABLE leads DROP COLUMN email', 'alter table leads\n  rename column email to mail', 'DELETE FROM leads', 'TRUNCATE activity', 'ALTER TABLE leads ALTER COLUMN position TYPE REAL',
-    'ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL', 'ALTER TABLE leads ADD phone TEXT, ADD COLUMN size NUMERIC(10, 2) NOT NULL']) assert.ok(takesAway(sql), sql);
+    'ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL', 'ALTER TABLE leads ADD phone TEXT, ADD COLUMN size NUMERIC(10, 2) NOT NULL',
+    "UPDATE clients SET staff_notes = ''", 'DELETE\nFROM leads', 'INSERT INTO team (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET role = 1',
+    "INSERT INTO notes (words) VALUES ('a -- b'); DROP TABLE leads", "INSERT INTO notes (words) VALUES (E'it\\'s -- b'); DROP TABLE leads", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads',
+    "INSERT INTO notes (words) VALUES ('/*'); DROP TABLE leads; INSERT INTO notes (words) VALUES ('*/')", "/* it's */ DROP TABLE leads; -- it's", 'DO $$ BEGIN UPDATE leads SET value = 0; END $$', "DO $a$ BEGIN DROP TABLE leads; END $a$"]) assert.ok(takesAway(sql), sql);
   for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email', "INSERT INTO stages (name) VALUES ('DROP it; ADD x NOT NULL')",
-    'CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)', 'CREATE INDEX leads_phone ON leads (phone)']) assert.equal(takesAway(sql), undefined, sql);
+    'CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)', 'CREATE INDEX leads_phone ON leads (phone)', "INSERT INTO notes (words) VALUES ('it''s -- UPDATE'), (E'don\\'t DROP')", 'ALTER TABLE leads ADD COLUMN "update" TEXT', '/* DELETE */ CREATE TABLE a (b TEXT REFERENCES c (d) ON DELETE CASCADE ON UPDATE CASCADE)']) assert.equal(takesAway(sql), undefined, sql);
 });
 
 test('a change that is missing from the app\'s list, or only on the list, stops everything', () => {

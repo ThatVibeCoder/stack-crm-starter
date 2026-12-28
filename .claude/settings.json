@@ -11,6 +11,8 @@
       "Bash(*online.mjs real*)",
       "Bash(*npm run practice:deploy*)",
       "Bash(*online.mjs practice deploy*)",
+      "Bash(*npm run practice:new-address*)",
+      "Bash(*online.mjs practice new-address*)",
       "Bash(cf *)",
       "Bash(cloudflare *)",
       "Bash(npx cf*)",

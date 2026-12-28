@@ -18,7 +18,7 @@
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - The app stays closed if its database is missing a change it needs (`src/changes.js`), for example after going back to an earlier time. A database that is ahead is fine, so update the database first, then publish.
-- Publishing asks for the database address the first time, after any `db` or `load` command, when the app has a new database change, and with `-- new-address`. `.online/` remembers which changes were checked, never the address.
+- Publishing asks for the database address the first time, after any other online command, when the app has a new database change, and with `real:new-address`, which moves the app to another database. `.online/` remembers which changes were checked, never the address.
 - Agents don't publish practice either: it is the same Cloudflare account as real. A real publish stops if another Cloudflare sign-in is on the computer.
 - Backups go in `client-board-backups` in the owner's home folder, never the app's folder, which gets zipped, shared and read by agents.
 - Plain JavaScript, no framework and no build step, so there is less to update.

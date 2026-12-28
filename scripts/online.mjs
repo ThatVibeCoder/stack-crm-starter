@@ -1,6 +1,7 @@
 // The only commands that touch the copies online.
 //   npm run practice:db | practice:owner | practice:load | practice:deploy
 //   npm run real:db     | real:owner     | real:load     | real:deploy
+//   npm run practice:new-address | real:new-address: publishes, and moves the app to the database whose address is pasted
 // Agents may run the first three on practice. Publishing, and everything on the real copy, is for the owner.
 //
 // WHAT PROTECTS THE REAL COPY is that these commands leave nothing on this computer that can open it:
@@ -27,15 +28,27 @@ const [copy, job, ...rest] = process.argv.slice(2);
 const YES = 'yes, change the real one';
 const stop = (message) => { console.error(`\nStopped: ${message}`); process.exit(1); };
 
-if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
+if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy', 'new-address'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
 const isReal = copy === 'real';
+const publishing = ['deploy', 'new-address'].includes(job);
+
+// Cloudflare keeps the address between publishes, and CHECKED remembers which database changes it was checked with. A plain
+// publish that finds the same ones there doesn't ask for the address. Anything else may mean the database is another one
+// now. So that forgets the check, before anything can stop this command, and the next publish asks.
+const CHECKED = `${ROOT}.online/${copy}.json`;
+const forgetCheck = () => rmSync(CHECKED, { force: true });
+// `npm run real:deploy --new-address` arrives here without the flag: npm takes it, and only leaves this setting.
+const lostFlag = Object.keys(process.env).some((name) => /^npm_config_new[-_]?address$/i.test(name));
+const extra = publishing && (rest.length > 0 || lostFlag);
+if (job !== 'deploy' || extra) forgetCheck();
 if (rest.some((word) => /postgres(ql)?:/i.test(word)) || process.env.REAL_DATABASE_URL) {
   stop('Never put a database address in a command or a setting: the computer keeps those. Run the command without it, and paste it when asked. If that was the real one, change its password now.');
 }
-if ((isReal || job === 'deploy') && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
+if (extra) stop(`Nothing goes after that command, so nothing was published. To move the app to a new database, or if its password changed, run: npm run ${copy}:new-address`);
+if ((isReal || publishing) && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
   stop(`An agent is running this. ${isReal ? 'The real copy can only be changed' : 'Practice is published from the same Cloudflare account as the real copy, so it can only be published'} by the owner, in their own terminal window. Give the owner this command and wait.`);
 }
-if (isReal && job === 'deploy') {
+if (isReal && publishing) {
   const other = otherSignIn();
   if (other) stop(`This computer has another Cloudflare sign-in, and anything here, an agent too, could use it to change the real copy. Nothing was published.\n${other}`);
 }
@@ -80,24 +93,19 @@ async function open(name) {
 }
 
 await clearOldSignIns();
-// Cloudflare keeps the address between publishes. So a publish only asks for it the first time, when the app has a database
-// change this copy wasn't published with, or when it's told the address is new. This remembers which changes were checked.
-const CHECKED = `${ROOT}.online/${copy}.json`;
-const forgetCheck = () => rmSync(CHECKED, { force: true });
 let checked;
 try { checked = JSON.parse(readFileSync(CHECKED, 'utf8')); } catch { /* the first time */ }
-let kept = job === 'deploy' && !process.env.PRACTICE_DATABASE_URL && rest[0] !== 'new-address' && JSON.stringify(checked) === JSON.stringify(CHANGES);
+let kept = job === 'deploy' && !process.env.PRACTICE_DATABASE_URL && JSON.stringify(checked) === JSON.stringify(CHANGES);
 let address, db, isNew;
 async function openThisCopy() {
   ({ address, db, isNew } = await open(copy));
   if (isNew && job !== 'db') stop(`The ${copy} database is new and empty. First run: npm run ${copy}:db`);
-  if (job === 'deploy' && (await pending(db)).length) stop(`The ${copy} database needs updating first: npm run ${copy}:db\nThen publish. The other way round, the app would be closed until the database catches up.`);
+  if (publishing && (await pending(db)).length) stop(`The ${copy} database needs updating first: npm run ${copy}:db\nThen publish. The other way round, the app would be closed until the database catches up.`);
 }
 if (!kept) await openThisCopy();
 const isEmpty = async () => !(await db.query('SELECT 1 FROM accounts')).rows.length;
 
 if (job === 'db') {
-  forgetCheck(); // the app online may still be using another one, so the next publish asks
   const waiting = await pending(db);
   if (!waiting.length) console.log(`The ${copy} database is already up to date.`);
   else {
@@ -159,9 +167,8 @@ if (job === 'load') {
     await tx.query(sql).catch((error) => stop(`The database refused that file (${error.code ?? 'the connection dropped'}). Nothing was changed.`));
     await checkStages(tx);
   });
-  forgetCheck(); // the app online may still be using another one
   const { rows: [{ clients, leads }] } = await db.query('SELECT (SELECT count(*) FROM clients) AS clients, (SELECT count(*) FROM leads) AS leads');
-  console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.\nThe app uses this database after your next publish: npm run ${copy}:deploy\nThat file still has every client in it. Delete it once you don't need it: ${rest[0]}`);
+  console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.\nThe app uses this database after your next publish: npm run ${copy}:new-address\nThat file still has every client in it. Delete it once you don't need it: ${rest[0]}`);
 }
 
 // So there is always a way back to exactly what was published. Someone who downloaded the app may not have git.
@@ -187,11 +194,11 @@ function hasAddress() {
   }
 }
 
-if (job === 'deploy') {
+if (publishing) {
   const { env } = readConfig();
   if (env.practice.vars.POLICY_AUD === env.real.vars.POLICY_AUD) stop('Practice and real have the same login code (POLICY_AUD). They must be different.');
   checkList();
-  if (kept) console.log(`Nothing to paste: Cloudflare still has the ${copy} database's address. If it is a new database, or its password changed, stop here and run: npm run ${copy}:deploy -- new-address`);
+  if (kept) console.log(`Nothing to paste: Cloudflare still has the ${copy} database's address. If it is a new database, or its password changed, stop here and run: npm run ${copy}:new-address`);
   if (isReal) {
     keepThisVersion();
     console.log('Running every test first...');

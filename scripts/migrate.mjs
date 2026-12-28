@@ -20,14 +20,22 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
 }
 
 // The first thing in a database change that could break the app from before it, or lose data. Undefined if it only adds.
+// This catches accidents. It can't catch everything, so someone still reads each change.
 export function takesAway(sql) {
-  const plain = sql.replace(/--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''").replace(/\s+/g, ' ');
-  const found = /\b(DROP|RENAME|TRUNCATE|DELETE FROM|ALTER COLUMN|SET NOT NULL)\b/i.exec(plain)?.[0];
+  const plain = onlyCode(sql).replace(/\s+/g, ' ');
+  const found = /\b(DROP|RENAME|TRUNCATE|MERGE|(?<!\bON )(UPDATE|DELETE)|ALTER COLUMN|SET NOT NULL)\b/i.exec(plain)?.[0];
   if (found) return found;
   // The app from before doesn't know the new column, so it can't fill it in.
   let clauses = plain;
   while (/\([^()]*\)/.test(clauses)) clauses = clauses.replace(/\([^()]*\)/g, '');
   return clauses.split(/[,;]/).find((clause) => /\bADD (?!CONSTRAINT|CHECK|UNIQUE|FOREIGN|PRIMARY).*\bNOT NULL\b/i.test(clause) && !/\b(DEFAULT|GENERATED)\b/i.test(clause))?.trim();
+}
+
+// The same SQL without its comments and without the words inside quotes. Read from the start, one piece at a time, because
+// a quote can hold what looks like a comment, and the other way round. What is between $$ and $$ can be code, so it stays.
+function onlyCode(sql) {
+  return sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<!\w)E'(?:[^'\\]|''|\\[\s\S])*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|(?<!\w)\$(\w*)\$([\s\S]*?)\$\1\$/gi,
+    (piece, _, code) => (code !== undefined ? ` ${onlyCode(code)} ` : piece[0] === '-' || piece[0] === '/' ? ' ' : piece[0] === '"' ? 'quoted' : "''"));
 }
 
 export async function pending(db, folder = FOLDER) {

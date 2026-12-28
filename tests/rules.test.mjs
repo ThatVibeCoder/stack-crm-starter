@@ -103,8 +103,8 @@ test('practice and real are separate, and nothing is open by default', () => {
 });
 
 test('commands for the real copy stop when no person is typing', () => {
-  for (const job of ['db', 'owner', 'deploy']) {
-    const run = spawnSync(process.execPath, ['scripts/online.mjs', 'real', job, 'a@example.com', 'A', 'B'], { cwd: ROOT, input: 'yes, change the real one\n', encoding: 'utf8' });
+  for (const job of ['db', 'owner', 'deploy', 'new-address']) {
+    const run = spawnSync(process.execPath, ['scripts/online.mjs', 'real', job, ...(job === 'owner' ? ['a@example.com', 'A', 'B'] : [])], { cwd: ROOT, input: 'yes, change the real one\n', encoding: 'utf8' });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /only be changed by the owner/);
   }
@@ -139,7 +139,7 @@ test("Claude's block list covers the real copy, with both of Cloudflare's tools"
   const blocked = (command) => rules.some((rule) => rule.test(command));
   for (const command of ['cf deploy', 'cf d1 query 2222 --sql="DROP TABLE clients"', 'cf d1 migrations apply 2222', 'cf d1 time-travel restore 2222', 'cloudflare deploy',
     'npx cf deploy', 'npx cf@latest d1 query 2222', 'npx --yes cf d1 list', 'npm exec cf deploy', 'npm exec -- cf deploy', './node_modules/.bin/cf deploy',
-    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'npm run practice:deploy', 'npm run practice:deploy -- new-address', 'node scripts/online.mjs practice deploy', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
+    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'npm run practice:deploy', 'npm run practice:new-address', 'node scripts/online.mjs practice new-address', 'npm run real:new-address', 'node scripts/online.mjs practice deploy', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
     assert.ok(blocked(command), command);
   }
   for (const command of ['npm start', 'npm test', 'npm run practice:db', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);

@@ -98,13 +98,13 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
   `npm run real:deploy`. The app stays closed if it is newer than its database, and the publish stops if a change is waiting.
   Publishing asks for the address only the first time, or after you've run a database command. If you have a new database, or
-  changed its password, run `npm run real:deploy -- new-address`.
+  changed its password, run `npm run real:new-address` instead.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in. If they ever had the real database's address, change its password at the
-  database company, then run `npm run real:deploy -- new-address` and paste the new one.
+  database company, then run `npm run real:new-address` and paste the new one.
 - **Backups have real clients in them:** `real:db` saves one before it changes anything, in a folder called `client-board-backups` in your
   home folder. Only you can open it, and the command prints where it is. Don't move it into the app's folder or let an agent
   read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.
@@ -118,5 +118,5 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
    everything in the file can be restored, and writes a `.sql` file in `client-board-backups` in your home folder. It can't tell if someone was missing from the
    file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
    database, and the `real:load` command that restore-check printed. It never goes into one that already has a business in it.
-   Last, run `npm run real:deploy -- new-address` and paste the NEW database's address. Until then the app still uses the old one.
+   Last, run `npm run real:new-address` and paste the NEW database's address. Until then the app still uses the old one.
    Then delete the `.sql` file: it has every client in it.

@@ -290,7 +290,6 @@ test('publishing again needs no address, and asks for it whenever the database c
   assert.doesNotMatch(readFileSync(log, 'utf8'), /secret put/);
   assert.match(again.output, /Nothing to paste/);
 
-  await asks('told that it is new', {}, 'new-address');
   await asks('Cloudflare has no address', { NO_ADDRESS: '1' });
   await asks('another Cloudflare account', { NO_APP: '1' });
   const broken = await publish({ FAIL: 'secret list' });
@@ -323,6 +322,36 @@ test("with Cloudflare's real tool: it can tell whether the app already has its a
   assert.equal(never.status, 1);
   assert.match(never.output, /doesn't have the address after all[\s\S]*Paste the practice database's address/, never.output);
   assert.deepEqual(ours(), []);
+});
+
+test('once told the database is a new one, no later publish can quietly stay on the old one', async () => {
+  const noAddress = { PRACTICE_DATABASE_URL: '' };
+  const checked = async () => { assert.equal((await online(['practice', 'deploy'])).status, 0); assert.equal((await online(['practice', 'deploy'], noAddress)).status, 0); };
+  const nextOneAsks = async (why) => { rmSync(log, { force: true }); const { status, output, commands } = await online(['practice', 'deploy'], noAddress); assert.equal(status, 1, why); assert.match(output, /Paste the practice database's address/, why); assert.ok(!commands.includes('deploy'), why); };
+
+  await checked();
+  const cutOff = await online(['practice', 'new-address'], { FAIL: 'login' }); // stopped at the sign-in
+  assert.equal(cutOff.status, 1);
+  await nextOneAsks('cut off at the sign-in');
+  await checked();
+  assert.equal((await online(['practice', 'new-address'], { CLAUDECODE: '1' })).status, 1);
+  await nextOneAsks('refused before it began');
+  await checked();
+  rmSync(log);
+  const moved = await online(['practice', 'new-address']);
+  assert.equal(moved.status, 0, moved.output);
+  assert.match(readFileSync(log, 'utf8'), /^secret put DATABASE_URL/m);
+
+  // Any other spelling stops, and says the one that works. npm keeps a flag it doesn't know as a setting, and doesn't pass it on.
+  for (const [words, env] of [[['new-address']], [['newaddress']], [['--new-address']], [['anything']], [[], { npm_config_new_address: 'true' }], [[], { npm_config_newaddress: 'true' }]]) {
+    await checked();
+    rmSync(log);
+    const { status, output } = await online(['practice', 'deploy', ...words], { ...noAddress, ...env });
+    assert.equal(status, 1, String(words));
+    assert.match(output, /npm run practice:new-address/, String(words));
+    assert.ok(!existsSync(log), 'Cloudflare was never asked');
+    await nextOneAsks(`after ${words}`);
+  }
 });
 
 test('a database change is waiting: the publish stops, and says to update the database first', async () => {
