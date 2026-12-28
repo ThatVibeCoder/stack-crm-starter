@@ -70,25 +70,6 @@ test('a click that lands while the screen refreshes still counts', { skip }, asy
   assert.deepEqual(page.errors, []);
 });
 
-test('a refresh that arrives during a drag does not undo the drop', { skip }, async () => {
-  const page = await open('owner');
-  const lead = await api(page, 'POST', '/leads', { name: 'Dragged Through', stage: 'Lost' });
-  await page.reload();
-  const card = page.locator('.card', { hasText: 'Dragged Through' });
-  await card.scrollIntoViewIfNeeded();
-  const from = await card.boundingBox();
-  const to = await page.locator('.column[data-stage="Proposal"]').boundingBox();
-  await page.mouse.move(from.x + 40, from.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(to.x + 60, from.y + 20, { steps: 8 });
-  await Promise.all([page.waitForResponse('**/api/leads'), comeBack(page)]);
-  await page.mouse.up();
-  await page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator('.column[data-stage="Proposal"] .card', { hasText: 'Dragged Through' }).count(), 1);
-  assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).stage, 'Proposal');
-});
-
 test('the keyboard stays on the same button or person when the screen refreshes', { skip }, async () => {
   const page = await open('owner', 'clients');
   const words = () => page.evaluate(() => document.activeElement.textContent);

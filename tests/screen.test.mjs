@@ -1,53 +1,13 @@
 // Uses the app the way a person does: `npm start` with a fresh database, in the real Chrome or Edge on this computer.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { createServer } from 'node:http';
-import { ROOT, cleanEnv } from '../scripts/lib.mjs';
+import { ROOT } from '../scripts/lib.mjs';
+import { PORT, base, browser, open, skip, startApp, stopApp } from './browser.mjs';
 
-// Its own port each run, so two copies of this project can be tested at the same time.
-const PORT = 20_000 + (process.pid % 20_000);
-const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
-let browser, server, base, squatter;
-for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel }).catch(() => undefined);
-const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
+before(() => startApp({ portTaken: true })); // ours must move over and open itself
+after(stopApp);
 
-before(async () => {
-  if (skip) return;
-  // Another app is already on the port, listening on every address. Ours must move over and open itself.
-  squatter = createServer((_, response) => response.end('another app'));
-  await new Promise((resolve) => squatter.once('error', resolve).listen(PORT, '::', resolve));
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(PORT), CLIENT_BOARD_STATE: folder }) });
-  let output = '';
-  base = await new Promise((resolve, reject) => {
-    const read = (data) => { output += data; const m = /Ready: (\S+)/.exec(output); if (m) resolve(m[1]); };
-    server.stdout.on('data', read);
-    server.stderr.on('data', read);
-    server.on('exit', () => reject(new Error(`npm start stopped:\n${output}`)));
-  });
-});
-after(async () => {
-  await browser?.close();
-  squatter?.close();
-  if (server) { const gone = new Promise((resolve) => server.once('close', resolve)); server.kill('SIGTERM'); await gone; }
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-});
-
-async function open(who, screen = 'leads', options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, ...options });
-  context.setDefaultTimeout(8000);
-  const page = await context.newPage();
-  page.errors = [];
-  page.on('pageerror', (error) => page.errors.push(error.message));
-  await page.goto(`${base}/made-up-login?as=${who}`);
-  await page.goto(`${base}/#${screen}`);
-  await page.locator('h1').waitFor();
-  return page;
-}
 const cardIn = (page, stage, name) => page.locator(`.column[data-stage="${stage}"] .card`, { hasText: name });
 const settled = (page) => page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
 async function drag(page, name, stage) {
