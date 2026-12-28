@@ -75,7 +75,7 @@ Use made-up people only.
 | Drag a card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
-| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens |
+| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice |
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
@@ -104,7 +104,7 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in. If they ever had the real database's address, change its password at the
-  database company, then run `npm run real:new-address` and paste the new one.
+  database company, then run `npm run real:new-address` and paste the new one. The app can't reach its database until you do, so do both together.
 - **Backups have real clients in them:** `real:db` saves one before it changes anything, in a folder called `client-board-backups` in your
   home folder. Only you can open it, and the command prints where it is. Don't move it into the app's folder or let an agent
   read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.

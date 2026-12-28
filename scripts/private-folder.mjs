@@ -1,7 +1,7 @@
 // Where files with real clients in them are kept: a folder in the person's own home, never inside the app's folder, because
 // that one gets zipped, shared and read by agents. Only this person can open it. If that can't be made true, nothing is saved.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { Refusal } from '../src/refusal.js';
@@ -22,13 +22,20 @@ export function keepPrivate(name, text) {
   return file;
 }
 
+// Some drives, like most USB sticks, can't keep who may open what, and say yes anyway. So look afterwards if it really worked.
 function onlyMe(folder) {
   if (process.platform !== 'win32') {
-    try { chmodSync(folder, 0o700); return true; } catch { return false; } // it may have been made earlier, open to others
+    // It may have been made earlier, open to others. A drive that can't do this shows the same answer to everyone, sometimes
+    // even the right one. So change it twice, and see that it follows.
+    const set = (mode) => { chmodSync(folder, mode); return (statSync(folder).mode & 0o777) === mode; };
+    try { return set(0o500) && set(0o700); } catch { return false; }
   }
   // Windows keeps a list of who may open a folder, and new files in it get the same list. Ours has one name on it.
   const tool = (program, ...args) => spawnSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', program), args, { encoding: 'utf8', windowsHide: true });
   const me = /S-1-[\d-]+/.exec(tool('whoami.exe', '/user', '/fo', 'csv', '/nh').stdout)?.[0];
-  return Boolean(me) && tool('icacls.exe', folder, '/reset').status === 0
-    && tool('icacls.exe', folder, '/inheritance:r', '/grant:r', `*${me}:(OI)(CI)F`).status === 0;
+  if (!me || tool('icacls.exe', folder, '/reset').status !== 0
+    || tool('icacls.exe', folder, '/inheritance:r', '/grant:r', `*${me}:(OI)(CI)F`).status !== 0) return false;
+  // One ":(" for each name on the list. The words around it are in the computer's own language, so don't read those.
+  const list = tool('icacls.exe', folder);
+  return list.status === 0 && list.stdout.replace(folder, '').split(':(').length === 2;
 }

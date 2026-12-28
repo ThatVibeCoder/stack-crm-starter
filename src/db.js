@@ -1,7 +1,7 @@
 // THE ONE CONNECTION SETTING. Everything about reaching the database is here.
 //
 // DATABASE_URL is an ordinary Postgres address: postgresql://name:password@host/database
-// Any Postgres works: the one on this computer, Neon, Supabase. Only data.js and the scripts use this file.
+// Made for any Postgres. Tested so far: the one on this computer, and an ordinary Postgres 18 server. Not yet: Neon, Supabase, AWS. Only data.js and the scripts use this file.
 import pg from 'pg';
 import { Refusal } from './refusal.js';
 

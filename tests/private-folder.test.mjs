@@ -59,6 +59,22 @@ test('the restore check puts its file there too, and leaves nothing in the app\'
   assert.deepEqual(inside(join(ROOT, 'backups')), was);
 });
 
+test('a drive that says yes to making it private, but does not do it, gets nothing', () => {
+  // A USB stick can be like this. The stand-in below is loaded first, and makes the change look done without doing it.
+  const drive = join(home, 'usb-stick');
+  mkdirSync(drive);
+  if (process.platform !== 'win32') chmodSync(drive, 0o700); // what a Mac shows everyone on such a drive
+  const pretend = join(home, 'pretend.cjs');
+  writeFileSync(pretend, process.platform === 'win32'
+    ? `const child = require('node:child_process'); const real = child.spawnSync;
+       child.spawnSync = (program, args, options) => (!/icacls/.test(program) ? real(program, args, options)
+         : { status: 0, stdout: args.length === 1 ? args[0] + ' No permissions are set. All users have full control.\\r\\n' : 'processed file: ' + args[0] });
+       require('node:module').syncBuiltinESMExports();`
+    : "require('node:fs').chmodSync = () => {}; require('node:module').syncBuiltinESMExports();");
+  assert.match(keep({ CLIENT_BOARD_BACKUPS: drive, NODE_OPTIONS: `--require "${pretend.replaceAll('\\', '/')}"` }), /^Stopped: .*wouldn't make .*usb-stick private to you, so nothing was saved/);
+  assert.deepEqual(inside(drive), []);
+});
+
 test('it is never saved inside the app\'s folder, not even through a shortcut', () => {
   const trap = join(ROOT, '.tmp', 'trap');
   mkdirSync(trap, { recursive: true });
