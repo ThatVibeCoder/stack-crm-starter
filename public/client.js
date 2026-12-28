@@ -1,7 +1,7 @@
 // One client's page: what's next, their details, their leads and their history.
 import { ask, button, catchUpAfterSave, closeDialog, current, day, el, handsOff, heading, keepFocus, keepKeyboard, money, toast, today } from './ui.js';
-import { get, getFresh, isSaving, patch } from './server.js';
-import { openRecord, whenSaved } from './form.js';
+import { get, getFresh, isSaving, newestOf, patch } from './server.js';
+import { openRecord, sayIfInTrash, whenSaved } from './form.js';
 import { historyList } from './history.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
@@ -70,11 +70,12 @@ const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'
   return stageOf(saved).kind === 'lost' ? `Saved, but ${saved.name} is in ${stageOf(saved).name} now, so the step doesn't show here.` : 'Saved.';
 } });
 const finish = (lead) => {
-  if (!isSaving(lead.id)) { askDone(lead); return; }
-  whenSaved('leads', lead, (latest) => {
+  const check = (latest) => {
     if (latest.next_step || latest.next_step_date) askDone(latest);
     else { closeDialog(); toast('That step is already off this page.'); }
-  });
+  };
+  if (isSaving(lead.id)) whenSaved('leads', lead, check);
+  else if (!sayIfInTrash(newestOf(lead))) check(newestOf(lead));
 };
 const askDone = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;

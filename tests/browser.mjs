@@ -91,7 +91,11 @@ export async function stopApp() {
     for (let tries = 0; tries < 50 && !engine; tries++) { await new Promise((resolve) => setTimeout(resolve, 100)); engine = await portIsFree(new URL(base).port); }
     if (!engine) { console.error('Cleaning up: the app\'s engine was still running 5 seconds later.'); late.push('late'); }
   }
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  // Windows can hold a file for a moment after the app has stopped. Still held after 10 seconds is a failure.
+  for (let tries = 50; ; tries -= 1) {
+    try { rmSync(folder, { recursive: true, force: true }); break; } catch (error) { if (!tries) throw error; }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   if (late.includes('late')) { process.exitCode = 1; setTimeout(() => process.exit(1), 1000).unref(); }
   // A stuck browser would keep this file open forever. Leaving ends it, and by now the tests have their answers and the cleanup is done.
   else if (stuckOne) setTimeout(() => process.exit(), 3000).unref();

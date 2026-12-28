@@ -1,36 +1,8 @@
 # Notes
+Yours. One dated line each, newest first. No clients in it.
 
-## Decisions
-- One Cloudflare Worker, one Postgres database per copy. It was Cloudflare's D1 first. Postgres can enforce who sees which row, which client logins will need.
-- The database company (Neon or Supabase) and the login company are not chosen. `DATABASE_URL` is the only database setting, and the login is one file, `src/login.js`, with its shape written at the top. Cloudflare Access is still the login there now.
-- One save at a time per business: `write()` in `src/data.js` locks the business's row first. Slower than cleverer locks, and far harder to get wrong. A team's saves take a moment each.
-- Each database knows which copy it is (`this_copy`). The app and the scripts refuse the wrong one.
-- Row level security is on with no rules, so only the app's own database user gets in. The rules between businesses live in `src/data.js`. Client logins need a second, limited database user with real rules.
-- `value` is NUMERIC, exact to the cent. `position` is DOUBLE PRECISION, because REAL keeps only about 6 digits in Postgres.
-- A full copy from the D1 version loads here: restore-check turns it into a `.sql` file.
-- Notes are called `staff_notes` so nobody shows them to a client by accident. Leads, history and team are staff only too: see `STAFF_ONLY` in `src/fields.js`. It is a label, not a lock. The client login project has to enforce it.
-- The staff all see the same clients and leads. Owner only: import, export, team, delete forever.
-- Two current clients can't share an email. That is how repeats are caught, even when two people add at once.
-- Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
-- Moving a card up or down inside its column saves, but isn't written in the history.
-- Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
-- What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted each time, and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
-- Stages have a kind (open, won, lost). Exactly one won and one lost.
-- Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
-- Plain JavaScript, no framework and no build step, so there is less to update.
-- The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
-- The menu counts by asking for the leads and clients lists again after each save. Fine for a few hundred people. Count on the server if it ever feels slow.
-- The menu's colors are all at the top of its part of `public/styles.css`.
-
-## Packages, and why
-All free to reuse: jose, pg and miniflare are MIT, PGlite is Apache 2.0, wrangler is MIT or Apache 2.0, playwright-core is Apache 2.0. The icons are our own.
-- `jose`: checks the login token. It is the one Cloudflare's own guide uses. It goes online.
-- `pg`: the ordinary Postgres driver, so any Postgres works. It goes online.
-- `@electric-sql/pglite`: real Postgres for this computer and the tests, with no account or install. Its own socket package mixed up callers asking at the same moment, so `scripts/local-database.mjs` does that part.
-- `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
-- Not `cf`, Cloudflare's newer tool. It picks a database by a long id and goes online by default, so it can't be told to leave the real copy alone.
-- `miniflare`: runs the built app for the tests, the way Cloudflare does. It comes with wrangler, so keep the two matched.
-- `playwright-core`: clicks through the app in Chrome for the tests.
+## What we decided
+Why our copy is the way it is, so nobody undoes it by accident.
 
 ## Next
 Going online isn't ready yet, so these are all on your own computer, with made-up people.
@@ -38,14 +10,3 @@ Going online isn't ready yet, so these are all on your own computer, with made-u
 - [ ] Change how it looks: ask for a new color, then look at it on your screen.
 - [ ] Save it to your own private GitHub repo.
 - [ ] Stop there. No real clients yet.
-
-## Before it can go online
-- [ ] Choose the database and login companies, after a real sign-in test.
-- [ ] Run `npm run test:server` again after any change to saving. It passed on a real Postgres 18 on 12/28/2026, 10 of 10, and 9 of 10 fail without the lock (the tenth is covered by the database's own email rule). This computer's database takes one caller at a time, so `npm test` can't prove the lock.
-- [ ] On the online database, check: the locked connection and its certificate from a Worker, the wait when the database has been asleep, and how much of Cloudflare's free time limit a page uses.
-- [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
-- [ ] Real clients only after every check at the end of SETUP.md passes.
-- [ ] Every Friday: download a full copy (Clients, Export).
-
-## Later, not now
-Client logins, email and calendar sync, invoices, automations, an email when the app breaks, a backup that runs itself.
