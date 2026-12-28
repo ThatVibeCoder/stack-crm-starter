@@ -213,6 +213,16 @@ test('folded, inside a shortcut, the menu still shows where you are', { skip }, 
 
 test('on a phone, picking a screen shows it from the top', { skip }, async () => {
   const page = await open('owner', 'leads', PHONE);
+  // Look in the same instant as the tap. A moment later the new screen can hide a jump, depending on how fast it loads.
+  await page.getByRole('button', { name: 'Open the menu' }).click();
+  assert.deepEqual(await page.evaluate(() => {
+    document.getElementById('main').style.minHeight = '3000px'; // plenty to scroll
+    document.querySelector('nav a[href="#clients"]').click();
+    const jumped = scrollY;
+    document.getElementById('main').style.minHeight = '';
+    return [document.activeElement.id, jumped];
+  }), ['main', 0]);
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
   for (const [link, title] of [[/^Clients/, 'Clients'], [/^Due soon/, 'Due soon'], [/^Active/, 'Active clients'], ['History', 'History']]) {
     await page.getByRole('button', { name: 'Open the menu' }).click();
     await page.getByRole('link', { name: link }).click();
