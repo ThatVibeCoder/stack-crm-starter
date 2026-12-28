@@ -1,5 +1,8 @@
 # Putting it online
 
+**Going online isn't ready yet. Use this on your own computer, with made-up people.** Do step 1, then stop. Nobody has tried the
+other steps, and the database they set up is about to be replaced.
+
 Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first.
 
 **What has been checked:** everything on your own computer. **Nobody has clicked through steps 2 to 8 with this app.**
