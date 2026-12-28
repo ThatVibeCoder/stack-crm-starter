@@ -1,5 +1,6 @@
 // Runs the numbered files in migrations/, each one once and in order. A file works completely or not at all.
 import { readFileSync, readdirSync } from 'node:fs';
+import { Refusal } from '../src/refusal.js';
 import { ROOT } from './lib.mjs';
 
 export const migrationFiles = () => readdirSync(`${ROOT}migrations`).filter((name) => name.endsWith('.sql')).sort();
@@ -17,6 +18,13 @@ export async function copyOf(db) {
   return started ? (await db.query('SELECT max(copy) AS copy FROM this_copy')).rows[0].copy : null;
 }
 
+// The part of the stage rules the database can't hold by itself. Anything that sets stages up runs this before it is kept.
+export async function checkStages(tx) {
+  const { rows } = await tx.query(`SELECT accounts.name FROM accounts LEFT JOIN stages ON stages.account_id = accounts.id GROUP BY accounts.id
+    HAVING count(*) FILTER (WHERE kind = 'won') <> 1 OR count(*) FILTER (WHERE kind = 'lost') <> 1 OR count(*) FILTER (WHERE kind = 'open') < 1`);
+  if (rows.length) throw new Refusal(400, 'A business needs exactly one won stage, exactly one lost stage, and at least one open stage. Nothing was changed.');
+}
+
 export async function migrate(db, copy) {
   await db.query('CREATE TABLE IF NOT EXISTS schema_changes (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   await db.query('ALTER TABLE schema_changes ENABLE ROW LEVEL SECURITY');
@@ -26,6 +34,7 @@ export async function migrate(db, copy) {
       await tx.query(read(name));
       await tx.query('INSERT INTO schema_changes (name, applied_at) VALUES ($1, $2)', [name, new Date().toISOString()]);
     }
+    await checkStages(tx);
     await tx.query('INSERT INTO this_copy (copy) SELECT CAST($1 AS TEXT) WHERE NOT EXISTS (SELECT 1 FROM this_copy)', [copy]);
   });
 }

@@ -186,10 +186,10 @@ test('import reads accents from an older Windows file, and refuses a damaged one
 test('back to Won with the client in Trash: it offers to restore them', { skip }, async () => {
   const page = await open('owner');
   const api = (method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, headers: { 'x-client-board': '1' }, body: b && JSON.stringify(b) })).json(), [method, path, body]);
-  const lead = await api('POST', '/leads', { name: 'Pia Trashed', email: 'pia@example.com', stage: 'Lost' });
-  const won = await api('PATCH', `/leads/${lead.id}`, { version: 1, changes: { stage: 'Won' } });
+  const lead = await api('POST', '/leads', { name: 'Pia Trashed', email: 'pia@example.com', stage_id: 'stage-lost' });
+  const won = await api('PATCH', `/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } });
   await api('POST', `/clients/${won.client_id}/trash`, { version: 1 });
-  await api('PATCH', `/leads/${lead.id}`, { version: 2, changes: { stage: 'Lost' } });
+  await api('PATCH', `/leads/${lead.id}`, { version: 2, changes: { stage_id: 'stage-lost' } });
   await page.reload();
   await cardIn(page, 'Lost', 'Pia Trashed').waitFor();
   await drag(page, 'Pia Trashed', 'Won');

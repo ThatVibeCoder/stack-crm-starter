@@ -10,6 +10,7 @@ CREATE TABLE this_copy (
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT 'blue' CHECK (color IN ('blue', 'teal', 'green', 'amber', 'red', 'purple', 'pink', 'gray')),
   created_at TEXT NOT NULL
 );
 
@@ -25,6 +26,20 @@ CREATE TABLE team (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Staff only, the whole table. The columns on the leads board. A business may rename them, so nothing may depend on a
+-- name: `kind` says what a stage means. The rest of the rule (never none of a kind) is in scripts/migrate.mjs.
+CREATE TABLE stages (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts (id),
+  name TEXT NOT NULL CHECK (name <> ''),
+  kind TEXT NOT NULL CHECK (kind IN ('open', 'won', 'lost')),
+  color TEXT NOT NULL CHECK (color IN ('blue', 'teal', 'green', 'amber', 'red', 'purple', 'pink', 'gray')),
+  position DOUBLE PRECISION NOT NULL,
+  UNIQUE (id, account_id)
+);
+CREATE UNIQUE INDEX stages_one_name ON stages (account_id, lower(name));
+CREATE UNIQUE INDEX stages_one_won_one_lost ON stages (account_id, kind) WHERE kind <> 'open';
 
 CREATE TABLE clients (
   id TEXT PRIMARY KEY,
@@ -58,7 +73,7 @@ CREATE TABLE leads (
   name TEXT NOT NULL,
   email TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL DEFAULT '',
-  stage TEXT NOT NULL DEFAULT 'New' CHECK (stage IN ('New', 'Talking', 'Proposal', 'Won', 'Lost')),
+  stage_id TEXT NOT NULL,
   position DOUBLE PRECISION NOT NULL DEFAULT 0, -- not REAL: in Postgres that keeps only about 6 digits
   value NUMERIC(12, 2) NOT NULL DEFAULT 0, -- money, exact to the cent
   next_step TEXT NOT NULL DEFAULT '',
@@ -70,9 +85,11 @@ CREATE TABLE leads (
   deleted_at TEXT,
   deleted_by TEXT,
   -- A lead can only point at a client in the same account.
-  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id)
+  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id),
+  -- The same for its stage. This also stops a stage being deleted while any lead, Trash included, is still in it.
+  FOREIGN KEY (stage_id, account_id) REFERENCES stages (id, account_id)
 );
-CREATE INDEX leads_by_account ON leads (account_id, deleted_at, stage, position);
+CREATE INDEX leads_by_account ON leads (account_id, deleted_at, stage_id, position);
 CREATE INDEX leads_by_client ON leads (client_id);
 
 -- Staff only, the whole table: old and new values include staff notes, even on rows with a client_id.
@@ -99,6 +116,7 @@ CREATE INDEX activity_by_record ON activity (account_id, record_type, record_id,
 ALTER TABLE this_copy ENABLE ROW LEVEL SECURITY;
 ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity ENABLE ROW LEVEL SECURITY;

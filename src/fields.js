@@ -2,7 +2,16 @@
 import { Refusal } from './refusal.js';
 
 export const STATUSES = ['Active', 'Paused', 'Past'];
-export const STAGES = ['New', 'Talking', 'Proposal', 'Won', 'Lost'];
+export const COLORS = ['blue', 'teal', 'green', 'amber', 'red', 'purple', 'pink', 'gray']; // names only: the screens hold the real colors
+
+// What a new business starts with. After that its stages live in the database, and it may rename them.
+// So code asks about a stage's `kind`, never its name.
+const STARTING_STAGES = [['New', 'open', 'blue'], ['Talking', 'open', 'teal'], ['Proposal', 'open', 'amber'], ['Won', 'won', 'green'], ['Lost', 'lost', 'gray']];
+export const startingStages = (account) => STARTING_STAGES.map(([name, kind, color], i) => (
+  { id: crypto.randomUUID(), account_id: account, name, kind, color, position: i + 1 }));
+
+// Everything a full copy holds, in the order the tables depend on each other.
+export const TABLES = ['accounts', 'team', 'stages', 'clients', 'leads', 'activity'];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -44,7 +53,7 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['leads', 'activity', 'team'],
+  tables: ['stages', 'leads', 'activity', 'team'],
   clientColumns: ['staff_notes', 'deleted_at', 'deleted_by'],
 };
 
@@ -54,7 +63,7 @@ export const CLIENT = {
   start_date: date('Start date'), renewal_date: date('Renewal date'), staff_notes: text('Staff notes', 10_000),
 };
 export const LEAD = {
-  name: text('Name', 120, true), email: email(), source: text('Source', 120), stage: oneOf('Stage', STAGES),
+  name: text('Name', 120, true), email: email(), source: text('Source', 120), stage_id: text('Stage', 64, true),
   value: money, next_step: text('Next step', 200), next_step_date: date('Next step date'), staff_notes: text('Staff notes', 10_000),
 };
 export const TEAMMATE = {

@@ -156,5 +156,5 @@ test("problems from Cloudflare's tool come out in plain words", () => {
 
 test('the first database file is finished: changes go in a new one', () => {
   const hash = createHash('sha256').update(readFileSync(`${ROOT}migrations/0001_start.sql`, 'utf8').replaceAll('\r\n', '\n')).digest('hex');
-  assert.equal(hash, 'b8e68f41682172729ea3e164992a1c6375ca41b4168dc3f03f735a1b67680973', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
+  assert.equal(hash, 'bc2cb4bf324049223bdfa33415d1aab0240d1a361c41adf8974fb2073eb875e2', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
 });

@@ -8,7 +8,7 @@
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
 import { readClients } from './csv.js';
-import { CLIENT, LEAD, STAGES, TEAMMATE, clean } from './fields.js';
+import { CLIENT, LEAD, TABLES, TEAMMATE, clean } from './fields.js';
 import { Refusal } from './refusal.js';
 
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
@@ -16,7 +16,7 @@ const GAP = 1024; // space left between cards, so a card can be dropped in betwe
 
 export async function openData(db, email, copy) {
   const { rows: [user] } = await db.query(
-    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name,
+    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color,
        (SELECT max(copy) FROM this_copy) AS copy
      FROM team JOIN accounts ON accounts.id = team.account_id
      WHERE team.email = $1 AND team.active = 1`, [email]);
@@ -88,9 +88,9 @@ function dataFor(db, user) {
     return show(latest);
   }
 
-  async function add(sql, now, table, record) {
+  async function add(sql, now, table, record, log = record) {
     const [row] = await insert(sql, table, [{ id: crypto.randomUUID(), account_id: account, ...record, created_at: now, updated_at: now }]);
-    await history(sql, now, 'added', table, [row], null, record);
+    await history(sql, now, 'added', table, [row], null, log);
     return show(row);
   }
 
@@ -115,16 +115,27 @@ function dataFor(db, user) {
     });
   }
 
+  // ---- stages ----
+  // Ask about a stage's `kind`. Its name belongs to the owner, who may change it.
+
+  const listStages = (source) => source('SELECT id, name, kind, color, position FROM stages WHERE account_id = $1 ORDER BY position, id', account);
+
+  async function findStage(sql, id) {
+    const [stage] = await sql('SELECT id, name, kind FROM stages WHERE id = $1 AND account_id = $2', id, account);
+    if (!stage) throw new Refusal(400, "That stage isn't here any more. Refresh the page and pick another.");
+    return stage;
+  }
+
   // ---- leads ----
 
   const listLeads = async () => (await read(
     'SELECT * FROM leads WHERE account_id = $1 AND deleted_at IS NULL ORDER BY position, id', account)).map(show);
 
   // Where a card lands: just above `beforeId`, or at the bottom of the column.
-  async function positionIn(sql, stage, beforeId, movingId) {
+  async function positionIn(sql, stageId, beforeId, movingId) {
     const cards = await sql(
-      'SELECT id, position FROM leads WHERE account_id = $1 AND stage = $2 AND deleted_at IS NULL AND id <> $3 ORDER BY position, id',
-      account, stage, movingId);
+      'SELECT id, position FROM leads WHERE account_id = $1 AND stage_id = $2 AND deleted_at IS NULL AND id <> $3 ORDER BY position, id',
+      account, stageId, movingId);
     const index = cards.findIndex((card) => card.id === beforeId);
     if (index === -1) return (cards.at(-1)?.position ?? 0) + GAP;
     if (index === 0) return cards[0].position - GAP;
@@ -134,16 +145,20 @@ function dataFor(db, user) {
     await sql(
       `UPDATE leads SET position = spaced.place * ${GAP}
        FROM (SELECT id, row_number() OVER (ORDER BY position, id) AS place FROM leads
-             WHERE account_id = $1 AND stage = $2 AND deleted_at IS NULL) AS spaced
-       WHERE leads.id = spaced.id AND leads.account_id = $1`, account, stage);
-    return positionIn(sql, stage, beforeId, movingId);
+             WHERE account_id = $1 AND stage_id = $2 AND deleted_at IS NULL) AS spaced
+       WHERE leads.id = spaced.id AND leads.account_id = $1`, account, stageId);
+    return positionIn(sql, stageId, beforeId, movingId);
   }
 
   async function addLead(input) {
-    const record = { stage: 'New', ...clean(LEAD, input) };
+    const record = clean(LEAD, input);
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
-    if (record.stage === 'Won') throw new Refusal(400, 'Add the lead first, then move it to Won. That is what makes the client.');
-    return write(async (sql, now) => add(sql, now, 'leads', { ...record, position: await positionIn(sql, record.stage, null, '') }));
+    return write(async (sql, now) => {
+      const stage = record.stage_id ? await findStage(sql, record.stage_id) : (await listStages(sql)).find(({ kind }) => kind === 'open');
+      if (stage.kind === 'won') throw new Refusal(400, `Add the lead first, then move it to ${stage.name}. That is what makes the client.`);
+      const { stage_id: _, ...typed } = record;
+      return add(sql, now, 'leads', { ...typed, stage_id: stage.id, position: await positionIn(sql, stage.id, null, '') }, { ...typed, stage: stage.name });
+    });
   }
 
   // Saves an edit, a drag, or both. `before_id` is the card it was dropped above, null for the bottom.
@@ -152,16 +167,19 @@ function dataFor(db, user) {
     return write(async (sql, now) => {
       const row = await findFresh(sql, 'leads', id, version);
       const changed = different(row, wanted) ?? {};
-      const log = { ...changed };
-      if (beforeId !== undefined || changed.stage) changed.position = await positionIn(sql, changed.stage ?? row.stage, beforeId, id);
+      const { stage_id: stageId, ...log } = changed;
+      const from = await findStage(sql, row.stage_id);
+      const to = stageId && await findStage(sql, stageId);
+      if (to) log.stage = to.name; // the history keeps the name as it is today, not the id
+      if (beforeId !== undefined || to) changed.position = await positionIn(sql, stageId ?? row.stage_id, beforeId, id);
       if (!Object.keys(changed).length) return show(row);
 
       let madeClient = null;
       let inTrash = null;
-      if (changed.stage === 'Won' && row.client_id) {
+      if (to?.kind === 'won' && row.client_id) {
         // Won before, but that client may have gone to Trash since. Tell the screen, so it can offer to bring them back.
         [inTrash = null] = await sql('SELECT id, name, version FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NOT NULL', row.client_id, account);
-      } else if (changed.stage === 'Won') {
+      } else if (to?.kind === 'won') {
         const lead = { ...row, ...changed };
         let [client] = lead.email ? await sql('SELECT id FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
         if (!client) {
@@ -174,7 +192,7 @@ function dataFor(db, user) {
         log.client_id = client.id;
       }
       // Moving a card up or down inside its column saves, but isn't worth a line in the history.
-      const saved = await change(sql, now, 'leads', row, changed, changed.stage ? 'moved' : 'changed', Object.keys(log).length ? log : null);
+      const saved = await change(sql, now, 'leads', { ...row, stage: from.name }, changed, to ? 'moved' : 'changed', Object.keys(log).length ? log : null);
       return { ...saved, made_client: madeClient, client_in_trash: inTrash };
     });
   }
@@ -283,13 +301,13 @@ function dataFor(db, user) {
 
   const exportAll = () => write(async (sql, now) => {
     const tables = {};
-    for (const table of ['accounts', 'team', 'clients', 'leads', 'activity']) {
+    for (const table of TABLES) {
       tables[table] = await sql(`SELECT * FROM ${table} WHERE ${table === 'accounts' ? 'id' : 'account_id'} = $1 ORDER BY id`, account);
     }
     await insert(sql, 'activity', [{ account_id: account, actor_id: user.id, actor_name: user.name, action: 'exported',
       record_type: 'account', record_id: account, record_name: 'Everything', created_at: now }]);
     return {
-      format: 'client-board-export-1',
+      format: 'client-board-export-2',
       exported_at: now,
       counts: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length])),
       tables,
@@ -326,7 +344,10 @@ function dataFor(db, user) {
   }
 
   return {
-    me: () => ({ name: user.name, email: user.email, role: user.role, account: user.account_name, stages: STAGES }),
+    me: async () => ({
+      name: user.name, email: user.email, role: user.role,
+      account: { name: user.account_name, color: user.account_color }, stages: await listStages(read),
+    }),
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
     listTrash, moveToTrash, restore, erase, emptyTrash,

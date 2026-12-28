@@ -13,7 +13,7 @@ afterEach(() => app.close());
 
 const lead = async (id) => (await owner.get('/leads')).body.find((l) => l.id === id);
 const client = async (id) => (await owner.get('/clients')).body.find((c) => c.id === id);
-const column = async (stage) => (await owner.get('/leads')).body.filter((l) => l.stage === stage).map((l) => l.id);
+const column = async (stage) => (await owner.get('/leads')).body.filter((l) => l.stage_id === stage).map((l) => l.id);
 const past = async (type, id) => (await owner.get(`/history?type=${type}&id=${id}`)).body.items;
 
 test('clients: add, edit, and refuse bad values', async () => {
@@ -44,50 +44,50 @@ test('twenty saves at the same moment: exactly one wins and one line of history 
 });
 
 test('dragging saves the stage and the exact place', async () => {
-  const moved = await staff.patch('/leads/lead-1', { version: 1, changes: { stage: 'Talking' }, before_id: 'lead-4' });
+  const moved = await staff.patch('/leads/lead-1', { version: 1, changes: { stage_id: 'stage-talking' }, before_id: 'lead-4' });
   assert.equal(moved.status, 200);
-  assert.deepEqual(await column('Talking'), ['lead-3', 'lead-1', 'lead-4']);
+  assert.deepEqual(await column('stage-talking'), ['lead-3', 'lead-1', 'lead-4']);
   await staff.patch('/leads/lead-1', { version: 2, changes: {}, before_id: 'lead-3' });
-  assert.deepEqual(await column('Talking'), ['lead-1', 'lead-3', 'lead-4']);
+  assert.deepEqual(await column('stage-talking'), ['lead-1', 'lead-3', 'lead-4']);
   await staff.patch('/leads/lead-1', { version: 3, changes: {}, before_id: null });
-  assert.deepEqual(await column('Talking'), ['lead-3', 'lead-4', 'lead-1']);
-  assert.equal((await staff.patch('/leads/lead-1', { version: 2, changes: { stage: 'Lost' }, before_id: null })).status, 409);
+  assert.deepEqual(await column('stage-talking'), ['lead-3', 'lead-4', 'lead-1']);
+  assert.equal((await staff.patch('/leads/lead-1', { version: 2, changes: { stage_id: 'stage-lost' }, before_id: null })).status, 409);
   assert.equal((await past('lead', 'lead-1')).length, 1, 'only the stage change is history');
 });
 
 test('hundreds of drops into the same gap keep the order right', async () => {
   let versions = { 'lead-1': 1, 'lead-2': 1 };
-  await owner.patch('/leads/lead-1', { version: 1, changes: { stage: 'Talking' }, before_id: 'lead-4' });
-  await owner.patch('/leads/lead-2', { version: 1, changes: { stage: 'Talking' }, before_id: 'lead-4' });
+  await owner.patch('/leads/lead-1', { version: 1, changes: { stage_id: 'stage-talking' }, before_id: 'lead-4' });
+  await owner.patch('/leads/lead-2', { version: 1, changes: { stage_id: 'stage-talking' }, before_id: 'lead-4' });
   versions = { 'lead-1': 2, 'lead-2': 2 };
   for (let i = 0; i < 120; i++) {
     const [mover, other] = i % 2 ? ['lead-2', 'lead-1'] : ['lead-1', 'lead-2'];
     const { status, body } = await owner.patch(`/leads/${mover}`, { version: versions[mover], changes: {}, before_id: i % 4 < 2 ? 'lead-4' : other });
     assert.equal(status, 200);
     versions[mover] = body.version;
-    const order = await column('Talking');
+    const order = await column('stage-talking');
     assert.equal(order.indexOf(mover) + 1, order.indexOf(i % 4 < 2 ? 'lead-4' : other), `drop ${i}: ${order}`);
   }
-  assert.equal((await column('Talking'))[0], 'lead-3');
+  assert.equal((await column('stage-talking'))[0], 'lead-3');
 });
 
 test('Won makes one client, once', async () => {
-  const won = await staff.patch('/leads/lead-5', { version: 1, changes: { stage: 'Won' } });
+  const won = await staff.patch('/leads/lead-5', { version: 1, changes: { stage_id: 'stage-won' } });
   assert.equal(won.body.made_client, 'Jo Winters');
   assert.equal((await client(won.body.client_id)).email, 'jo@example.com');
-  await staff.patch('/leads/lead-5', { version: 2, changes: { stage: 'Talking' } });
-  const again = await staff.patch('/leads/lead-5', { version: 3, changes: { stage: 'Won' } });
+  await staff.patch('/leads/lead-5', { version: 2, changes: { stage_id: 'stage-talking' } });
+  const again = await staff.patch('/leads/lead-5', { version: 3, changes: { stage_id: 'stage-won' } });
   assert.equal(again.body.made_client, null);
   assert.equal((await owner.get('/clients')).body.filter((c) => c.email === 'jo@example.com').length, 1);
 
   await staff.patch('/leads/lead-3', { version: 1, changes: { email: 'ada@example.com' } });
-  const known = await staff.patch('/leads/lead-3', { version: 2, changes: { stage: 'Won' } });
+  const known = await staff.patch('/leads/lead-3', { version: 2, changes: { stage_id: 'stage-won' } });
   assert.equal(known.body.client_id, 'client-1', 'an existing client with that email is used');
 
-  const race = await Promise.all(Array.from({ length: 8 }, () => owner.patch('/leads/lead-1', { version: 1, changes: { stage: 'Won' } })));
+  const race = await Promise.all(Array.from({ length: 8 }, () => owner.patch('/leads/lead-1', { version: 1, changes: { stage_id: 'stage-won' } })));
   assert.equal(race.filter((r) => r.status === 200).length, 1);
   assert.equal((await owner.get('/clients')).body.filter((c) => c.email === 'finn@example.com').length, 1);
-  assert.equal((await owner.post('/leads', { name: 'Skip', stage: 'Won' })).status, 400);
+  assert.equal((await owner.post('/leads', { name: 'Skip', stage_id: 'stage-won' })).status, 400);
 });
 
 test('delete goes to Trash with who and when, and comes back whole', async () => {
@@ -193,8 +193,8 @@ test('a full copy loads into an empty database and every row matches', async () 
     try {
       await empty.db.query(readFileSync(join(folder, readdirSync(folder).find((name) => name.endsWith('.sql'))), 'utf8'));
       const read = async (db, query) => (await db.query(query)).rows;
-      for (const query of ['SELECT id, staff_notes FROM clients ORDER BY id', 'SELECT id, client_id, staff_notes FROM leads ORDER BY id',
-        "SELECT * FROM activity WHERE action <> 'exported' ORDER BY id", 'SELECT * FROM clients ORDER BY id', 'SELECT * FROM team ORDER BY id']) {
+      for (const query of ['SELECT id, staff_notes FROM clients ORDER BY id', 'SELECT id, client_id, stage_id, staff_notes FROM leads ORDER BY id',
+        "SELECT * FROM activity WHERE action <> 'exported' ORDER BY id", 'SELECT * FROM clients ORDER BY id', 'SELECT * FROM team ORDER BY id', 'SELECT * FROM stages ORDER BY id', 'SELECT * FROM accounts ORDER BY id']) {
         assert.deepEqual(await read(empty.db, query), await read(app.db, query), query);
       }
       // The app has to be able to carry on from there: the next history number must be a new one.
@@ -228,11 +228,11 @@ test('the restore check notices one changed note, client link or line of history
 });
 
 test('back to Won with the client in Trash says so, and makes no second client', async () => {
-  const won = (await owner.patch('/leads/lead-5', { version: 1, changes: { stage: 'Won' } })).body;
+  const won = (await owner.patch('/leads/lead-5', { version: 1, changes: { stage_id: 'stage-won' } })).body;
   assert.equal(won.client_in_trash, null);
   await owner.post(`/clients/${won.client_id}/trash`, { version: 1 });
-  await owner.patch('/leads/lead-5', { version: 2, changes: { stage: 'Talking' } });
-  const again = (await owner.patch('/leads/lead-5', { version: 3, changes: { stage: 'Won' } })).body;
+  await owner.patch('/leads/lead-5', { version: 2, changes: { stage_id: 'stage-talking' } });
+  const again = (await owner.patch('/leads/lead-5', { version: 3, changes: { stage_id: 'stage-won' } })).body;
   assert.deepEqual([again.made_client, again.client_in_trash], [null, { id: won.client_id, name: 'Jo Winters', version: 2 }]);
   assert.equal((await owner.post(`/clients/${won.client_id}/restore`, { version: 2 })).status, 200);
 });

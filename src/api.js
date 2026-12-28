@@ -4,7 +4,7 @@ import { Refusal } from './refusal.js';
 const MAX_BODY = 1_500_000;
 
 const ROUTES = [
-  ['GET', '/api/me', ({ data, about }) => ({ ...data.me(), ...about })],
+  ['GET', '/api/me', async ({ data, about }) => ({ ...await data.me(), ...about })],
 
   ['GET', '/api/clients', ({ data }) => data.listClients()],
   ['POST', '/api/clients', ({ data, body }) => data.addClient(body)],

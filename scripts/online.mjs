@@ -8,8 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { openDatabase } from '../src/db.js';
+import { TABLES, startingStages } from '../src/fields.js';
 import { ROOT, readConfig, stopPlainly, wrangler } from './lib.mjs';
-import { copyOf, migrate, pending } from './migrate.mjs';
+import { checkStages, copyOf, migrate, pending } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
 
@@ -83,16 +84,16 @@ if (job === 'db') {
 // Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
 async function backUp() {
   const tables = await db.transaction(async (tx) => {
-    await tx.query('LOCK TABLE accounts, team, clients, leads, activity IN SHARE MODE'); // nobody saves while we copy
+    await tx.query(`LOCK TABLE ${TABLES.join(', ')} IN SHARE MODE`); // nobody saves while we copy
     const found = {};
-    for (const table of ['accounts', 'team', 'clients', 'leads', 'activity']) found[table] = (await tx.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+    for (const table of TABLES) found[table] = (await tx.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
     return found;
   });
   const now = new Date().toISOString();
   const counts = Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
   mkdirSync(`${ROOT}backups`, { recursive: true });
   const file = `backups/real-${now.replace(/[:.]/g, '-')}.json`;
-  writeFileSync(`${ROOT}${file}`, JSON.stringify({ format: 'client-board-export-1', exported_at: now, counts, tables }));
+  writeFileSync(`${ROOT}${file}`, JSON.stringify({ format: 'client-board-export-2', exported_at: now, counts, tables }));
   return file;
 }
 
@@ -109,6 +110,9 @@ if (job === 'owner') {
   await db.transaction(async (tx) => {
     await tx.query('INSERT INTO accounts (id, name, created_at) VALUES ($1, $2, $3)', [account, business, now]);
     await tx.query("INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ($1, $2, $3, $4, 'owner', $5, $5)", [crypto.randomUUID(), account, email, name, now]);
+    for (const { id, name: stage, kind, color, position } of startingStages(account)) {
+      await tx.query('INSERT INTO stages (id, account_id, name, kind, color, position) VALUES ($1, $2, $3, $4, $5, $6)', [id, account, stage, kind, color, position]);
+    }
   });
   console.log(`Done. ${email} is the owner of the ${copy} copy.`);
 }
@@ -119,7 +123,7 @@ if (job === 'load') {
   let sql;
   try { sql = readFileSync(rest[0], 'utf8'); } catch { stop(`Can't open ${rest[0]}.`); }
   await ownerSaysYes(`load everything in ${rest[0]}.`);
-  await db.transaction((tx) => tx.query(sql));
+  await db.transaction(async (tx) => { await tx.query(sql); await checkStages(tx); });
   const { rows: [{ clients, leads }] } = await db.query('SELECT (SELECT count(*) FROM clients) AS clients, (SELECT count(*) FROM leads) AS leads');
   console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.`);
 }

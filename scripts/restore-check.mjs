@@ -3,23 +3,38 @@
 // the file came back the same. It can't know about someone who was never in the file, so it also
 // prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an empty database online.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { TABLES, startingStages } from '../src/fields.js';
 import { ROOT, differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
-import { migrate } from './migrate.mjs';
+import { checkStages, migrate } from './migrate.mjs';
 
-const TABLES = ['accounts', 'team', 'clients', 'leads', 'activity']; // in the order they depend on each other
 const file = process.argv[2];
 if (!file) { console.error('Say which file: npm run restore-check -- path/to/file.json'); process.exit(1); }
 const stop = (message) => { console.error(`Stopped: ${message}\nNothing was restored. Download a new full copy from the app: Clients, Export, Full copy.`); process.exit(1); };
 let text, copy;
 try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Check the name and where it was saved.`); }
 try { copy = JSON.parse(text); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
-if (copy?.format !== 'client-board-export-1') stop('That file is not a full copy from this app.');
+const isOld = copy?.format === 'client-board-export-1'; // from before stages had their own table
+if (!isOld && copy?.format !== 'client-board-export-2') stop('That file is not a full copy from this app.');
 const isRow = (row) => row && typeof row === 'object' && !Array.isArray(row) && row.id !== undefined;
-const missing = TABLES.filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
+const missing = TABLES.filter((table) => !(isOld && table === 'stages')).filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
 if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing.join(', ')}.`);
 if (!copy.tables.accounts.length || !copy.tables.team.length) stop('This file is incomplete. It has no business or no team in it.');
 if (Number.isNaN(Date.parse(copy.exported_at))) stop('This file is incomplete. It doesn\'t say when it was made.');
+if (isOld) bringUpToDate();
+
+// An old copy has the stage's name on each lead. Give each business its five stages, and point the leads at them.
+function bringUpToDate() {
+  const { accounts, leads } = copy.tables;
+  copy.tables.stages = accounts.flatMap((account) => startingStages(account.id));
+  copy.counts.stages = copy.tables.stages.length;
+  copy.tables.accounts = accounts.map((account) => ({ ...account, color: 'blue' }));
+  copy.tables.leads = leads.map(({ stage: name, ...lead }) => {
+    const stage = copy.tables.stages.find((one) => one.account_id === lead.account_id && one.name === name);
+    if (!stage) stop('This file is damaged. A lead in it has a stage this app never had.');
+    return { ...lead, stage_id: stage.id };
+  });
+}
 
 const quote = (value) => (value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${String(value).replaceAll("'", "''")}'`);
 const lines = TABLES.flatMap((table) => copy.tables[table].map((row) => {
@@ -39,6 +54,7 @@ try {
   const { db } = database;
   await migrate(db, 'local');
   await db.query(sql);
+  await checkStages(db).catch((error) => stop(error.message));
   for (const table of TABLES) {
     const { rows: results } = await db.query(`SELECT * FROM ${table} ORDER BY id`);
     const wrong = differences(copy.tables[table], results);

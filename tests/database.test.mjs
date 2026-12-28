@@ -69,7 +69,7 @@ test('every save takes the lock before anything else', async () => {
     const data = await openData(watched, 'olive@example.com', 'practice');
     const saves = {
       addClient: [{ name: 'A' }], saveClient: ['client-1', { version: 1, changes: { name: 'B' } }],
-      addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage: 'Won' } }],
+      addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage_id: 'stage-won' } }],
       moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }], listTrash: [],
       erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ as_of: '2099-01-01T00:00:00.000Z' }],
       runImport: [{ csv: 'Name\nX', expected: 1 }], exportAll: [],
@@ -106,10 +106,10 @@ test('if a save fails halfway, nothing of it is kept', async () => {
   const count = async () => (await app.db.query('SELECT (SELECT count(*) FROM activity) AS lines, (SELECT count(*) FROM clients) AS clients')).rows[0];
   const lead = (await app.owner.post('/leads', { name: 'Halfway' })).body;
   const was = await count();
-  await app.db.query("ALTER TABLE leads ADD CONSTRAINT trip CHECK (name <> 'Halfway' OR stage <> 'Won')"); // the last step will fail
-  try { assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { stage: 'Won' } })).status, 500); } finally { await app.db.query('ALTER TABLE leads DROP CONSTRAINT trip'); }
+  await app.db.query("ALTER TABLE leads ADD CONSTRAINT trip CHECK (name <> 'Halfway' OR stage_id <> 'stage-won')"); // the last step will fail
+  try { assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } })).status, 500); } finally { await app.db.query('ALTER TABLE leads DROP CONSTRAINT trip'); }
   assert.deepEqual(await count(), was);
-  assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { stage: 'Won' } })).status, 200);
+  assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } })).status, 200);
 });
 
 test('no database, a wrong address, or the wrong copy: closed, in plain words', async () => {
@@ -175,7 +175,7 @@ test('a full copy from the first version of the app still loads', async () => {
     writeFileSync(join(folder, 'old.json'), readFileSync(`${ROOT}tests/first-version-copy.json`));
     const check = await run(['scripts/restore-check.mjs', join(folder, 'old.json')], { CLIENT_BOARD_BACKUPS: folder });
     assert.equal(check.status, 0, check.output);
-    assert.equal(check.output.match(/every field the same/g).length, 5);
+    assert.equal(check.output.match(/every field the same/g).length, 6);
   } finally { rmSync(folder, { recursive: true }); }
 });
 
@@ -191,7 +191,7 @@ test('the practice commands: set up, name the owner, refuse a second one, load a
     const owner = await online(practice.url, 'owner', 'New@example.com', "O'Neil", 'My Studio');
     assert.equal(owner.status, 0, owner.output);
     assert.match((await online(practice.url, 'owner', 'b@example.com', 'B', 'B')).output, /already has an owner/);
-    assert.deepEqual((await openData(practice.db, 'new@example.com', 'practice')).me().name, "O'Neil");
+    assert.deepEqual((await (await openData(practice.db, 'new@example.com', 'practice')).me()).name, "O'Neil");
 
     const real = await newDatabase('real', false);
     try { assert.match((await online(real.url, 'db')).output, /That is the real database/); } finally { await real.close(); }

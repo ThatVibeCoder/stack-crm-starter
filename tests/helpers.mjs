@@ -63,8 +63,9 @@ export async function openApp({ folder = 'practice', entry = 'index.js', vars = 
 
 // A second business in the same database, to prove the two can't see each other.
 export const OTHER_BUSINESS = `
-INSERT INTO accounts VALUES ('acct-2', 'Other Studio', '2026-01-01T00:00:00.000Z');
+INSERT INTO accounts (id, name, created_at) VALUES ('acct-2', 'Other Studio', '2026-01-01T00:00:00.000Z');
+INSERT INTO stages VALUES ('other-new', 'acct-2', 'Other New', 'open', 'blue', 1), ('other-won', 'acct-2', 'Other Won', 'won', 'green', 2), ('other-lost', 'acct-2', 'Other Lost', 'lost', 'gray', 3);
 INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ('team-zed', 'acct-2', 'zed@example.com', 'Zed Other', 'owner', 'x', 'x');
 INSERT INTO clients (id, account_id, name, email, created_at, updated_at) VALUES ('other-client', 'acct-2', 'Other Client', 'other@example.com', 'x', 'x');
 INSERT INTO clients (id, account_id, name, created_at, updated_at, deleted_at, deleted_by) VALUES ('other-trashed', 'acct-2', 'Other Trashed', 'x', 'x', '2026-01-01T00:00:00.000Z', 'Zed');
-INSERT INTO leads (id, account_id, name, stage, position, created_at, updated_at) VALUES ('other-lead', 'acct-2', 'Other Lead', 'New', 5, 'x', 'x');`;
+INSERT INTO leads (id, account_id, name, stage_id, position, created_at, updated_at) VALUES ('other-lead', 'acct-2', 'Other Lead', 'other-new', 5, 'x', 'x');`;

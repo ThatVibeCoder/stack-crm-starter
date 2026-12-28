@@ -27,7 +27,7 @@ before(async () => {
       throw new Error('That database is not empty. These tests wipe what they use, so give them a new, empty one.');
     }
     stop = async () => {
-      await db.query('DROP TABLE activity, leads, clients, team, accounts, this_copy, schema_changes');
+      await db.query('DROP TABLE activity, leads, clients, stages, team, accounts, this_copy, schema_changes');
       await db.close();
     };
     await migrate(db, 'practice');
@@ -84,7 +84,7 @@ race('many saves of one lead: one wins, and one line of history', async () => {
 race('many moves to Won: one client, never a spare one', async () => {
   for (let round = 0; round < 5; round++) {
     const lead = await newLead({ name: `Winner ${round}` }); // no email, so the database's own email rule can't help
-    const { won } = await everyone('sam', (data) => data.saveLead(lead.id, { version: 1, changes: { stage: 'Won' } }));
+    const { won } = await everyone('sam', (data) => data.saveLead(lead.id, { version: 1, changes: { stage_id: 'stage-won' } }));
     assert.equal(won.length, 1);
     assert.deepEqual(await rows('SELECT id FROM clients WHERE name = $1', lead.name), [{ id: won[0].client_id }]);
   }
@@ -92,7 +92,7 @@ race('many moves to Won: one client, never a spare one', async () => {
 
 race('different leads with one email, all Won at once, share one client', async () => {
   const leads = await newLeads({ email: 'twins@example.com' });
-  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage: 'Won' } }));
+  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage_id: 'stage-won' } }));
   assert.equal(won.length, PEOPLE);
   assert.equal(new Set(won.map((l) => l.client_id)).size, 1);
 });
@@ -113,9 +113,9 @@ race('two owners demote each other: one is always left', async () => {
 
 race('cards dropped into one gap at once each get their own place', async () => {
   const leads = await newLeads();
-  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage: 'Talking' }, before_id: 'lead-4' }));
+  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage_id: 'stage-talking' }, before_id: 'lead-4' }));
   assert.equal(won.length, PEOPLE);
-  const places = (await rows("SELECT position FROM leads WHERE stage = 'Talking'")).map((l) => l.position);
+  const places = (await rows("SELECT position FROM leads WHERE stage_id = 'stage-talking'")).map((l) => l.position);
   assert.equal(new Set(places).size, places.length);
 });
 
