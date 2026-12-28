@@ -28,10 +28,43 @@ export function toast(message, bad = false) {
 export const day = (value) => value && new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 export const moment = (value) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const money = (value) => `$${Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+// For searching: "renee" finds "Ren\u00e9e".
+export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const today = () => new Date().toLocaleDateString('en-CA');
 
 export function heading(title, about, ...actions) {
   return el('div', { class: 'heading' }, el('div', {}, el('h1', {}, title), about && el('p', { class: 'quiet' }, about)), el('div', { class: 'actions' }, actions));
+}
+
+// After a save, the screen catches up. If only that part fails, say the save worked, so nobody saves it twice.
+export async function catchUpAfterSave(run) {
+  try { await run(); } catch { toast("It is saved, but this screen couldn't update. Refresh the page to see it.", true); }
+}
+
+// Waits until nothing is being pressed. Redrawing a button halfway through a click loses the click.
+let pressing = false;
+let waiting = [];
+let soon;
+function release() {
+  clearTimeout(soon);
+  soon = setTimeout(() => { pressing = false; waiting.forEach((go) => go()); waiting = []; }, 60); // the click itself comes just after
+}
+addEventListener('pointerdown', () => { clearTimeout(soon); pressing = true; }, true); // a second press must not be ended by the first one's timer
+addEventListener('pointerup', release, true);
+addEventListener('pointercancel', release, true);
+addEventListener('pointermove', (event) => { if (pressing && event.pointerType === 'mouse' && !event.buttons) release(); }, true); // let go outside the window
+export const handsOff = () => (pressing ? new Promise((go) => { waiting.push(go); }) : Promise.resolve());
+
+// Redraws part of a screen and puts the keyboard back on the same person or button.
+export function keepFocus(box, redraw) {
+  const on = box.contains(document.activeElement) ? document.activeElement : null;
+  const id = on?.closest('[data-id]')?.dataset.id;
+  const label = on?.textContent;
+  redraw();
+  if (!on || on.isConnected) return;
+  const person = id && [...box.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id);
+  const same = id ? (person?.matches('button') ? person : person?.querySelector('button')) : [...box.querySelectorAll('.heading :is(button, a)')].find((node) => node.textContent === label);
+  same?.focus({ preventScroll: true });
 }
 
 // Runs something when a button is pressed, and stops a double press from doing it twice.

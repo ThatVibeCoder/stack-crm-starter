@@ -1,51 +1,13 @@
 // Uses the app the way a person does: `npm start` with a fresh database, in the real Chrome or Edge on this computer.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { createServer } from 'node:http';
-import { ROOT, cleanEnv } from '../scripts/lib.mjs';
+import { ROOT } from '../scripts/lib.mjs';
+import { PORT, base, newWindow, open, skip, startApp, stopApp } from './browser.mjs';
 
-const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
-let browser, server, base, squatter;
-for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel }).catch(() => undefined);
-const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
+before(() => startApp({ portTaken: true })); // ours must move over and open itself
+after(stopApp);
 
-before(async () => {
-  if (skip) return;
-  // Another app is already on the port, listening on every address. Ours must move over and open itself.
-  squatter = createServer((_, response) => response.end('another app'));
-  await new Promise((resolve) => squatter.once('error', resolve).listen(8950, '::', resolve));
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: '8950', CLIENT_BOARD_STATE: folder }) });
-  let output = '';
-  base = await new Promise((resolve, reject) => {
-    const read = (data) => { output += data; const m = /Ready: (\S+)/.exec(output); if (m) resolve(m[1]); };
-    server.stdout.on('data', read);
-    server.stderr.on('data', read);
-    server.on('exit', () => reject(new Error(`npm start stopped:\n${output}`)));
-  });
-});
-after(async () => {
-  await browser?.close();
-  squatter?.close();
-  if (server) { const gone = new Promise((resolve) => server.once('close', resolve)); server.kill('SIGTERM'); await gone; }
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-});
-
-async function open(who, screen = 'leads', options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, ...options });
-  context.setDefaultTimeout(8000);
-  const page = await context.newPage();
-  page.errors = [];
-  page.on('pageerror', (error) => page.errors.push(error.message));
-  await page.goto(`${base}/made-up-login?as=${who}`);
-  await page.goto(`${base}/#${screen}`);
-  await page.locator('h1').waitFor();
-  return page;
-}
 const cardIn = (page, stage, name) => page.locator(`.column[data-stage="${stage}"] .card`, { hasText: name });
 const settled = (page) => page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
 async function drag(page, name, stage) {
@@ -60,14 +22,14 @@ async function drag(page, name, stage) {
 
 test('nobody gets in without signing in', { skip }, async () => {
   for (const path of ['/', '/app.js', '/index.html', '/example-clients.csv', '/api/clients']) assert.equal((await fetch(base + path)).status, 401, path);
-  const page = await (await browser.newContext()).newPage();
+  const page = await newWindow();
   await page.goto(base);
   await page.getByText('Nico Not-On-The-Team').click();
   await page.getByText('is not on this team').waitFor();
 });
 
 test('npm start moves over when another app has the port', { skip }, async () => {
-  assert.notEqual(new URL(base).port, '8950');
+  assert.notEqual(new URL(base).port, String(PORT));
   assert.equal(new URL(base).hostname, '127.0.0.1');
   assert.match(await (await fetch(`${base}/made-up-login`)).text(), /Who are you today/);
 });

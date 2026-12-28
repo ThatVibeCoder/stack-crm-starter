@@ -2,46 +2,65 @@
 import { el, toast } from './ui.js';
 import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
-import { clientsScreen } from './clients.js';
+import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
+import { openRecord } from './form.js';
+import { openFind } from './find.js';
+import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
+import { address, readAddress } from './views.js';
 
 const SCREENS = {
-  leads: ['Leads', boardScreen], clients: ['Clients', clientsScreen], trash: ['Trash', trashScreen],
-  history: ['History', historyScreen], team: ['Team', teamScreen, 'owner'],
+  leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
+  history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
+  trash: { label: 'Trash', open: trashScreen },
 };
-const COPIES = { local: 'On this computer', practice: 'Practice copy' };
 let me;
 
 async function show() {
-  const name = Object.hasOwn(SCREENS, location.hash.slice(1)) ? location.hash.slice(1) : 'leads';
-  if (location.hash !== `#${name}`) { location.replace(`#${name}`); return; }
-  document.getElementById('nav').replaceChildren(...Object.entries(SCREENS)
-    .filter(([, [, , role]]) => !role || role === me.role)
-    .map(([key, [label]]) => el('a', { href: `#${key}`, 'aria-current': key === name ? 'page' : null }, label)));
+  const { name, view } = readAddress(SCREENS);
+  if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
+  markPlace(name, view);
+  document.title = `${SCREENS[name].label} - ${me.account}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
   document.getElementById('main').replaceChildren(box);
-  try { await SCREENS[name][1](box, me); } catch (error) {
+  try { await SCREENS[name].open(box, me, view); } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: show }, 'Try again'));
   }
 }
+
+// Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
+const RELOAD = { leads: reloadBoard, clients: reloadClients, trash: show };
+const catchUp = () => RELOAD[readAddress(SCREENS).name]?.();
+const openPerson = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: catchUp });
+const find = () => openFind(openPerson);
 
 async function start() {
   try { me = await get('/me'); } catch (error) {
     document.getElementById('main').replaceChildren(el('h1', {}, 'Not open'), el('p', {}, error.message));
     return;
   }
-  document.getElementById('account').textContent = me.account;
-  const copy = document.getElementById('copy');
-  copy.textContent = COPIES[me.copy] ?? '';
-  copy.hidden = !COPIES[me.copy];
-  document.getElementById('me').replaceChildren(el('span', {}, me.name),
-    el('a', { href: me.copy === 'local' ? '/made-up-login' : '/cdn-cgi/access/logout' }, me.copy === 'local' ? 'Switch person' : 'Sign out'));
-  addEventListener('hashchange', show);
+  buildSidebar(me, SCREENS, {
+    onFind: find,
+    onAdd: (table) => openPerson(table, {}),
+    onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
+  });
+  addEventListener('hashchange', () => { closeMenu(null); show(); });
+  addEventListener('keydown', (event) => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
+    event.preventDefault();
+    closeMenu();
+    find();
+  });
   // Coming back to this window picks up what others changed.
-  addEventListener('focus', () => { if (location.hash === '#leads') reloadBoard().catch((error) => toast(error.message, true)); });
+  addEventListener('focus', async () => {
+    refreshCounts();
+    if (readAddress(SCREENS).name === 'trash') return; // Empty Trash only deletes what was on screen, so don't change it underneath them
+    try { await catchUp(); } catch (error) { toast(error.message, true); }
+  });
+  refreshCounts();
   await show();
 }
 
