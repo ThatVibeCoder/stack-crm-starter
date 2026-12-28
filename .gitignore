@@ -6,10 +6,36 @@ backups/
 .env.*
 .dev.vars
 .dev.vars.*
-*.csv
+
+# Files that could hold real clients. [cC] matches small and capital letters, because
+# git on some computers treats .CSV and .csv as different. tests/repo.test.mjs checks this list.
+# Full copies from the app, also zipped or half downloaded:
+client-board-*.[jJ][sS][oO][nN]
+client-board-*.[jJ][sS][oO][nN].*
+# Spreadsheets:
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[tT][aA][bB]
+*.[xX][lL][sS]
+*.[xX][lL][sS]?
+*.[xX][lL][tT]
+*.[xX][lL][tT]?
+*.[oO][dD][sS]
+*.[fF][oO][dD][sS]
+*.[oO][tT][sS]
+*.[nN][uU][mM][bB][eE][rR][sS]
+# Zipped files and unfinished downloads:
+*.[zZ][iI][pP]
+*.7[zZ]
+*.[rR][aA][rR]
+*.[tT][aA][rR]
+*.[gG][zZ]
+*.[tT][gG][zZ]
+*.[cC][rR][dD][oO][wW][nN][lL][oO][aA][dD]
+*.[dD][oO][wW][nN][lL][oO][aA][dD]
+*.[pP][aA][rR][tT]
+*.[pP][aA][rR][tT][iI][aA][lL]
+# The app's own made-up example:
 !public/example-clients.csv
-client-board-*.json
-*.xlsx
-*.xls
-*.numbers
+
 .DS_Store
