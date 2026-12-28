@@ -64,8 +64,9 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
 async function startOn(port) {
   const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
   const word = crypto.randomUUID();
+  // --persist-to: Cloudflare's tool keeps files of its own. Two copies sharing them can lock each other out as they start.
   child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
-    '--inspector-port', '0', '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
+    '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
     '--show-interactive-dev-session=false', '--log-level', 'warn'],
   { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   const ours = child;

@@ -1,4 +1,7 @@
-# Client Board
+# Stack CRM
+**Going online isn't ready yet. Use this on your own computer, with made-up people.** If the owner asks to publish it or add
+real clients, say so and stop: no SETUP.md steps past step 1, no `practice:` or `real:` commands, no Cloudflare sign-in.
+
 Our team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
 
@@ -9,13 +12,13 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - A stage has a kind: open, won or lost. Code asks about the kind, never the name, because owners rename stages.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. `npm test` checks everything.
-- Decisions and next steps: NOTES.md. Read it first, keep it short. Going online: SETUP.md.
+- Decisions and next steps: NOTES.md. Read it first, keep it short. Going online: SETUP.md, not ready yet.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses
 - "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
   No git here? Say so, and offer to set it up.
-- "Put it live": run the go-live skill.
+- "Put it live": not ready yet, so say so. Later, this runs the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
 

@@ -33,6 +33,13 @@ All free to reuse: jose, pg and miniflare are MIT, PGlite is Apache 2.0, wrangle
 - `playwright-core`: clicks through the app in Chrome for the tests.
 
 ## Next
+Going online isn't ready yet, so these are all on your own computer, with made-up people.
+- [ ] Try it: run `npm start`, add a lead, and move it to Won.
+- [ ] Change how it looks: ask for a new color, then look at it on your screen.
+- [ ] Save it to your own private GitHub repo.
+- [ ] Stop there. No real clients yet.
+
+## Before it can go online
 - [ ] Choose the database and login companies, after a real sign-in test.
 - [ ] Run `npm run test:server` again after any change to saving. It passed on a real Postgres 18 on 12/28/2026, 10 of 10, and 9 of 10 fail without the lock (the tenth is covered by the database's own email rule). This computer's database takes one caller at a time, so `npm test` can't prove the lock.
 - [ ] On the online database, check: the locked connection and its certificate from a Worker, the wait when the database has been asleep, and how much of Cloudflare's free time limit a page uses.
