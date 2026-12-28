@@ -9,7 +9,7 @@ if (major < 22 || (major === 22 && minor < 12)) {
   console.error(`This needs Node 22.12 or newer. You have ${process.versions.node}. Get the current one at nodejs.org.`);
   process.exit(1);
 }
-if (!['wrangler', 'pg', '@electric-sql/pglite-socket'].every((name) => existsSync(`${root}node_modules/${name}`))) {
+if (!['wrangler', 'pg', '@electric-sql/pglite'].every((name) => existsSync(`${root}node_modules/${name}`))) {
   console.log('First time here, so installing what the app needs...');
   if (spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' }).status !== 0) process.exit(1);
 }

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { ROOT, differences, loadSql } from '../scripts/lib.mjs';
+import { ROOT, differences } from '../scripts/lib.mjs';
 import { openApp } from './helpers.mjs';
 
 let app, owner, staff;
@@ -191,12 +191,15 @@ test('a full copy loads into an empty database and every row matches', async () 
     // Don't take the script's word for it: load the file it wrote and compare with the app's own database.
     const empty = await openApp({ madeUpData: false });
     try {
-      await loadSql(empty.db, readFileSync(join(folder, readdirSync(folder).find((name) => name.endsWith('.sql'))), 'utf8'));
-      const read = async (db, query) => (await db.prepare(query).all()).results;
+      await empty.db.query(readFileSync(join(folder, readdirSync(folder).find((name) => name.endsWith('.sql'))), 'utf8'));
+      const read = async (db, query) => (await db.query(query)).rows;
       for (const query of ['SELECT id, staff_notes FROM clients ORDER BY id', 'SELECT id, client_id, staff_notes FROM leads ORDER BY id',
         "SELECT * FROM activity WHERE action <> 'exported' ORDER BY id", 'SELECT * FROM clients ORDER BY id', 'SELECT * FROM team ORDER BY id']) {
         assert.deepEqual(await read(empty.db, query), await read(app.db, query), query);
       }
+      // The app has to be able to carry on from there: the next history number must be a new one.
+      const added = await (await empty.as('sam@example.com')).post('/clients', { name: 'After the restore' });
+      assert.equal(added.status, 200);
     } finally { await empty.close(); }
     copy.tables.clients.pop();
     writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));

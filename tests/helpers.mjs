@@ -1,9 +1,11 @@
-// Runs the built app, exactly as it would be published, against an empty database in memory.
+// Runs the built app, exactly as it would be published, against its own Postgres in memory.
 // Cloudflare's login is stood in for by a key pair made here, served from the same address the app asks.
 import { readFileSync } from 'node:fs';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
-import { ROOT, loadMigrations, loadSql } from '../scripts/lib.mjs';
+import { ROOT } from '../scripts/lib.mjs';
+import { startDatabase } from '../scripts/local-database.mjs';
+import { migrate } from '../scripts/migrate.mjs';
 
 export const TEAM = 'https://made-up-team.cloudflareaccess.com';
 export const AUD = 'a'.repeat(64);
@@ -18,19 +20,31 @@ export async function token(email, { claims = {}, key = keys.privateKey, kid = '
   return jwt.sign(key);
 }
 
+// Each kind of starting database is made once per test file. Every test then gets its own copy, which is quicker.
+const starts = {};
+async function newDatabase(copy, madeUpData) {
+  const from = await (starts[`${copy} ${madeUpData}`] ??= (async () => {
+    const first = await startDatabase();
+    await migrate(first.db, copy);
+    if (madeUpData) await first.db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+    const saved = await first.copy();
+    await first.close();
+    return saved;
+  })());
+  return startDatabase({ from });
+}
+
 export async function openApp({ folder = 'practice', entry = 'index.js', vars = {}, madeUpData = true, certs = () => Response.json({ keys: [publicKey] }) } = {}) {
+  const database = await newDatabase(vars.COPY ?? 'practice', madeUpData);
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: [{ type: 'ESModule', path: 'app.js', contents: readFileSync(`${ROOT}.tmp/${folder}/${entry}`, 'utf8') }],
     compatibilityDate: '2026-12-01',
-    d1Databases: ['DB'],
-    bindings: { COPY: 'practice', TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, ...vars },
+    compatibilityFlags: ['nodejs_compat'],
+    bindings: { COPY: 'practice', TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, DATABASE_URL: database.url, ...vars },
     serviceBindings: { ASSETS: () => new Response('a page') },
     outboundService: (request) => (request.url === `${TEAM}/cdn-cgi/access/certs` ? certs() : new Response('no', { status: 500 })),
   }));
-  const db = await mf.getD1Database('DB');
-  await loadMigrations(db);
-  if (madeUpData) await loadSql(db, readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
-
+  const { db } = database;
   const raw = (path, options = {}) => mf.dispatchFetch(`https://app.example${path}`, options);
   const as = async (email) => {
     const jwt = await token(email);
@@ -44,7 +58,7 @@ export async function openApp({ folder = 'practice', entry = 'index.js', vars = 
     };
     return { get: call('GET'), post: call('POST'), patch: call('PATCH') };
   };
-  return { mf, db, raw, as, owner: await as('olive@example.com'), staff: await as('sam@example.com'), close: () => mf.dispose() };
+  return { mf, db, raw, as, owner: await as('olive@example.com'), staff: await as('sam@example.com'), close: async () => { await mf.dispose(); await database.close(); } };
 }
 
 // A second business in the same database, to prove the two can't see each other.

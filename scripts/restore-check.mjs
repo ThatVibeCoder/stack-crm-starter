@@ -3,8 +3,9 @@
 // the file came back the same. It can't know about someone who was never in the file, so it also
 // prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an empty database online.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { ROOT, differences, loadMigrations, loadSql } from './lib.mjs';
+import { ROOT, differences } from './lib.mjs';
+import { startDatabase } from './local-database.mjs';
+import { migrate } from './migrate.mjs';
 
 const TABLES = ['accounts', 'team', 'clients', 'leads', 'activity']; // in the order they depend on each other
 const file = process.argv[2];
@@ -26,16 +27,20 @@ const lines = TABLES.flatMap((table) => copy.tables[table].map((row) => {
   if (!columns.every((name) => /^[a-z_]+$/.test(name))) throw new Error(`Strange column name in ${table}.`);
   return `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map((name) => quote(row[name])).join(', ')});`;
 }));
+// The rows bring their own history numbers, so tell the database where to carry on from.
+const lastLine = copy.tables.activity.reduce((most, row) => Math.max(most, row.id), 0);
+if (!Number.isSafeInteger(lastLine)) stop('This file is incomplete. Missing or damaged: activity.');
+lines.push(`ALTER TABLE activity ALTER COLUMN id RESTART WITH ${lastLine + 1};`);
 const sql = `${lines.join('\n')}\n`;
 
-const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch: () => new Response() }', d1Databases: ['DB'], compatibilityDate: '2026-12-01' }));
+const database = await startDatabase();
 let failed = false;
 try {
-  const db = await mf.getD1Database('DB');
-  await loadMigrations(db);
-  await loadSql(db, sql);
+  const { db } = database;
+  await migrate(db, 'local');
+  await db.query(sql);
   for (const table of TABLES) {
-    const { results } = await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
+    const { rows: results } = await db.query(`SELECT * FROM ${table} ORDER BY id`);
     const wrong = differences(copy.tables[table], results);
     if (results.length !== copy.counts[table]) wrong.push('the number of rows is different');
     const same = !wrong.length;
@@ -43,7 +48,7 @@ try {
     console.log(`${same ? 'OK  ' : 'BAD '} ${table}: ${copy.counts[table]} in the file, ${results.length} restored${same ? ', every field the same' : ''}`);
     for (const line of wrong.slice(0, 10)) console.log(`     ${line}`);
   }
-} finally { await mf.dispose(); }
+} finally { await database.close(); }
 if (failed) { console.error('The restore does not match the file.'); process.exit(1); }
 
 const folder = process.env.CLIENT_BOARD_BACKUPS ?? `${ROOT}backups`;
