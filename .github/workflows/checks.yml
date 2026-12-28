@@ -1,5 +1,5 @@
 # Runs `npm test` on GitHub's computers.
-# Every pull request: Linux only, about 1 cent each time, taken from GitHub's free monthly amount.
+# Every pull request: Linux only, 1 to 3 cents each time, taken from GitHub's free monthly amount.
 # Windows and Mac too: GitHub > Actions > Checks > Run workflow. Mac costs 10 times as much as Linux, so it runs once.
 # It has no passwords or keys, can only read the code, and puts nothing online.
 name: Checks
