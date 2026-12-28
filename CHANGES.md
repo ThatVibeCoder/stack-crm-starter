@@ -1,6 +1,8 @@
-# Changes
-Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
-folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
+# Changes to the template
+Newest first. What you changed in your own copy goes in NOTES.md.
+
+Your copy doesn't update itself. Once there are numbered versions, say "update the app" and Claude or Codex brings in the newest one,
+keeping your own changes.
 
 ## 1. A menu down the side (December 28, 2026)
 - The menu moved from the top to the side. It folds to icons, and slides in on a phone.
