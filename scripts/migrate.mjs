@@ -14,28 +14,62 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/changes.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
-    const found = takesAway(readFileSync(`${FOLDER}/${name}`, 'utf8'));
+    const found = takesAway(readFileSync(`${FOLDER}/${name}`, 'utf8'), ALSO_ALLOWED[name]);
     if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. Nothing was changed.`);
   }
 }
 
-// The first thing in a database change that could break the app from before it, or lose data. Undefined if it only adds.
-// This catches accidents. It can't catch everything, so someone still reads each change.
-export function takesAway(sql) {
-  const plain = onlyCode(sql).replace(/\s+/g, ' ');
-  const found = /\b(DROP|RENAME|TRUNCATE|MERGE|(?<!\bON )(UPDATE|DELETE)|ALTER COLUMN|SET NOT NULL)\b/i.exec(plain)?.[0];
-  if (found) return found;
-  // The app from before doesn't know the new column, so it can't fill it in.
-  let clauses = plain;
-  while (/\([^()]*\)/.test(clauses)) clauses = clauses.replace(/\([^()]*\)/g, '');
-  return clauses.split(/[,;]/).find((clause) => /\bADD (?!CONSTRAINT|CHECK|UNIQUE|FOREIGN|PRIMARY).*\bNOT NULL\b/i.test(clause) && !/\b(DEFAULT|GENERATED)\b/i.test(clause))?.trim();
+// The only statements a database change may use, because they only add. This names what is allowed, not what isn't: a list of
+// bad words can always be got around. It can't judge what a change is for, so someone still reads each one.
+const NAME = '[a-z_][a-z0-9_]*';
+const TYPE = '(TEXT|INTEGER|BIGINT|BOOLEAN|DOUBLE PRECISION|NUMERIC ?\\( ?\\d+ ?(, ?\\d+ ?)?\\))';
+const VALUE = "('\\d+'|-?\\d+(\\.\\d+)?|TRUE|FALSE)"; // words in quotes are a number here, see readStatements()
+// NOT NULL only with a DEFAULT: the app from before doesn't know the column, so it can't fill it in.
+const COLUMN = `ADD COLUMN ${NAME} ${TYPE}( (NOT NULL )?DEFAULT ${VALUE}| DEFAULT ${VALUE} NOT NULL)?`;
+const KEY = `${NAME}( ASC| DESC)?`;
+const ONLY_ADDS = [
+  `ALTER TABLE ${NAME} ${COLUMN}( ?, ?${COLUMN})*`,
+  `ALTER TABLE ${NAME} ENABLE ROW LEVEL SECURITY`, // every new table needs it: see the end of 0001_start.sql
+  `CREATE INDEX ${NAME} ON ${NAME} ?\\( ?${KEY}( ?, ?${KEY})* ?\\)`,
+].map((one) => new RegExp(`^${one}$`, 'i'));
+const NEW_TABLE = new RegExp(`^CREATE TABLE ${NAME} ?(\\(.*\\))$`, 'i'); // what is in the brackets is about a table nobody uses yet
+
+// A change of our own that needs more: the whole statement, word for word, and why nobody loses anything by it.
+//   '0009_example.sql': [{ statement: "UPDATE ...", why: '...' }],
+const ALSO_ALLOWED = {};
+
+// The first thing in a database change that isn't allowed. Undefined if there is nothing.
+export function takesAway(sql, also = []) {
+  const { statements, hides } = readStatements(sql);
+  if (hides) return hides;
+  const named = also.map(({ statement }) => readStatements(statement).statements[0]?.words);
+  return statements.find(({ plain, words }) => !ONLY_ADDS.some((allowed) => allowed.test(plain)) && !oneBracket(NEW_TABLE.exec(plain)?.[1]) && !named.includes(words))?.words.slice(0, 80);
 }
 
-// The same SQL without its comments and without the words inside quotes. Read from the start, one piece at a time, because
-// a quote can hold what looks like a comment, and the other way round. What is between $$ and $$ can be code, so it stays.
-function onlyCode(sql) {
-  return sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<!\w)E'(?:[^'\\]|''|\\[\s\S])*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|(?<!\w)\$(\w*)\$([\s\S]*?)\$\1\$/gi,
-    (piece, _, code) => (code !== undefined ? ` ${onlyCode(code)} ` : piece[0] === '-' || piece[0] === '/' ? ' ' : piece[0] === '"' ? 'quoted' : "''"));
+// Splits a file into its statements, without comments. `plain` has a number for each piece of quoted text, `words` has the text.
+// It reads from the start, one piece at a time, because a quote can hold what looks like a comment, and the other way round.
+// `hides` is the first thing that could hide code from this reader: $$, a comment inside a comment, or an unusual quote.
+function readStatements(sql) {
+  const quotes = [];
+  let hides;
+  const plain = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|[\w&]'|'(?:[^']|'')*'|["'$\\]|\/\*/g, (piece) => {
+    if (piece.startsWith('--') || (piece.length > 2 && piece.startsWith('/*') && !piece.includes('/*', 2))) return ' ';
+    if (piece.length > 1 && piece.startsWith("'") && !piece.includes('\\')) return `'${quotes.push(piece) - 1}'`;
+    hides ??= piece.slice(0, 80);
+    return ' ';
+  });
+  const statements = plain.split(';').map((one) => one.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .map((one) => ({ plain: one, words: one.replace(/'(\d+)'/g, (_, number) => quotes[number]) }));
+  return { statements, hides };
+}
+
+// Is this one pair of brackets, with everything inside it?
+function oneBracket(text = '') {
+  let open = 0;
+  return [...text].every((letter, place) => {
+    open += { '(': 1, ')': -1 }[letter] ?? 0;
+    return open > 0 || place === text.length - 1;
+  }) && text !== '' && open === 0;
 }
 
 export async function pending(db, folder = FOLDER) {

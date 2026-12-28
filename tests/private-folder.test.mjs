@@ -59,6 +59,17 @@ test('the restore check puts its file there too, and leaves nothing in the app\'
   assert.deepEqual(inside(join(ROOT, 'backups')), was);
 });
 
+test('a Mac folder that was shared with others is closed to them', { skip: process.platform !== 'darwin' && 'only a Mac keeps this list' }, () => {
+  const shared = join(home, 'shared');
+  mkdirSync(shared);
+  const list = (path) => spawnSync('/bin/ls', ['-lde', path], { encoding: 'utf8' }).stdout.trim().split('\n').length - 1;
+  assert.equal(spawnSync('/bin/chmod', ['+a', 'everyone allow list,search,read,file_inherit,directory_inherit', shared]).status, 0);
+  assert.equal(list(shared), 1, 'it is shared, so this test means something');
+  const file = keep({ CLIENT_BOARD_BACKUPS: shared });
+  assert.equal(readFileSync(file, 'utf8'), 'Robin', file);
+  assert.deepEqual([list(shared), list(file)], [0, 0]);
+});
+
 test('a drive that says yes to making it private, but does not do it, gets nothing', () => {
   // A USB stick can be like this. The stand-in below is loaded first, and makes the change look done without doing it.
   const drive = join(home, 'usb-stick');
@@ -89,7 +100,7 @@ test('it is never saved inside the app\'s folder, not even through a shortcut', 
 test('nothing else in the scripts writes real clients anywhere', () => {
   const online = readFileSync(`${ROOT}scripts/online.mjs`, 'utf8');
   const restore = readFileSync(`${ROOT}scripts/restore-check.mjs`, 'utf8');
-  assert.deepEqual(online.match(/writeFileSync\(.*/g), ['writeFileSync(CHECKED, JSON.stringify(CHANGES));']);
+  assert.deepEqual(online.match(/writeFileSync\(.*/g), ["writeFileSync(`${NOTES}${note}`, '');", 'writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, seen }));']);
   assert.doesNotMatch(restore, /writeFileSync/);
   for (const text of [online, restore]) assert.match(text, /keepPrivate\(/);
 });

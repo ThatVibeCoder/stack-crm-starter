@@ -1,11 +1,18 @@
 // Runs the built app, exactly as it would be published, against its own Postgres in memory.
 // Cloudflare's login is stood in for by a key pair made here, served from the same address the app asks.
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 import { ROOT } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { migrate } from '../scripts/migrate.mjs';
+
+// Commands the tests run may not leave anything in the app's own .online folder: a real publish runs the tests first.
+const notes = mkdtempSync(join(tmpdir(), 'client-board-notes-'));
+process.env.CLIENT_BOARD_ONLINE = `${notes}/`;
+process.on('exit', () => rmSync(notes, { recursive: true, force: true }));
 
 export const TEAM = 'https://made-up-team.cloudflareaccess.com';
 export const AUD = 'a'.repeat(64);

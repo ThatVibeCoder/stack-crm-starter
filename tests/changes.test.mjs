@@ -154,12 +154,21 @@ test('the check comes before anyone\'s data is read, and if it fails the app is 
 
 test('a database change may only add, so the app from before it keeps working', () => {
   for (const sql of ['ALTER TABLE leads DROP COLUMN email', 'alter table leads\n  rename column email to mail', 'DELETE FROM leads', 'TRUNCATE activity', 'ALTER TABLE leads ALTER COLUMN position TYPE REAL',
-    'ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL', 'ALTER TABLE leads ADD phone TEXT, ADD COLUMN size NUMERIC(10, 2) NOT NULL',
-    "UPDATE clients SET staff_notes = ''", 'DELETE\nFROM leads', 'INSERT INTO team (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET role = 1',
-    "INSERT INTO notes (words) VALUES ('a -- b'); DROP TABLE leads", "INSERT INTO notes (words) VALUES (E'it\\'s -- b'); DROP TABLE leads", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads',
-    "INSERT INTO notes (words) VALUES ('/*'); DROP TABLE leads; INSERT INTO notes (words) VALUES ('*/')", "/* it's */ DROP TABLE leads; -- it's", 'DO $$ BEGIN UPDATE leads SET value = 0; END $$', "DO $a$ BEGIN DROP TABLE leads; END $a$"]) assert.ok(takesAway(sql), sql);
-  for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email', "INSERT INTO stages (name) VALUES ('DROP it; ADD x NOT NULL')",
-    'CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)', 'CREATE INDEX leads_phone ON leads (phone)', "INSERT INTO notes (words) VALUES ('it''s -- UPDATE'), (E'don\\'t DROP')", 'ALTER TABLE leads ADD COLUMN "update" TEXT', '/* DELETE */ CREATE TABLE a (b TEXT REFERENCES c (d) ON DELETE CASCADE ON UPDATE CASCADE)']) assert.equal(takesAway(sql), undefined, sql);
+    'ALTER TABLE leads ALTER value TYPE NUMERIC USING 0', 'ALTER TABLE leads DISABLE ROW LEVEL SECURITY', "UPDATE clients SET staff_notes = ''", 'DELETE\nFROM leads',
+    'ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL', 'ALTER TABLE leads ADD phone TEXT, ADD COLUMN size NUMERIC(10, 2) NOT NULL', 'ALTER TABLE leads ADD COLUMN phone TEXT, DROP COLUMN email',
+    'ALTER TABLE leads ADD COLUMN phone TEXT DEFAULT wipe_leads()', 'ALTER TABLE leads ADD COLUMN phone TEXT UNIQUE', 'ALTER TABLE leads ADD COLUMN phone TEXT CHECK (wipe_leads())',
+    'CREATE TABLE copy AS SELECT * FROM leads', 'CREATE TABLE a (b TEXT) INHERITS (leads)', 'CREATE TABLE a (b TEXT) AS (SELECT 1)', 'CREATE UNIQUE INDEX one ON leads (email)', 'CREATE INDEX one ON leads (wipe_leads(email))',
+    'CREATE FUNCTION a() RETURNS TRIGGER LANGUAGE sql', 'GRANT ALL ON leads TO PUBLIC', 'SELECT wipe_leads()', 'COMMIT', "INSERT INTO team (id) VALUES ('x')",
+    "DO $$ BEGIN EXECUTE 'DELETE FROM leads'; END $$", "DO 'BEGIN DELETE FROM leads; END'", 'DO $a$ BEGIN DROP TABLE leads; END $a$',
+    '/* a /* b */ DELETE FROM leads; -- */', '/* a /* b */ */ DELETE FROM leads', "CREATE TABLE a (b TEXT DEFAULT 'x -- y'); DROP TABLE leads", "CREATE TABLE a (b TEXT DEFAULT '/*'); DROP TABLE leads; CREATE TABLE c (b TEXT DEFAULT '*/')",
+    "CREATE TABLE a (b TEXT DEFAULT E'\\'); DROP TABLE leads; --')", "CREATE TABLE a (b TEXT DEFAULT '\\'); DROP TABLE leads; --')", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads', "/* it's */ DROP TABLE leads; -- it's", "CREATE TABLE a (b TEXT DEFAULT 'never closed)"]) assert.ok(takesAway(sql), sql);
+  for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", "alter table leads\n  add column phone text default 'DROP; it''s -- fine' not null;", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email',
+    'ALTER TABLE leads ADD COLUMN size NUMERIC(10, 2) NOT NULL DEFAULT 0, ADD COLUMN big BOOLEAN DEFAULT FALSE', 'CREATE INDEX leads_phone ON leads (phone, id DESC)', '/* DELETE */ ALTER TABLE tags ENABLE ROW LEVEL SECURITY',
+    "CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql), undefined, sql);
+  // One of our own that needs more is named, word for word. That lets through nothing else.
+  const also = [{ statement: "UPDATE leads SET source = 'Web' WHERE source = 'web'", why: 'the same word' }];
+  assert.equal(takesAway("UPDATE leads\n SET source = 'Web' WHERE source = 'web';", also), undefined);
+  for (const sql of ["UPDATE leads SET source = 'Web'", "UPDATE leads SET source = 'Web' WHERE source = 'other'", "UPDATE leads SET source = 'Web' WHERE source = 'web'; DELETE FROM leads"]) assert.ok(takesAway(sql, also), sql);
 });
 
 test('a change that is missing from the app\'s list, or only on the list, stops everything', () => {
