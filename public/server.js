@@ -8,23 +8,6 @@ export class ServerError extends Error {
   }
 }
 
-// STAND-IN, until the screens use stage ids themselves. The server speaks in ids ({ stage_id }, and stages with a kind);
-// these screens still speak in names. This translates both ways, so no other screen file had to change.
-let stages = [];
-const withName = (record) => (record?.stage_id ? { ...record, stage: stages.find((stage) => stage.id === record.stage_id)?.name } : record);
-function toNames(path, data) {
-  if (path === '/me' && data?.stages) { stages = data.stages; return { ...data, account: data.account.name, stages: stages.map((stage) => stage.name) }; }
-  if (Array.isArray(data)) return data.map(withName);
-  if (data?.items) return { ...data, items: data.items.map(withName) };
-  return data?.current ? { ...data, current: withName(data.current) } : withName(data);
-}
-function toIds(body) {
-  if (body?.changes) return { ...body, changes: toIds(body.changes) };
-  if (!body?.stage) return body;
-  const { stage: name, ...rest } = body;
-  return { ...rest, stage_id: stages.find((stage) => stage.name === name)?.id };
-}
-
 // Saves on their way right now, and how many have started or finished so far.
 const sending = new Set();
 let changes = 0;
@@ -58,7 +41,7 @@ async function send(method, path, body) {
       redirect: 'manual',
       signal: AbortSignal.timeout(20_000),
       headers: body ? { 'content-type': 'application/json', 'x-client-board': '1' } : {},
-      body: body && JSON.stringify(toIds(body)),
+      body: body && JSON.stringify(body),
     });
   } catch {
     throw new ServerError("Couldn't reach the app. Check your internet and try again.", 0);
@@ -66,7 +49,7 @@ async function send(method, path, body) {
   if (response.type === 'opaqueredirect' || response.status === 401) {
     throw new ServerError('Your sign-in ran out. Refresh the page to sign in again.', 401);
   }
-  const data = toNames(path, await response.json().catch(() => null));
+  const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw new ServerError(data?.error ?? "The app didn't answer properly. Refresh and check before trying again.", response.status, data ?? {});
   }

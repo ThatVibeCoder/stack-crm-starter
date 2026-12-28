@@ -8,11 +8,11 @@ import { PORT, base, newWindow, open, skip, startApp, stopApp } from './browser.
 before(() => startApp({ portTaken: true })); // ours must move over and open itself
 after(stopApp);
 
-const cardIn = (page, stage, name) => page.locator(`.column[data-stage="${stage}"] .card`, { hasText: name });
+const cardIn = (page, stage, name) => page.locator(`.column[aria-label="${stage}"] .card`, { hasText: name });
 const settled = (page) => page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
 async function drag(page, name, stage) {
   const from = await page.locator('.card', { hasText: name }).boundingBox();
-  const to = await page.locator(`.column[data-stage="${stage}"]`).boundingBox();
+  const to = await page.locator(`.column[aria-label="${stage}"]`).boundingBox();
   await page.mouse.move(from.x + 40, from.y + 20);
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 30, { steps: 3 });
@@ -177,7 +177,7 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   await send('touchStart', x, y);
   for (; x < 375; x += 8) await send('touchMove', x, y);
   await send('touchMove', 375, y); // hold at the edge until the board has scrolled to a column that started off screen
-  await page.waitForFunction(() => document.querySelector('.column.over')?.dataset.stage === 'Proposal');
+  await page.waitForFunction(() => document.querySelector('.column.over')?.ariaLabel === 'Proposal');
   await send('touchEnd');
   await cardIn(page, 'Proposal', 'Finn Abbott').waitFor();
   await settled(page);

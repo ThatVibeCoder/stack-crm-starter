@@ -1,6 +1,7 @@
 // "Find anyone": looks through every lead and client from any screen.
 import { el, plain, toast } from './ui.js';
 import { get } from './server.js';
+import { stageOf } from './stages.js';
 
 const MOST = 12;
 const digits = (text) => text.replace(/\D/g, '');
@@ -46,7 +47,7 @@ export function openFind(openPerson) {
     shown = all.slice(0, MOST);
     list.replaceChildren(...shown.map((person, index) => el('div', { id: `found-${index}`, role: 'option', onclick: () => pick(person) },
       el('span', { class: 'who' }, el('strong', {}, person.record.name), el('span', {}, person.record.business || person.record.email)),
-      el('span', { class: 'kind' }, person.table === 'leads' ? `Lead, ${person.record.stage}` : `Client, ${person.record.status}`))));
+      el('span', { class: 'kind' }, person.table === 'leads' ? `Lead, ${stageOf(person.record).name}` : `Client, ${person.record.status}`))));
     note.textContent = !people ? 'Opening...' : !words ? 'Start typing to look through your leads and clients.' : !all.length ? 'Nobody matches that.' : all.length > MOST ? `${all.length - MOST} more. Keep typing to narrow it down.` : '';
     mark();
   }

@@ -10,6 +10,7 @@ import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
 import { address, readAddress } from './views.js';
+import { setStages } from './stages.js';
 
 const SCREENS = {
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
@@ -22,7 +23,7 @@ async function show() {
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
   markPlace(name, view);
-  document.title = `${SCREENS[name].label} - ${me.account}`;
+  document.title = `${SCREENS[name].label} - ${me.account.name}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
   document.getElementById('main').replaceChildren(box);
@@ -42,6 +43,7 @@ async function start() {
     document.getElementById('main').replaceChildren(el('h1', {}, 'Not open'), el('p', {}, error.message));
     return;
   }
+  setStages(me.stages);
   buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),

@@ -4,6 +4,7 @@ import { getFresh, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
+import { stageOf } from './stages.js';
 
 let leads = [];
 let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
@@ -46,14 +47,14 @@ function render() {
   board.scrollLeft = scroll;
 }
 
-const visible = (stage) => inStage(stage).filter((lead) => !view || view.has(lead));
-const inStage = (stage) => leads.filter((lead) => lead.stage === stage).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+const visible = (stageId) => inStage(stageId).filter((lead) => !view || view.has(lead));
+const inStage = (stageId) => leads.filter((lead) => lead.stage_id === stageId).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
 
 function column(stage) {
-  const cards = visible(stage);
-  return el('section', { class: `column ${stage.toLowerCase()}`, 'data-stage': stage, 'aria-label': stage },
-    el('h2', {}, stage, el('span', {}, String(cards.length))),
-    el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage === 'Won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
+  const cards = visible(stage.id);
+  return el('section', { class: `column ${stage.color}`, 'data-stage': stage.id, 'aria-label': stage.name },
+    el('h2', {}, el('strong', {}, stage.name), el('span', {}, String(cards.length))),
+    el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage.kind === 'won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
 }
 
 function card(lead) {
@@ -120,7 +121,7 @@ function pickUp(event, node, lead) {
     if (!target) return;
     const others = [...target.querySelectorAll('.card')].filter((other) => other !== node);
     const below = others.find((other) => { const r = other.getBoundingClientRect(); return at.y < r.top + r.height / 2; });
-    spot = { stage: target.dataset.stage, before: below?.dataset.id ?? null };
+    spot = { stageId: target.dataset.stage, before: below?.dataset.id ?? null };
     if (below) below.before(slot); else target.querySelector('.cards').append(slot);
     columns.forEach((c) => c.classList.toggle('over', c === target));
   }
@@ -158,27 +159,27 @@ function pickUp(event, node, lead) {
   for (const [type, run] of Object.entries(handlers)) addEventListener(type, run);
 }
 
-async function drop(lead, { stage, before }) {
-  const column = inStage(stage).filter((other) => other.id !== lead.id);
+async function drop(lead, { stageId, before }) {
+  const column = inStage(stageId).filter((other) => other.id !== lead.id);
   const index = before ? column.findIndex((other) => other.id === before) : column.length;
-  const neighbors = visible(lead.stage);
+  const neighbors = visible(lead.stage_id);
   const wasNext = neighbors[neighbors.findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
-  if (stage === lead.stage && before === wasNext) { render(); return; } // dropped where it started
+  if (stageId === lead.stage_id && before === wasNext) { render(); return; } // dropped where it started
 
   const low = column[index - 1]?.position ?? (column[index]?.position ?? 1024) - 1024;
   const high = column[index]?.position ?? low + 2048;
   const put = (id, version) => { leads = leads.map((other) => (other.id === id ? version : other)); };
-  put(lead.id, { ...lead, stage, position: (low + high) / 2 });
+  put(lead.id, { ...lead, stage_id: stageId, position: (low + high) / 2 });
   saving.add(lead.id);
   render();
   try {
-    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stage === lead.stage ? {} : { stage }, before_id: before });
+    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stageId === lead.stage_id ? {} : { stage_id: stageId }, before_id: before });
     put(lead.id, saved);
     // In a shortcut, a card that no longer fits leaves the screen, so say where it went.
-    sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${saved.stage} now.` : undefined);
+    sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${stageOf(saved).name} now.` : undefined);
   } catch (error) {
     put(lead.id, lead);
-    toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);
+    toast(`${lead.name} went back to ${stageOf(lead).name}. ${error.message}`, true);
     // Show what is really saved, in case someone else moved it or the answer got lost on the way.
     reload().catch(() => {});
   } finally {

@@ -4,6 +4,7 @@ import { patch, post } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { savedMessage } from './views.js';
+import { stageOf } from './stages.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -14,7 +15,8 @@ const CLIENT_FIELDS = [
 ];
 const LEAD_FIELDS = (stages, isNew) => [
   ['name', 'Name', 'text', { required: true }], ['email', 'Email', 'email'],
-  ['stage', 'Stage', 'select', { options: isNew ? stages.filter((stage) => stage !== 'Won') : stages }], ['value', 'Value in dollars', 'number'],
+  // A new lead can't start as won: winning it is what makes the client.
+  ['stage_id', 'Stage', 'select', { options: stages.filter((stage) => !isNew || stage.kind !== 'won').map(({ id, name }) => [id, name]) }], ['value', 'Value in dollars', 'number'],
   ['source', 'Where they came from'], ['next_step_date', 'Next step date', 'date'],
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
@@ -29,10 +31,10 @@ export function openRecord(table, record, { stages, onSaved }) {
 
   const grid = el('div', { class: 'grid' }, fields.map(([key, label, type = 'text', options = {}]) => {
     const props = { id: `field-${key}`, name: key, required: options.required, autocomplete: 'off' };
-    if (type === 'select') inputs[key] = el('select', props, options.options.map((choice) => el('option', { value: choice }, choice)));
+    if (type === 'select') inputs[key] = el('select', props, options.options.map((choice) => { const [value, words] = [choice].flat(); return el('option', { value }, words ?? value); }));
     else if (type === 'textarea') inputs[key] = el('textarea', { ...props, rows: 4 });
     else inputs[key] = el('input', { ...props, type, min: type === 'number' ? 0 : null, step: type === 'number' ? '0.01' : null });
-    inputs[key].value = record[key] ?? (key === 'value' ? 0 : key === 'status' ? 'Active' : key === 'stage' ? 'New' : '');
+    inputs[key].value = record[key] ?? (key === 'value' ? 0 : key === 'status' ? 'Active' : key === 'stage_id' ? stages.find((stage) => stage.kind === 'open').id : '');
     return el('label', { class: options.wide ? 'wide' : '' }, el('span', {}, label), inputs[key]);
   }));
 
@@ -62,7 +64,7 @@ export function openRecord(table, record, { stages, onSaved }) {
     warning.replaceChildren(
       el('strong', {}, error.message),
       el('p', {}, 'What is saved now:'),
-      el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${error.current[key] || 'empty'}`))),
+      el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${(key === 'stage_id' ? stageOf(error.current).name : error.current[key]) || 'empty'}`))),
       el('div', { class: 'actions' },
         button('Use the saved version', () => openRecord(table, error.current, { stages, onSaved })),
         // Only sends the boxes this person changed, so the other person's other changes stay.

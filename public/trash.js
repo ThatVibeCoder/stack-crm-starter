@@ -1,5 +1,6 @@
 import { ask, button, el, heading, moment, toast } from './ui.js';
 import { get, post } from './server.js';
+import { stageOf } from './stages.js';
 
 export async function trashScreen(main, me) {
   const { items } = await get('/trash');
@@ -15,7 +16,7 @@ export async function trashScreen(main, me) {
         await again();
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
-      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${item.stage}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
+      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
       el('span', { class: 'actions' },
         isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever, 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });

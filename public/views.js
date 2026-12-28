@@ -1,11 +1,12 @@
 // The shortcuts under Leads and Clients. The menu counts them and the screens show them,
 // from the same rule, so a count always matches its list.
 import { today } from './ui.js';
+import { stageOf } from './stages.js';
 
 const DUE_DAYS = 7;
 const RENEW_DAYS = 60;
 
-export const inPlay = (lead) => !['Won', 'Lost'].includes(lead.stage);
+export const inPlay = (lead) => stageOf(lead).kind === 'open';
 
 function inDays(count) {
   const date = new Date();

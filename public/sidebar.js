@@ -56,8 +56,8 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
-      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account}. ${copy}` : me.account }, letter(me.account)),
-      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account), copy && el('span', { class: 'copy' }, copy)), fold),
+      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account.name}. ${copy}` : me.account.name }, letter(me.account.name)),
+      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
     el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
@@ -69,7 +69,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
-    el('span', { class: 'names' }, el('strong', {}, me.account), copy && el('span', { class: 'copy' }, copy)),
+    el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)),
     el('button', { type: 'button', 'aria-label': 'Find anyone', onclick: onFind }, icon('find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.

@@ -1,11 +1,13 @@
 // Starts the app with a fresh database and opens it in the Chrome or Edge on this computer, for the screen tests.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
+import { startDatabase } from '../scripts/local-database.mjs';
+import { migrate } from '../scripts/migrate.mjs';
 
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
@@ -20,8 +22,15 @@ const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
 // When the test runner's time limit stops this file, stop at once. Playwright's own way waits for Chrome, which may be the thing that is stuck.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGTERM'); process.exit(1); });
 
-export async function startApp({ portTaken = false } = {}) {
+// `sql` changes the made-up data before the app first opens, for what no screen can do yet, such as renaming a stage.
+export async function startApp({ portTaken = false, sql } = {}) {
   if (skip) return;
+  if (sql) {
+    const { db, close } = await startDatabase({ folder: join(folder, 'data') });
+    await migrate(db, 'local');
+    for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
+    await close();
+  }
   if (portTaken) { // another app has the port, listening on every address
     otherApp = createServer((_, response) => response.end('another app'));
     await new Promise((resolve) => otherApp.once('error', resolve).listen(PORT, '::', resolve));

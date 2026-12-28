@@ -63,7 +63,7 @@ test('drag inside a shortcut: a click-sized drop changes nothing, and a closed l
   await page.mouse.up();
   await page.waitForTimeout(400);
   assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).position, lead.position);
-  const lost = await page.locator('.column[data-stage="Lost"]').boundingBox();
+  const lost = await page.locator('.column[aria-label="Lost"]').boundingBox();
   await page.mouse.move(box.x + 40, box.y + 20);
   await page.mouse.down();
   await page.mouse.move(lost.x + lost.width / 2, lost.y + 200, { steps: 8 });
