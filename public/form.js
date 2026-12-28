@@ -1,8 +1,9 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, closeDialog, el, openDialog, toast } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, el, openDialog, toast } from './ui.js';
 import { patch, post } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
+import { savedMessage } from './views.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -46,8 +47,8 @@ export function openRecord(table, record, { stages, onSaved }) {
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
       closeDialog();
-      sayWhatHappened(saved, 'Saved.');
-      await onSaved(saved);
+      sayWhatHappened(saved, savedMessage(table, saved));
+      await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
       if (!error.current) throw error;
       const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
@@ -82,7 +83,7 @@ export function openRecord(table, record, { stages, onSaved }) {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
       closeDialog();
       toast(`${record.name} is in Trash. You can restore it there.`);
-      await onSaved(null);
+      await catchUpAfterSave(() => onSaved(null));
     }, 'danger-text'),
     el('span', { class: 'push' }), submit));
 

@@ -22,11 +22,15 @@
 - Agents don't publish practice either: it is the same Cloudflare account as real. A real publish stops if another Cloudflare sign-in is on the computer.
 - Backups go in `client-board-backups` in the owner's home folder, never the app's folder, which gets zipped, shared and read by agents.
 - Plain JavaScript, no framework and no build step, so there is less to update.
+- The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
+- The menu counts by asking for the leads and clients lists again after each save. Fine for a few hundred people. Count on the server if it ever feels slow.
+- The menu's colors are all at the top of its part of `public/styles.css`.
 
 ## Packages, and why
+All free to reuse: jose, pg and miniflare are MIT, PGlite is Apache 2.0, wrangler is MIT or Apache 2.0, playwright-core is Apache 2.0. The icons are our own.
 - `jose`: checks the login token. It is the one Cloudflare's own guide uses. It goes online.
-- `pg` (MIT): the ordinary Postgres driver, so any Postgres works. It goes online.
-- `@electric-sql/pglite` (Apache 2.0): real Postgres for this computer and the tests, with no account or install. Its own socket package mixed up callers asking at the same moment, so `scripts/local-database.mjs` does that part.
+- `pg`: the ordinary Postgres driver, so any Postgres works. It goes online.
+- `@electric-sql/pglite`: real Postgres for this computer and the tests, with no account or install. Its own socket package mixed up callers asking at the same moment, so `scripts/local-database.mjs` does that part.
 - `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
 - Not `cf`, Cloudflare's newer tool. It picks a database by a long id and goes online by default, so it can't be told to leave the real copy alone.
 - `miniflare`: runs the built app for the tests, the way Cloudflare does. It comes with wrangler, so keep the two matched.
