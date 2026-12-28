@@ -35,15 +35,15 @@ export function cloudflare(args, options) {
 // Cancels a sign-in and deletes its folder, and says only what really happened.
 function cancel(home) {
   const signedIn = existsSync(join(home, '.wrangler', 'config', 'default.toml'));
-  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails if Cloudflare can't be reached
+  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails unless Cloudflare says yes (own-folder.mjs)
   try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); } catch { /* checked below */ }
   if (existsSync(home)) {
     console.error(`\nIMPORTANT: this publish's Cloudflare sign-in could not be deleted, and it may still work. Delete this folder yourself: ${home}`);
     process.exitCode = 1;
   } else if (told) console.log('The Cloudflare sign-in for this publish was deleted from this computer, and Cloudflare was told to cancel it.');
   else if (signedIn) {
-    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare could NOT be told to cancel it.
-To cancel it there too, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
+    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare did not confirm that it is cancelled.
+To be sure, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
   }
 }
 

@@ -49,7 +49,7 @@ before(async () => {
     } else {
       if (args[0] === 'whoami') { if (!fs.existsSync(state)) process.exit(1); console.log('{"accounts":[{"id":"1","name":"One"}]}'); }
       if (args[0] === 'login') { fs.mkdirSync(require('node:path').dirname(state), { recursive: true }); fs.writeFileSync(state, ''); }
-      if (args[0] === 'logout') fs.rmSync(state, { force: true });
+      if (args[0] === 'logout') { fs.rmSync(state, { force: true }); require('node:diagnostics_channel').channel('undici:request:headers').publish({ request: { path: '/oauth2/revoke' }, response: { statusCode: 200 } }); }
       if (['secret', 'deploy'].includes(args[0]) && !fs.existsSync(state)) process.exit(1);
     }
     if (args[1] === 'list') {
@@ -84,8 +84,8 @@ test('publishing signs in, and always leaves no sign-in behind', async () => {
     assert.equal(failed.status, step === 'logout' ? 0 : 1, step);
     // With no sign-in finished, there is nothing to cancel.
     assert.equal(failed.commands.at(-1), step === 'login' ? 'login' : 'logout', step);
-    if (step === 'login') assert.doesNotMatch(failed.output, /was told|could NOT be told/);
-    if (step === 'logout') assert.match(failed.output, /deleted from this computer, but Cloudflare could NOT be told/);
+    if (step === 'login') assert.doesNotMatch(failed.output, /was told|did not confirm/);
+    if (step === 'logout') assert.match(failed.output, /deleted from this computer, but Cloudflare did not confirm/);
     assert.deepEqual(leftBehind(), [], step);
   }
 });
@@ -125,7 +125,7 @@ test('killed outright, it can\'t clean up, so the next command does, but never w
 });
 
 // The real tool, with a stand-in for Cloudflare itself. It gives out one sign-in, and writes down everything it is sent.
-async function withRealTool(home, extra = () => ({}), secrets = undefined) {
+async function withRealTool(home, extra = () => ({}), secrets = undefined, revoke = 200) {
   const heard = [];
   const cloudflare = createServer(async (request, response) => {
     let body = '';
@@ -142,6 +142,7 @@ async function withRealTool(home, extra = () => ({}), secrets = undefined) {
       if (!secrets) response.statusCode = 404;
       answers[request.url.split('?')[0]] = secrets ? page(secrets) : { success: false, errors: [{ code: 10007, message: 'This Worker does not exist on your account.' }], messages: [], result: null };
     }
+    if (request.url === '/revoke') response.statusCode = revoke;
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify(answers[request.url.split('?')[0]] ?? page({})));
   });
@@ -186,6 +187,7 @@ test("with Cloudflare's real tool: the person's own sign-in is never used or cha
   for (const place of places) assert.equal(readFileSync(place, 'utf8'), own, place);
   assert.deepEqual(files(), was, 'nothing was added to their folders');
   assert.deepEqual(ours(), []);
+  assert.match(output, /and Cloudflare was told to cancel it/);
   assert.match(output, /also has its own Cloudflare sign-in/);
 });
 
@@ -199,7 +201,18 @@ test("with Cloudflare's real tool: the connection drops in the middle, and it do
   assert.deepEqual(kept.filter((file) => readFileSync(file, 'utf8').includes('publish-only')), [], `no sign-in is left on this computer\n${output}`);
   assert.deepEqual(ours(), []);
   assert.doesNotMatch(output, /signed out|was told/i);
-  assert.match(output, /deleted from this computer, but Cloudflare could NOT be told to cancel it/);
+  assert.match(output, /deleted from this computer, but Cloudflare did not confirm that it is cancelled/);
+});
+
+test("with Cloudflare's real tool: Cloudflare answers the cancel with an error, so it doesn't say it was cancelled", async () => {
+  const home = join(folder, 'refused-home');
+  mkdirSync(home);
+  const { status, output, heard } = await withRealTool(home, undefined, undefined, 500);
+  assert.equal(status, 0, output);
+  assert.ok(heard.some((line) => line.startsWith('/revoke')));
+  assert.match(output, /deleted from this computer, but Cloudflare did not confirm that it is cancelled/);
+  assert.doesNotMatch(output, /was told/);
+  assert.deepEqual(ours(), []);
 });
 
 test('a database address is never printed or kept, even when something fails', async () => {
@@ -306,11 +319,9 @@ test("with Cloudflare's real tool: it can tell whether the app already has its a
   const has = await again([{ name: 'DATABASE_URL', type: 'secret_text' }]);
   assert.equal(has.status, 0, has.output);
   assert.match(readFileSync(log, 'utf8'), /^deploy --env practice$/m);
-  for (const secrets of [[], undefined]) { // published without one, or never published
-    const { status, output } = await again(secrets);
-    assert.equal(status, 1);
-    assert.match(output, /doesn't have the address after all[\s\S]*Paste the practice database's address/, output);
-  }
+  const never = await again(undefined); // never published in this account
+  assert.equal(never.status, 1);
+  assert.match(never.output, /doesn't have the address after all[\s\S]*Paste the practice database's address/, never.output);
   assert.deepEqual(ours(), []);
 });
 

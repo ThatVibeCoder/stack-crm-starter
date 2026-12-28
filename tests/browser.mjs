@@ -10,8 +10,9 @@ import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
 // Processes started together get neighboring numbers, so spread them out: the app may also move over by one.
-export const PORT = 20_000 + ((process.pid * 37) % 19_000);
+const PORT = 20_000 + ((process.pid * 37) % 19_000);
 export let base, browser;
+export let otherPort; // where the other app is, with portTaken
 let server, otherApp;
 for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).catch(() => undefined);
 export const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
@@ -22,11 +23,12 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () =>
 
 export async function startApp({ portTaken = false } = {}) {
   if (skip) return;
-  if (portTaken) { // another app has the port, listening on every address
+  if (portTaken) { // another app has the port, listening on every address. Port 0: one nobody else has, so it is surely ours.
     otherApp = createServer((_, response) => response.end('another app'));
-    await new Promise((resolve) => otherApp.once('error', resolve).listen(PORT, '::', resolve));
+    await new Promise((resolve, reject) => otherApp.once('error', reject).listen(0, '::', resolve));
+    otherPort = otherApp.address().port;
   }
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(PORT), CLIENT_BOARD_STATE: folder }) });
+  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(otherPort ?? PORT), CLIENT_BOARD_STATE: folder }) });
   server.gone = new Promise((resolve) => server.once('close', resolve));
   let output = '';
   base = await new Promise((resolve, reject) => {

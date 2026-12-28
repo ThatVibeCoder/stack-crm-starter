@@ -1,6 +1,25 @@
 import { ask, button, el, heading, moment, toast } from './ui.js';
 import { get, post } from './server.js';
 
+// The server takes only so much at once, so a very full Trash goes in groups. Leads go first: erasing a client changes the
+// leads linked to it, and a changed lead is left alone.
+const GROUP = 2000;
+async function eraseAll(items) {
+  const all = ['leads', 'clients'].flatMap((type) => items.filter((item) => item.type === type).map(({ id, version }) => ({ type, id, version })));
+  let [erased, left] = [0, 0];
+  for (let start = 0; start < all.length; start += GROUP) {
+    try {
+      const done = await post('/trash/empty', { items: all.slice(start, start + GROUP) });
+      erased += done.erased;
+      left += done.left;
+    } catch (error) {
+      if (!start) throw error;
+      throw new Error(`Deleted ${erased} forever, then it stopped. ${error.message} Try again to delete the rest.`);
+    }
+  }
+  return { erased, left };
+}
+
 export async function trashScreen(main, me) {
   const { items } = await get('/trash');
   const isOwner = me.role === 'owner';
@@ -10,7 +29,7 @@ export async function trashScreen(main, me) {
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
       isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
-        const { erased, left } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
+        const { erased, left } = await eraseAll(items);
         toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
         await again();
       }), 'danger-text')),
