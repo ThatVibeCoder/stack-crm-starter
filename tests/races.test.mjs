@@ -1,0 +1,159 @@
+// People saving at the same moment, each on their own connection.
+//
+// `npm test` runs these on this computer's database, which only takes one caller at a time. That proves the rules
+// but not the lock. `npm run test:server` runs the same file on a real Postgres server, where they truly overlap.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { ROOT } from '../scripts/lib.mjs';
+import { copyOf, migrate } from '../scripts/migrate.mjs';
+import { openData } from '../src/data.js';
+import { openDatabase } from '../src/db.js';
+import { Refusal } from '../src/refusal.js';
+import { newDatabase } from './helpers.mjs';
+
+const server = process.env.TEST_DATABASE_URL;
+const PEOPLE = 8;
+const race = (name, run) => test(server ? name : `${name} [took turns: test:server must prove it]`, run);
+
+let url, db, stop;
+const people = [];
+before(async () => {
+  if (server) {
+    url = server;
+    db = openDatabase(url);
+    if (await copyOf(db) || (await db.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' LIMIT 1")).rows.length) {
+      await db.close();
+      throw new Error('That database is not empty. These tests wipe what they use, so give them a new, empty one.');
+    }
+    stop = async () => {
+      await db.query('DROP TABLE activity, leads, clients, team, accounts, this_copy, schema_changes');
+      await db.close();
+    };
+    await migrate(db, 'practice');
+    await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+  } else {
+    const local = await newDatabase('practice', true);
+    ({ url, db } = local);
+    stop = local.close;
+  }
+  await db.query("INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ('team-uma', 'acct-demo', 'uma@example.com', 'Uma Two', 'owner', 'x', 'x')");
+  for (let i = 0; i < PEOPLE; i++) people.push(openDatabase(url));
+  await Promise.all(people.map((p) => p.query('SELECT 1'))); // everyone is connected before the start
+});
+after(async () => { await Promise.all(people.map((p) => p.close())); await stop?.(); });
+
+const as = (i, who = 'olive') => openData(people[i], `${who}@example.com`, 'practice');
+const rows = async (text, ...values) => (await db.query(text, values)).rows;
+const leadNow = async (id) => (await rows('SELECT * FROM leads WHERE id = $1', id))[0];
+// Everyone at once. Anything that isn't a polite refusal is a real fault.
+async function together(jobs) {
+  const done = await Promise.allSettled(jobs.map((job) => job()));
+  for (const { reason } of done) if (reason && !(reason instanceof Refusal)) throw reason;
+  return { won: done.filter((d) => d.status === 'fulfilled').map((d) => d.value), refused: done.filter((d) => d.reason).map((d) => d.reason) };
+}
+const everyone = async (who, job) => { const all = await Promise.all(people.map((_, i) => as(i, who))); return together(all.map((data, i) => () => job(data, i))); };
+const newLead = async (extra = {}) => (await as(0)).addLead({ name: 'Racer', ...extra });
+const newLeads = async (extra) => { const made = []; for (const _ of people) made.push(await newLead(extra)); return made; };
+
+race('a save that had to wait sees what the first one saved', async () => {
+  const lead = await newLead();
+  const waiting = await as(1);
+  let second;
+  await people[0].transaction(async (tx) => {
+    await tx.query("SELECT id FROM accounts WHERE id = 'acct-demo' FOR UPDATE");
+    second = waiting.saveLead(lead.id, { version: 1, changes: { name: 'Second' } }).then(() => 'saved', (error) => error);
+    const early = await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 400, 'still waiting'))]);
+    assert.equal(early, 'still waiting');
+    await tx.query("UPDATE leads SET name = 'First', version = 2 WHERE id = $1", [lead.id]);
+  });
+  assert.equal((await second).status, 409);
+  assert.equal((await leadNow(lead.id)).name, 'First');
+});
+
+race('many saves of one lead: one wins, and one line of history', async () => {
+  for (let round = 0; round < 5; round++) {
+    const lead = await newLead();
+    const { won, refused } = await everyone('olive', (data, i) => data.saveLead(lead.id, { version: 1, changes: { name: `Name ${i}` } }));
+    assert.deepEqual([won.length, refused.every((r) => r.status === 409)], [1, true]);
+    const lines = await rows("SELECT after FROM activity WHERE record_id = $1 AND action = 'changed'", lead.id);
+    assert.deepEqual(lines.map((l) => JSON.parse(l.after).name), [(await leadNow(lead.id)).name], 'no line for a save that lost');
+  }
+});
+
+race('many moves to Won: one client, never a spare one', async () => {
+  for (let round = 0; round < 5; round++) {
+    const lead = await newLead({ name: `Winner ${round}` }); // no email, so the database's own email rule can't help
+    const { won } = await everyone('sam', (data) => data.saveLead(lead.id, { version: 1, changes: { stage: 'Won' } }));
+    assert.equal(won.length, 1);
+    assert.deepEqual(await rows('SELECT id FROM clients WHERE name = $1', lead.name), [{ id: won[0].client_id }]);
+  }
+});
+
+race('different leads with one email, all Won at once, share one client', async () => {
+  const leads = await newLeads({ email: 'twins@example.com' });
+  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage: 'Won' } }));
+  assert.equal(won.length, PEOPLE);
+  assert.equal(new Set(won.map((l) => l.client_id)).size, 1);
+});
+
+race('two owners demote each other: one is always left', async () => {
+  for (let round = 0; round < 10; round++) {
+    const version = Object.fromEntries((await rows('SELECT id, version FROM team')).map((p) => [p.id, p.version]));
+    const [olive, uma] = [await as(0, 'olive'), await as(1, 'uma')];
+    const { won } = await together([
+      () => olive.saveTeammate('team-uma', { version: version['team-uma'], changes: { role: 'member' } }),
+      () => uma.saveTeammate('team-olive', { version: version['team-olive'], changes: { active: false } }),
+    ]);
+    assert.equal(won.length, 1);
+    assert.equal((await rows("SELECT id FROM team WHERE role = 'owner' AND active = 1")).length, 1);
+    await db.query("UPDATE team SET role = 'owner', active = 1 WHERE id IN ('team-uma', 'team-olive')");
+  }
+});
+
+race('cards dropped into one gap at once each get their own place', async () => {
+  const leads = await newLeads();
+  const { won } = await everyone('sam', (data, i) => data.saveLead(leads[i].id, { version: 1, changes: { stage: 'Talking' }, before_id: 'lead-4' }));
+  assert.equal(won.length, PEOPLE);
+  const places = (await rows("SELECT position FROM leads WHERE stage = 'Talking'")).map((l) => l.position);
+  assert.equal(new Set(places).size, places.length);
+});
+
+race('emptying Trash never erases something that was not on the list', async () => {
+  for (let round = 0; round < 5; round++) {
+    const leads = await newLeads();
+    const owner = await as(0);
+    let seen;
+    const staff = await Promise.all(people.slice(1).map((_, i) => as(i + 1, 'sam')));
+    await together([
+      async () => { seen = await owner.listTrash(); },
+      ...staff.map((data, i) => () => data.moveToTrash('leads', leads[i].id, { version: 1 })),
+    ]);
+    const { erased } = await owner.emptyTrash({ as_of: seen.as_of });
+    assert.equal(erased, seen.items.length);
+    for (const lead of leads.slice(0, -1)) assert.equal(Boolean(await leadNow(lead.id)), !seen.items.some((item) => item.id === lead.id));
+  }
+});
+
+race('one file imported by several owners at once goes in once', async () => {
+  const csv = 'Name,Business\nImport One,A\nImport Two,B'; // no emails, so only the lock can catch it
+  const { won } = await everyone('olive', (data) => data.runImport({ csv, expected: 2 }));
+  assert.deepEqual(won, [{ added: 2 }]);
+  assert.equal((await rows("SELECT id FROM clients WHERE name LIKE 'Import %'")).length, 2);
+});
+
+race('one email added by several people at once: one client', async () => {
+  const { won, refused } = await everyone('sam', (data) => data.addClient({ name: 'Same', email: 'same@example.com' }));
+  assert.deepEqual([won.length, refused.every((r) => /already has that email/.test(r.message))], [1, true]);
+});
+
+race('erase and restore at once: one happens, and the history agrees', async () => {
+  const lead = await newLead();
+  await (await as(0)).moveToTrash('leads', lead.id, { version: 1 });
+  const [owner, staff] = [await as(0), await as(1, 'sam')];
+  const { won } = await together([() => owner.erase('leads', lead.id, { version: 2 }), () => staff.restore('leads', lead.id, { version: 2 })]);
+  assert.equal(won.length, 1);
+  const actions = (await rows('SELECT action FROM activity WHERE record_id = $1', lead.id)).map((a) => a.action);
+  assert.equal(actions.includes('restored'), Boolean(await leadNow(lead.id)));
+  assert.equal(actions.includes('deleted forever'), !(await leadNow(lead.id)));
+});

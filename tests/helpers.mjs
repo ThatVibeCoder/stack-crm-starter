@@ -22,7 +22,7 @@ export async function token(email, { claims = {}, key = keys.privateKey, kid = '
 
 // Each kind of starting database is made once per test file. Every test then gets its own copy, which is quicker.
 const starts = {};
-async function newDatabase(copy, madeUpData) {
+export async function newDatabase(copy, madeUpData) {
   const from = await (starts[`${copy} ${madeUpData}`] ??= (async () => {
     const first = await startDatabase();
     await migrate(first.db, copy);
@@ -58,7 +58,7 @@ export async function openApp({ folder = 'practice', entry = 'index.js', vars = 
     };
     return { get: call('GET'), post: call('POST'), patch: call('PATCH') };
   };
-  return { mf, db, raw, as, owner: await as('olive@example.com'), staff: await as('sam@example.com'), close: async () => { await mf.dispose(); await database.close(); } };
+  return { mf, db, url: database.url, raw, as, owner: await as('olive@example.com'), staff: await as('sam@example.com'), close: async () => { await mf.dispose(); await database.close(); } };
 }
 
 // A second business in the same database, to prove the two can't see each other.

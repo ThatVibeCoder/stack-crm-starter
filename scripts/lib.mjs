@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { Refusal } from '../src/refusal.js';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
@@ -52,7 +53,6 @@ export function plainWords(raw) {
   }
   if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'This computer isn\'t connected to Cloudflare. Run: npx wrangler login\nThen run the same command again.';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(output)) return 'Couldn\'t reach Cloudflare. Check your internet, then run the same command again.';
-  if (/could ?n[o']t find (a )?D1|database .*not found|\b7404\b/i.test(output)) return 'Cloudflare can\'t find that database. Check that the database_id in wrangler.jsonc is the one Cloudflare gave you, and that you are in the right account: npx wrangler whoami';
   const line = output.split('\n').map((text) => text.trim()).find((text) => /\bERROR\b/.test(text));
   return `Cloudflare's tool could not finish.${line ? ` It said: ${line.replace(/^.*?ERROR\]?\s*/, '')}` : ''}`;
 }
@@ -61,7 +61,7 @@ export function plainWords(raw) {
 export function stopPlainly(error) {
   mkdirSync(`${ROOT}.tmp`, { recursive: true });
   writeFileSync(`${ROOT}.tmp/last-error.txt`, `${error.stack ?? error}\n\n${error.output ?? ''}`);
-  console.error(`\nStopped: ${error instanceof CloudflareError ? error.message : `Something unexpected went wrong. ${error.message}`}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
+  console.error(`\nStopped: ${error instanceof CloudflareError || error instanceof Refusal ? error.message : `Something unexpected went wrong. ${error.message}`}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
   process.exit(1);
 }
 

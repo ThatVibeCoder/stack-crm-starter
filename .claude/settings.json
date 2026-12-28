@@ -16,6 +16,7 @@
       "Bash(npm exec cf*)",
       "Bash(npm exec * cf*)",
       "Bash(*/cf *)",
+      "Bash(*REAL_DATABASE_URL*)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(./.dev.vars)",
@@ -23,10 +24,11 @@
       "Read(./backups/**)"
     ],
     "ask": [
+      "Bash(*DATABASE_URL*)",
       "Bash(*wrangler*--remote*)",
       "Bash(*wrangler*deploy*)",
       "Bash(*wrangler*delete*)",
-      "Bash(*wrangler*time-travel restore*)",
+      "Bash(*wrangler*secret*)",
       "Bash(*npm run practice*)",
       "Bash(git push *)"
     ]

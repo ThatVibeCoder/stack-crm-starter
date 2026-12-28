@@ -19,6 +19,7 @@ export async function copyOf(db) {
 
 export async function migrate(db, copy) {
   await db.query('CREATE TABLE IF NOT EXISTS schema_changes (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
+  await db.query('ALTER TABLE schema_changes ENABLE ROW LEVEL SECURITY');
   await db.transaction(async (tx) => {
     await tx.query('LOCK TABLE schema_changes IN EXCLUSIVE MODE'); // two people running this at once take turns
     for (const name of await pending(tx)) {

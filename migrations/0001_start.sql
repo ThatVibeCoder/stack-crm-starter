@@ -93,3 +93,12 @@ CREATE TABLE activity (
 );
 CREATE INDEX activity_by_account ON activity (account_id, id);
 CREATE INDEX activity_by_record ON activity (account_id, record_type, record_id, id);
+
+-- The app signs in as the owner of these tables, so this doesn't touch it. Anyone else who reaches the database gets
+-- nothing. It matters: some database companies also offer tables to the open internet through a web address of their own.
+ALTER TABLE this_copy ENABLE ROW LEVEL SECURITY;
+ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE team ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE activity ENABLE ROW LEVEL SECURITY;

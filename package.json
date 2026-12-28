@@ -9,12 +9,15 @@
   "scripts": {
     "start": "node scripts/start.mjs",
     "test": "node scripts/test.mjs",
+    "test:server": "node scripts/test-server.mjs",
     "restore-check": "node scripts/restore-check.mjs",
     "practice:db": "node scripts/online.mjs practice db",
     "practice:owner": "node scripts/online.mjs practice owner",
+    "practice:load": "node scripts/online.mjs practice load",
     "practice:deploy": "node scripts/online.mjs practice deploy",
     "real:db": "node scripts/online.mjs real db",
     "real:owner": "node scripts/online.mjs real owner",
+    "real:load": "node scripts/online.mjs real load",
     "real:deploy": "node scripts/online.mjs real deploy"
   },
   "dependencies": {

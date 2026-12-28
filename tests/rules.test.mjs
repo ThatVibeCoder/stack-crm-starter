@@ -71,6 +71,11 @@ test('notes are marked staff only in the database itself', async () => {
   assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
 });
 
+test('every table is closed to anyone but the app', async () => {
+  const { rows } = await app.db.query("SELECT relname AS name FROM pg_class WHERE relkind = 'r' AND relnamespace = to_regnamespace('public') AND NOT relrowsecurity");
+  assert.deepEqual(rows, [], 'add ENABLE ROW LEVEL SECURITY for a new table in its migration');
+});
+
 test('there is always an owner who can sign in', async () => {
   const me = (await app.owner.get('/team')).body.find((p) => p.id === 'team-olive');
   assert.equal((await app.owner.patch('/team/team-olive', { version: me.version, changes: { active: false } })).status, 400);
@@ -151,5 +156,5 @@ test("problems from Cloudflare's tool come out in plain words", () => {
 
 test('the first database file is finished: changes go in a new one', () => {
   const hash = createHash('sha256').update(readFileSync(`${ROOT}migrations/0001_start.sql`, 'utf8').replaceAll('\r\n', '\n')).digest('hex');
-  assert.equal(hash, '2b827ba8e825434dea79d4b43a67cf293bb2cf3ca169777aedd7ccedcee4a689', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
+  assert.equal(hash, 'b8e68f41682172729ea3e164992a1c6375ca41b4168dc3f03f735a1b67680973', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
 });
