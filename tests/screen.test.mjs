@@ -71,7 +71,10 @@ test('drag from an old screen: it says so and shows the newer place', { skip }, 
 
 test('edit one client in two windows: the second save warns and keeps what was typed', { skip }, async () => {
   const [one, two] = [await open('owner', 'clients'), await open('staff', 'clients')];
-  for (const page of [one, two]) await page.locator('.row', { hasText: 'Ada Lark' }).click();
+  for (const page of [one, two]) {
+    await page.locator('.row', { hasText: 'Ada Lark' }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+  }
   await one.getByLabel('Service').fill('From window one');
   await one.getByRole('button', { name: 'Save' }).click();
   await one.getByText('Saved.').waitFor();
@@ -83,7 +86,7 @@ test('edit one client in two windows: the second save warns and keeps what was t
   assert.equal(await two.getByLabel('Service').inputValue(), 'From window one');
 
   // Or keep yours on purpose. The other person's change to a different box stays.
-  await one.locator('.row', { hasText: 'Ada Lark' }).click();
+  await one.getByRole('button', { name: 'Edit' }).click();
   await one.getByLabel('Phone').fill('555-7777');
   await one.getByRole('button', { name: 'Save' }).click();
   await one.locator('dialog[open]').waitFor({ state: 'detached' });
@@ -91,7 +94,7 @@ test('edit one client in two windows: the second save warns and keeps what was t
   await two.getByRole('button', { name: 'Save', exact: true }).click();
   await two.getByRole('button', { name: 'Keep mine and save' }).click();
   await two.getByText('Saved.').waitFor();
-  await two.locator('.row', { hasText: 'Ada Lark' }).click();
+  await two.getByRole('button', { name: 'Edit' }).click();
   assert.deepEqual([await two.getByLabel('Service').inputValue(), await two.getByLabel('Phone').inputValue()], ['Kept on purpose', '555-7777']);
 });
 
@@ -104,6 +107,7 @@ test('add, trash and restore a client, and code typed into a name stays text', {
   await page.getByLabel('Staff notes').fill('Keep this note');
   await page.locator('dialog button[type=submit]').click();
   await page.locator('.row', { hasText: name }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await page.getByText('is in Trash').waitFor();
   await page.goto(`${base}/#trash`);
@@ -113,7 +117,8 @@ test('add, trash and restore a client, and code typed into a name stays text', {
   await page.getByText('Trash is empty').waitFor();
   await page.goto(`${base}/#clients`);
   await page.locator('.row', { hasText: name }).click();
-  assert.equal(await page.getByLabel('Staff notes').inputValue(), 'Keep this note');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  assert.equal(await page.getByRole('textbox', { name: 'Staff notes' }).inputValue(), 'Keep this note');
   assert.deepEqual(page.errors, []);
 });
 
@@ -219,6 +224,7 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   }
   await page.goto(`${base}/#clients`);
   await page.locator('.row', { hasText: 'Ben Moss' }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
   await page.waitForTimeout(300);
   const save = await page.getByRole('button', { name: 'Save', exact: true }).boundingBox();
   assert.ok(save.y + save.height <= 844, 'Save is on screen without scrolling');
