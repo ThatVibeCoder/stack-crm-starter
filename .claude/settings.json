@@ -9,6 +9,8 @@
       "Bash(*CLOUDFLARE_ENV=real*)",
       "Bash(*npm run real*)",
       "Bash(*online.mjs real*)",
+      "Bash(*npm run practice:deploy*)",
+      "Bash(*online.mjs practice deploy*)",
       "Bash(cf *)",
       "Bash(cloudflare *)",
       "Bash(npx cf*)",
@@ -21,7 +23,8 @@
       "Read(./.env.*)",
       "Read(./.dev.vars)",
       "Read(./.dev.vars.*)",
-      "Read(./backups/**)"
+      "Read(./backups/**)",
+      "Read(~/client-board-backups/**)"
     ],
     "ask": [
       "Bash(*DATABASE_URL*)",

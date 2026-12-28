@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
-import { checkList, migrate, migrationFiles } from '../scripts/migrate.mjs';
+import { checkList, migrate, migrationFiles, takesAway } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { TABLES } from '../src/fields.js';
 import { openApp, token } from './helpers.mjs';
@@ -84,11 +84,8 @@ test('the app stays closed on a filled database that is behind, says so to each 
     const was = await everything(db);
     const open = (who, copy = 'practice') => openData(db, `${who}@example.com`, copy, needed);
     const refused = async (...args) => { const error = await open(...args).then(() => assert.fail('it opened'), (e) => e); assert.equal(error.status, 503); return error.message; };
-    assert.match(await refused('olive'), /newer than its database.*closed loses nothing.*npm run practice:db/);
-    const teammate = await refused('sam');
-    assert.match(teammate, /closed for now.*closed loses nothing.*tell the owner/);
-    assert.doesNotMatch(teammate, /npm|database/, 'nothing they can\'t do anything about');
-    assert.equal(await open('nobody'), null, 'a stranger is refused as always, and learns nothing');
+    // Nobody has been looked up yet, so everyone gets the same words.
+    for (const who of ['olive', 'sam', 'nobody']) assert.match(await refused(who), /newer than its database.*closed loses nothing.*Not the owner\? Please tell them.*npm run practice:db/, who);
     assert.match(await refused('olive', 'real'), /different copy/, 'the wrong database is still the bigger problem');
     assert.deepEqual(await everything(db), was, 'refusing changes nothing');
 
@@ -110,13 +107,13 @@ test('the published app on a filled database: closed the moment it is behind, ev
     const was = await everything(db);
     const { rows: [last] } = await db.query('DELETE FROM schema_changes WHERE name = (SELECT max(name) FROM schema_changes) RETURNING *'); // as after going back to an earlier time
     const refused = await save(2);
-    assert.deepEqual([refused.status, /tell the owner/.test(refused.body.error)], [503, true]);
+    assert.deepEqual([refused.status, /Not the owner\? Please tell them/.test(refused.body.error)], [503, true]);
     for (const path of ['/me', '/leads', '/history']) assert.match((await app.owner.get(path)).body.error, /npm run practice:db/, path);
     assert.equal((await app.owner.post('/export', {})).status, 503);
     const page = await app.raw('/', { headers: { 'cf-access-jwt-assertion': await token('olive@example.com'), accept: 'text/html' } });
     assert.equal(page.status, 503);
     assert.match(await page.text(), /Not open.*npm run practice:db/s);
-    assert.equal((await (await app.as('nobody@example.com')).get('/me')).status, 403);
+    assert.equal((await (await app.as('nobody@example.com')).get('/me')).status, 503);
     assert.deepEqual(await everything(db), was);
     await db.query('INSERT INTO schema_changes (name, applied_at) VALUES ($1, $2)', [last.name, last.applied_at]);
     assert.equal((await save(2)).status, 200);
@@ -125,6 +122,29 @@ test('the published app on a filled database: closed the moment it is behind, ev
   const empty = await startDatabase();
   const fresh = await openApp({ vars: { DATABASE_URL: empty.url } });
   try { assert.deepEqual(await fresh.owner.get('/me'), { status: 503, body: { error: 'The database for this app is not set up yet.' } }); } finally { await fresh.close(); await empty.close(); }
+});
+
+test('the check comes before anyone\'s data is read, and if it fails the app is closed in plain words', async () => {
+  const { db, close } = await filled();
+  try {
+    const asked = [];
+    const watched = { query: (text, values) => { asked.push(text); return db.query(text, values); } };
+    await assert.rejects(openData(watched, 'olive@example.com', 'practice', [FIRST, '0002_next.sql']), { status: 503 });
+    assert.equal(asked.length, 1);
+    assert.doesNotMatch(asked[0], new RegExp(`\\b(${TABLES.join('|')})\\b`), 'only the list of changes and the copy were read');
+    // The check itself fails: its table is broken, or gone.
+    await db.query('ALTER TABLE schema_changes RENAME COLUMN name TO other');
+    await assert.rejects(openData(db, 'olive@example.com', 'practice'), { status: 503, message: /couldn't check its database, so it is closed.*tell the owner/ });
+    await db.query('DROP TABLE schema_changes');
+    await assert.rejects(openData(db, 'olive@example.com', 'practice'), { status: 503, message: /not set up yet/ });
+  } finally { await close(); }
+});
+
+test('a database change may only add, so the app from before it keeps working', () => {
+  for (const sql of ['ALTER TABLE leads DROP COLUMN email', 'alter table leads\n  rename column email to mail', 'DELETE FROM leads', 'TRUNCATE activity', 'ALTER TABLE leads ALTER COLUMN position TYPE REAL',
+    'ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL', 'ALTER TABLE leads ADD phone TEXT, ADD COLUMN size NUMERIC(10, 2) NOT NULL']) assert.ok(takesAway(sql), sql);
+  for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email', "INSERT INTO stages (name) VALUES ('DROP it; ADD x NOT NULL')",
+    'CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)', 'CREATE INDEX leads_phone ON leads (phone)']) assert.equal(takesAway(sql), undefined, sql);
 });
 
 test('a change that is missing from the app\'s list, or only on the list, stops everything', () => {

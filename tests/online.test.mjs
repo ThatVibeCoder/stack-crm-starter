@@ -1,7 +1,7 @@
 // Publishing, with a stand-in for Cloudflare's tool. Nothing here goes online.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -39,7 +39,7 @@ before(async () => {
     }
     if (process.env.SLOW && args[0] === 'secret') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
     if (process.env.REAL_TOOL) {
-      if (['login', 'whoami', 'logout'].includes(args[0])) process.exit(real('inherit', ...args, ...(args[0] === 'login' ? ['--callback-host', '127.0.0.1', '--callback-port', process.env.BACK_TO] : [])).status);
+      if (['login', 'whoami', 'logout'].includes(args[0]) || args[1] === 'list') process.exit(real('inherit', ...args, ...(args[0] === 'login' ? ['--callback-host', '127.0.0.1', '--callback-port', process.env.BACK_TO] : [])).status);
       if (process.env.DROP) { // the connection goes away in the middle of this step
         require('node:child_process').spawnSync(process.execPath, ['-e', 'fetch(process.env.DROP).catch(() => {})']);
         console.error('[ERROR] fetch failed');
@@ -52,11 +52,15 @@ before(async () => {
       if (args[0] === 'logout') fs.rmSync(state, { force: true });
       if (['secret', 'deploy'].includes(args[0]) && !fs.existsSync(state)) process.exit(1);
     }
+    if (args[1] === 'list') {
+      if (process.env.NO_APP) { console.error('[ERROR] Worker "client-board-practice" (env: practice) not found.'); process.exit(1); }
+      console.log(process.env.NO_ADDRESS ? '[]' : '[{"name":"DATABASE_URL","type":"secret_text"}]');
+    }
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
   writeFileSync(join(folder, 'no-internet.mjs'), 'globalThis.fetch = async () => new Response("", { status: 401 });');
 });
 after(async () => { await database.close(); rmSync(folder, { recursive: true, force: true }); });
-beforeEach(() => rmSync(log, { force: true }));
+beforeEach(() => { rmSync(log, { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });
 
 async function online(args, env = {}, watch = () => {}, options = {}) {
   const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLAUDECODE: _c, CODEX_THREAD_ID: _d, ...clean } = cleanEnv();
@@ -121,7 +125,7 @@ test('killed outright, it can\'t clean up, so the next command does, but never w
 });
 
 // The real tool, with a stand-in for Cloudflare itself. It gives out one sign-in, and writes down everything it is sent.
-async function withRealTool(home, extra = () => ({})) {
+async function withRealTool(home, extra = () => ({}), secrets = undefined) {
   const heard = [];
   const cloudflare = createServer(async (request, response) => {
     let body = '';
@@ -134,6 +138,10 @@ async function withRealTool(home, extra = () => ({})) {
       '/revoke': {}, '/api/user': page({ id: 'u', email: 'olive@example.com' }), '/api/accounts': page([{ id: 'a'.repeat(32), name: 'Olive' }]),
       '/api/memberships': page([{ id: 'm', account: { id: 'a'.repeat(32), name: 'Olive' }, roles: [] }]),
     };
+    if (request.url.split('?')[0].endsWith('/scripts/client-board-practice/secrets')) {
+      if (!secrets) response.statusCode = 404;
+      answers[request.url.split('?')[0]] = secrets ? page(secrets) : { success: false, errors: [{ code: 10007, message: 'This Worker does not exist on your account.' }], messages: [], result: null };
+    }
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify(answers[request.url.split('?')[0]] ?? page({})));
   });
@@ -224,6 +232,102 @@ test('an address in the command, and an agent on the real copy are all stopped',
   assert.match(typed.output, /Never put a database address in a command/);
   assert.doesNotMatch(typed.output, /secret-word/);
   assert.match((await online(['practice', 'db'], { REAL_DATABASE_URL: database.url })).output, /Never put a database address/);
-  for (const agent of ['CLAUDECODE', 'CODEX_THREAD_ID']) assert.match((await online(['real', 'deploy'], { [agent]: '1' })).output, /An agent is running this/);
+  for (const agent of ['CLAUDECODE', 'CODEX_THREAD_ID']) {
+    // Practice too: it is the same Cloudflare account, so its sign-in could change the real copy.
+    for (const copy of ['real', 'practice']) assert.match((await online([copy, 'deploy'], { [agent]: '1' })).output, /An agent is running this.*Give the owner this command/, `${agent} ${copy}`);
+    assert.equal((await online(['practice', 'db'], { [agent]: '1' })).status, 0, 'the rest of practice is fine');
+  }
   assert.ok(!existsSync(log), 'Cloudflare was never asked');
+});
+
+test('the real copy is not published while another Cloudflare sign-in is on this computer', async () => {
+  const home = join(folder, 'other-home');
+  const env = { HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), XDG_CONFIG_HOME: join(home, 'xdg') };
+  const signedIn = async (...files) => {
+    rmSync(home, { recursive: true, force: true });
+    for (const file of files) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'private'); }
+    const { status, output } = await online(['real', 'deploy'], env);
+    assert.equal(status, 1);
+    for (const file of files) assert.equal(readFileSync(join(home, file), 'utf8'), 'private', 'it was left alone');
+    return output;
+  };
+  const usual = "Run npx wrangler logout, then try again. You'll sign in again next time another project needs it.";
+  for (const place of ['.wrangler', 'Library/Preferences/.wrangler', '.config/.wrangler', 'xdg/.wrangler', 'roaming/xdg.config/.wrangler']) {
+    for (const kind of ['toml', 'enc']) assert.ok((await signedIn(`${place}/config/default.${kind}`)).includes(usual), `${place} ${kind}`);
+  }
+  assert.match(await signedIn('.wrangler/config/work.toml'), /Run npx wrangler auth delete work, then try again/);
+  assert.match(await signedIn('.wrangler/config/default.toml', 'xdg/cloudflare/config/default.json'), /Run npx wrangler logout, and cf auth logout, then try again/);
+  // Nothing else is mistaken for one. Then it goes on to the next check: is a person typing?
+  assert.match(await signedIn('.wrangler/logs/one.log', 'cloudflare/config/mine.json'), /only be changed by the owner, in their own terminal window/);
+  assert.ok(!existsSync(log), 'Cloudflare was never asked');
+});
+
+test('publishing again needs no address, and asks for it whenever the database could be another one or behind', async () => {
+  const noAddress = { PRACTICE_DATABASE_URL: '' }; // nobody is typing here, so asking for it stops the publish
+  const publish = async (env = {}, ...more) => { rmSync(log, { force: true }); return online(['practice', 'deploy', ...more], { ...noAddress, ...env }); };
+  const asks = async (why, env, ...more) => { const { status, output, commands } = await publish(env, ...more); assert.equal(status, 1, why); assert.match(output, /Paste the practice database's address/, why); assert.ok(!commands.includes('deploy'), why); };
+  const checked = async () => assert.equal((await online(['practice', 'deploy'])).status, 0);
+
+  await asks('the first time');
+  await checked();
+  const again = await publish();
+  assert.equal(again.status, 0, again.output);
+  assert.deepEqual(again.commands, ['whoami', 'login', 'whoami', 'secret', 'deploy', 'logout']);
+  assert.match(readFileSync(log, 'utf8'), /^secret list --env practice$/m);
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /secret put/);
+  assert.match(again.output, /Nothing to paste/);
+
+  await asks('told that it is new', {}, 'new-address');
+  await asks('Cloudflare has no address', { NO_ADDRESS: '1' });
+  await asks('another Cloudflare account', { NO_APP: '1' });
+  const broken = await publish({ FAIL: 'secret list' });
+  assert.equal(broken.status, 1);
+  assert.doesNotMatch(broken.output, /Paste/, 'any other trouble at Cloudflare just stops');
+  assert.ok(!broken.commands.includes('deploy'));
+
+  await online(['practice', 'db']);
+  await asks('the owner was working on a database');
+  await checked();
+  const kept = readFileSync(join(folder, '.online', 'practice.json'), 'utf8');
+  assert.ok(!kept.includes('postgres'), kept);
+});
+
+test("with Cloudflare's real tool: it can tell whether the app already has its address", async () => {
+  const home = join(folder, 'third-home');
+  mkdirSync(home);
+  const again = async (secrets) => {
+    rmSync(log, { force: true });
+    mkdirSync(join(folder, '.online'), { recursive: true });
+    copyFileSync(join(folder, 'checked.json'), join(folder, '.online', 'practice.json'));
+    return withRealTool(home, () => ({ PRACTICE_DATABASE_URL: '' }), secrets);
+  };
+  assert.equal((await online(['practice', 'deploy'])).status, 0);
+  copyFileSync(join(folder, '.online', 'practice.json'), join(folder, 'checked.json'));
+  const has = await again([{ name: 'DATABASE_URL', type: 'secret_text' }]);
+  assert.equal(has.status, 0, has.output);
+  assert.match(readFileSync(log, 'utf8'), /^deploy --env practice$/m);
+  for (const secrets of [[], undefined]) { // published without one, or never published
+    const { status, output } = await again(secrets);
+    assert.equal(status, 1);
+    assert.match(output, /doesn't have the address after all[\s\S]*Paste the practice database's address/, output);
+  }
+  assert.deepEqual(ours(), []);
+});
+
+test('a database change is waiting: the publish stops, and says to update the database first', async () => {
+  assert.equal((await online(['practice', 'deploy'])).status, 0);
+  rmSync(log);
+  const list = join(folder, 'src', 'changes.js');
+  const change = join(folder, 'migrations', '0002_phone.sql');
+  try {
+    writeFileSync(change, "ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT '';");
+    assert.match((await online(['practice', 'deploy'])).output, /0002_phone\.sql is in migrations\/ but not in src\/changes\.js/);
+    writeFileSync(list, "export const CHANGES = ['0001_start.sql', '0002_phone.sql'];");
+    // The address is asked for again, because this change isn't one it was checked with.
+    assert.match((await online(['practice', 'deploy'], { PRACTICE_DATABASE_URL: '' })).output, /Paste the practice database's address/);
+    assert.match((await online(['practice', 'deploy'])).output, /practice database needs updating first: npm run practice:db/);
+    writeFileSync(change, 'ALTER TABLE leads DROP COLUMN email;');
+    assert.match((await online(['practice', 'db'])).output, /0002_phone\.sql has "DROP" in it.*may only add/);
+    assert.ok(!existsSync(log), 'Cloudflare was never asked');
+  } finally { copyFileSync(`${ROOT}src/changes.js`, list); rmSync(change, { force: true }); }
 });

@@ -17,26 +17,28 @@ const GAP = 1024; // space left between cards, so a card can be dropped in betwe
 
 // `needed` is only ever another list in the tests.
 export async function openData(db, email, copy, needed = CHANGES) {
-  // This runs before we know the database is up to date, so it may only use what 0001_start.sql made.
+  await checkDatabase(db, copy, needed);
   const { rows: [user] } = await db.query(
-    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color,
-       (SELECT max(copy) FROM this_copy) AS copy, ARRAY(SELECT name FROM schema_changes) AS changes
+    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color
      FROM team JOIN accounts ON accounts.id = team.account_id
-     WHERE team.email = $1 AND team.active = 1`, [email]).catch((error) => {
-    if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
-    throw error;
-  });
-  if (user && user.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
-  // A database that is AHEAD is fine: changes only add, so the app from before them still works.
-  if (user && needed.some((name) => !user.changes.includes(name))) throw new Refusal(503, isBehind(user.role, copy));
+     WHERE team.email = $1 AND team.active = 1`, [email]);
   return user ? dataFor(db, user) : null;
 }
 
-function isBehind(role, copy) {
-  if (role !== 'owner') return 'The app is closed for now, because an update isn\'t finished. Being closed loses nothing, but nothing new can be saved yet. Please tell the owner.';
-  const what = 'The app is newer than its database, so it is closed until the database catches up. Being closed loses nothing, but nothing new can be saved yet.';
-  if (copy === 'local') return `${what} To fix it, stop the app with Control and C, then run: npm start`;
-  return `${what} To fix it, open a Terminal window in the app's folder and run this, then refresh this page: npm run ${copy}:db`;
+// The first question on every request, before anyone's data is read: is this the right database, and does it have every
+// change this app needs? If not, or if we can't tell, the app is closed. One that is AHEAD is fine: changes only add, so
+// the app from before them still works.
+async function checkDatabase(db, copy, needed) {
+  const { rows: [found] } = await db.query('SELECT (SELECT max(copy) FROM this_copy) AS copy, ARRAY(SELECT name FROM schema_changes) AS changes').catch((error) => {
+    if (error instanceof Refusal) throw error; // not reached, and it already says so plainly
+    if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
+    console.error('Could not check the database:', error.code ?? 'no code');
+    throw new Refusal(503, "The app couldn't check its database, so it is closed. Being closed loses nothing. Try again in a minute. If it stays closed, tell the owner.");
+  });
+  if (found.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
+  if (needed.every((name) => found.changes.includes(name))) return;
+  const fix = copy === 'local' ? 'stop the app with Control and C, then run: npm start' : `open a Terminal window in the app's folder and run this, then refresh this page: npm run ${copy}:db`;
+  throw new Refusal(503, `The app is closed until an update is finished: it is newer than its database. Being closed loses nothing, but nothing new can be saved yet. Not the owner? Please tell them. The owner can fix it: ${fix}`);
 }
 
 function dataFor(db, user) {

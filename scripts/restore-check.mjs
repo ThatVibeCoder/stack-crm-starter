@@ -1,12 +1,14 @@
 // npm run restore-check -- path/to/client-board-export.json
 // Loads a full copy into a brand new empty database on this computer and checks that everything in
 // the file came back the same. It can't know about someone who was never in the file, so it also
-// prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an empty database online.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an
+// empty database online. That file has every client in it, so it goes in the private folder.
+import { readFileSync } from 'node:fs';
 import { TABLES, startingStages } from '../src/fields.js';
-import { ROOT, differences } from './lib.mjs';
+import { differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
 import { checkStages, migrate } from './migrate.mjs';
+import { keepPrivate } from './private-folder.mjs';
 
 const file = process.argv[2];
 if (!file) { console.error('Say which file: npm run restore-check -- path/to/file.json'); process.exit(1); }
@@ -53,7 +55,8 @@ let failed = false;
 try {
   const { db } = database;
   await migrate(db, 'local');
-  await db.query(sql);
+  // Postgres can put a person's details in its error, so only the code is shown.
+  await db.query(sql).catch((error) => stop(`This file is damaged, and the database refused it (${error.code ?? 'no code'}).`));
   await checkStages(db).catch((error) => stop(error.message));
   for (const table of TABLES) {
     const { rows: results } = await db.query(`SELECT * FROM ${table} ORDER BY id`);
@@ -67,10 +70,8 @@ try {
 } finally { await database.close(); }
 if (failed) { console.error('The restore does not match the file.'); process.exit(1); }
 
-const folder = process.env.CLIENT_BOARD_BACKUPS ?? `${ROOT}backups`;
-mkdirSync(folder, { recursive: true });
-const out = `${folder}/restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
-writeFileSync(out, sql);
+let out;
+try { out = keepPrivate(`restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sql`, sql); } catch (error) { stop(error.message); }
 const count = (table) => {
   const trashed = copy.tables[table].filter((row) => row.deleted_at).length;
   return `${copy.tables[table].length - trashed}, plus ${trashed} in Trash`;
@@ -82,4 +83,8 @@ Compare these with what the app shows:
   Clients: ${count('clients')}
   Leads:   ${count('leads')}
 
-To load it into an empty database: ${out}`);
+It is ready to load into a new, empty database. It has every client in it, so it is in a folder only you can open:
+  ${out}
+To load it:
+  npm run real:load -- "${out}"
+Delete it once you don't need it.`);

@@ -120,7 +120,7 @@ test('no keys, .env files or strange packages', () => {
     ? spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').filter((name) => existsSync(ROOT + name))
     : readdirSync(ROOT, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
       .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
-      .filter((name) => !/^(node_modules|\.wrangler|\.tmp|backups)\//.test(name));
+      .filter((name) => !/^(node_modules|\.wrangler|\.tmp|\.online|backups)\//.test(name));
   assert.ok(files.length > 20);
   assert.deepEqual(files.filter((name) => /(^|\/)\.(env|dev\.vars)/.test(name)), []);
   for (const name of files.filter((f) => f !== 'package-lock.json')) {
@@ -139,10 +139,10 @@ test("Claude's block list covers the real copy, with both of Cloudflare's tools"
   const blocked = (command) => rules.some((rule) => rule.test(command));
   for (const command of ['cf deploy', 'cf d1 query 2222 --sql="DROP TABLE clients"', 'cf d1 migrations apply 2222', 'cf d1 time-travel restore 2222', 'cloudflare deploy',
     'npx cf deploy', 'npx cf@latest d1 query 2222', 'npx --yes cf d1 list', 'npm exec cf deploy', 'npm exec -- cf deploy', './node_modules/.bin/cf deploy',
-    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
+    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'npm run practice:deploy', 'npm run practice:deploy -- new-address', 'node scripts/online.mjs practice deploy', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
     assert.ok(blocked(command), command);
   }
-  for (const command of ['npm start', 'npm test', 'npm run practice:deploy', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);
+  for (const command of ['npm start', 'npm test', 'npm run practice:db', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);
 });
 
 test("problems from Cloudflare's tool come out in plain words", () => {

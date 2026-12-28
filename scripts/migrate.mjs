@@ -13,6 +13,21 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
   const wrong = [...files.filter((name) => !list.includes(name)).map((name) => `${name} is in migrations/ but not in src/changes.js`),
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/changes.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
+  for (const name of files.slice(1)) {
+    const found = takesAway(readFileSync(`${FOLDER}/${name}`, 'utf8'));
+    if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. Nothing was changed.`);
+  }
+}
+
+// The first thing in a database change that could break the app from before it, or lose data. Undefined if it only adds.
+export function takesAway(sql) {
+  const plain = sql.replace(/--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^']|'')*'/g, "''").replace(/\s+/g, ' ');
+  const found = /\b(DROP|RENAME|TRUNCATE|DELETE FROM|ALTER COLUMN|SET NOT NULL)\b/i.exec(plain)?.[0];
+  if (found) return found;
+  // The app from before doesn't know the new column, so it can't fill it in.
+  let clauses = plain;
+  while (/\([^()]*\)/.test(clauses)) clauses = clauses.replace(/\([^()]*\)/g, '');
+  return clauses.split(/[,;]/).find((clause) => /\bADD (?!CONSTRAINT|CHECK|UNIQUE|FOREIGN|PRIMARY).*\bNOT NULL\b/i.test(clause) && !/\b(DEFAULT|GENERATED)\b/i.test(clause))?.trim();
 }
 
 export async function pending(db, folder = FOLDER) {
