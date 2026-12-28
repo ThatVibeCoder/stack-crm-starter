@@ -147,7 +147,7 @@ test("Claude's block list covers the real copy, with both of Cloudflare's tools"
 test("problems from Cloudflare's tool come out in plain words", () => {
   const cases = [
     ['\u2718 [ERROR] You need to register a workers.dev subdomain before publishing to workers.dev\nhttps://dash.cloudflare.com/123/workers/onboarding', /choose one[\s\S]*step 3/],
-    ['[ERROR] In a non-interactive environment, it\'s necessary to set a CLOUDFLARE_API_TOKEN', /npx wrangler login/],
+    ['[ERROR] In a non-interactive environment, it\'s necessary to set a CLOUDFLARE_API_TOKEN', /accept the sign-in/],
     ['getaddrinfo ENOTFOUND api.cloudflare.com', /internet/],
     ['\u001b[31m\u2718 \u001b[41;31m[\u001b[41;97mERROR\u001b[41;31m]\u001b[0m Odd thing happened', /It said: Odd thing happened/],
   ];

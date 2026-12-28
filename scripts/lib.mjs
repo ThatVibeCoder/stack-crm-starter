@@ -1,5 +1,4 @@
 // Shared by the scripts and the tests.
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -13,12 +12,6 @@ export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what 
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
   return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', ...extra };
-}
-
-export function wrangler(args, options = {}) {
-  const result = spawnSync(process.execPath, [WRANGLER, ...args], { cwd: ROOT, env: cleanEnv(), encoding: 'utf8', ...options });
-  if (result.status !== 0) throw new CloudflareError(`${result.stdout ?? ''}\n${result.stderr ?? ''}\n${result.error?.message ?? ''}`);
-  return result.stdout;
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
@@ -52,7 +45,7 @@ export function plainWords(raw) {
     const link = /https:\/\/dash\.cloudflare\.com\/\S*workers\/onboarding/.exec(output)?.[0] ?? 'https://dash.cloudflare.com/?to=/:account/workers-and-pages';
     return `Your Cloudflare account doesn't have a workers.dev name yet, so there is no address to publish to.\nOpen ${link} and choose one (SETUP.md, step 3), then run the same command again.`;
   }
-  if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'This computer isn\'t connected to Cloudflare. Run: npx wrangler login\nThen run the same command again.';
+  if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'Cloudflare didn\'t accept the sign-in. Run the same command again, and allow it when the browser page opens.';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(output)) return 'Couldn\'t reach Cloudflare. Check your internet, then run the same command again.';
   const line = output.split('\n').map((text) => text.trim()).find((text) => /\bERROR\b/.test(text));
   return `Cloudflare's tool could not finish.${line ? ` It said: ${line.replace(/^.*?ERROR\]?\s*/, '')}` : ''}`;
