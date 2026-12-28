@@ -3,14 +3,15 @@ import { button, day, el, heading, money, toast, today } from './ui.js';
 import { get, patch } from './server.js';
 import { openRecord } from './form.js';
 import { sayWhatHappened } from './won.js';
+import { VIEWS, inPlay } from './views.js';
 
 let leads = [];
-let main, me;
+let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
 let drag = null;       // the card in the air right now
 const saving = new Set();
 
-export async function boardScreen(container, person) {
-  main = container; me = person;
+export async function boardScreen(container, person, shortcut) {
+  main = container; me = person; view = VIEWS.leads[shortcut];
   await reload();
 }
 
@@ -22,25 +23,29 @@ export async function reload() {
 function render() {
   if (drag || !main.isConnected || location.hash.slice(1).split('/')[0] !== 'leads') return;
   const scroll = main.querySelector('.board')?.scrollLeft ?? 0;
-  const inPlay = leads.filter((lead) => !['Won', 'Lost'].includes(lead.stage));
-  const worth = inPlay.reduce((sum, lead) => sum + lead.value, 0);
+  const shown = view ? leads.filter(view.has) : leads;
+  const open = shown.filter(inPlay);
+  const worth = money(open.reduce((sum, lead) => sum + lead.value, 0));
+  const people = `${shown.length} ${shown.length === 1 ? 'lead' : 'leads'}`;
   const board = el('div', { class: 'board' }, me.stages.map(column));
   main.replaceChildren(
-    heading('Leads', `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}, ${inPlay.length} in play, worth ${money(worth)}`, button('Add lead', () => edit({}), 'main')), board);
+    heading(view?.label ?? 'Leads', view ? `${view.about}. ${people}, worth ${worth}` : `${people}, ${open.length} in play, worth ${worth}`,
+      view && el('a', { class: 'show-all', href: '#leads' }, 'Show all leads'), button('Add lead', () => edit({}), 'main')), board);
   board.scrollLeft = scroll;
 }
 
+const visible = (stage) => inStage(stage).filter((lead) => !view || view.has(lead));
 const inStage = (stage) => leads.filter((lead) => lead.stage === stage).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
 
 function column(stage) {
-  const cards = inStage(stage);
+  const cards = visible(stage);
   return el('section', { class: `column ${stage.toLowerCase()}`, 'data-stage': stage, 'aria-label': stage },
     el('h2', {}, stage, el('span', {}, String(cards.length))),
     el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage === 'Won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
 }
 
 function card(lead) {
-  const late = lead.next_step_date && lead.next_step_date < today() && !['Won', 'Lost'].includes(lead.stage);
+  const late = lead.next_step_date && lead.next_step_date < today() && inPlay(lead);
   const node = el('article', { class: 'card', 'data-id': lead.id, 'aria-busy': String(saving.has(lead.id)) },
     el('button', { type: 'button', class: 'open', onclick: () => edit(lead) },
       el('strong', {}, lead.name),
@@ -88,8 +93,11 @@ function pickUp(event, node, lead) {
 
   // Shows where the card would land.
   function place() {
+    // Columns can be scrolled out of sight behind the menu, so only look where the board shows.
+    const { left, right } = main.querySelector('.board').getBoundingClientRect();
+    const x = Math.min(Math.max(at.x, left), right - 1);
     const columns = [...document.querySelectorAll('.column')];
-    const target = columns.find((c) => { const r = c.getBoundingClientRect(); return at.x >= r.left - 6 && at.x < r.right + 6; });
+    const target = columns.find((c) => { const r = c.getBoundingClientRect(); return x >= r.left - 7 && x < r.right + 7; });
     if (!target) return;
     const others = [...target.querySelectorAll('.card')].filter((other) => other !== node);
     const below = others.find((other) => { const r = other.getBoundingClientRect(); return at.y < r.top + r.height / 2; });
@@ -104,7 +112,8 @@ function pickUp(event, node, lead) {
     last = time ?? 0;
     const board = main.querySelector('.board');
     const edge = 56;
-    const sideways = at.x < edge ? -1 : at.x > innerWidth - edge ? 1 : 0;
+    const { left, right } = board.getBoundingClientRect();
+    const sideways = at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
     const upDown = at.y < 90 ? -1 : at.y > innerHeight - 100 ? 1 : 0;
     if (sideways) board.scrollLeft += sideways * step;
     if (upDown) scrollBy(0, upDown * step);
@@ -133,7 +142,8 @@ function pickUp(event, node, lead) {
 async function drop(lead, { stage, before }) {
   const column = inStage(stage).filter((other) => other.id !== lead.id);
   const index = before ? column.findIndex((other) => other.id === before) : column.length;
-  const wasNext = inStage(lead.stage)[inStage(lead.stage).findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
+  const neighbors = visible(lead.stage);
+  const wasNext = neighbors[neighbors.findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
   if (stage === lead.stage && before === wasNext) { render(); return; } // dropped where it started
 
   const low = column[index - 1]?.position ?? (column[index]?.position ?? 1024) - 1024;
@@ -145,7 +155,8 @@ async function drop(lead, { stage, before }) {
   try {
     const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stage === lead.stage ? {} : { stage }, before_id: before });
     put(lead.id, saved);
-    sayWhatHappened(saved);
+    // In a shortcut, a card that no longer fits leaves the screen, so say where it went.
+    sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${saved.stage} now.` : undefined);
   } catch (error) {
     put(lead.id, lead);
     toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);

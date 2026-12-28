@@ -11,7 +11,12 @@
 - Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 
+- The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
+- The menu counts by asking for the leads and clients lists again after each save. Fine for a few hundred people. Count on the server if it ever feels slow.
+- The menu's colors are all at the top of its part of `public/styles.css`.
+
 ## Packages, and why
+All free to reuse: jose and miniflare are MIT, wrangler is MIT or Apache 2.0, playwright-core is Apache 2.0. The icons are our own.
 - `jose`: checks the login token. It is the one Cloudflare's own guide uses. The only one that goes online.
 - `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
 - Not `cf`, Cloudflare's newer tool. It picks a database by a long id and goes online by default, so it can't be told to leave the real copy alone.

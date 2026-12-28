@@ -1,0 +1,115 @@
+// The menu down the side. On a phone it slides in from the menu button.
+import { el } from './ui.js';
+import { get } from './server.js';
+import { icon } from './icons.js';
+import { VIEWS, address, inPlay } from './views.js';
+
+const COPIES = { local: 'On this computer', practice: 'Practice copy' };
+const phone = matchMedia('(max-width: 760px)');
+const side = document.getElementById('side');
+const topBar = document.getElementById('top');
+const main = document.getElementById('main');
+let counts = {};
+let asked = 0;
+
+const remember = (value) => { try { localStorage.setItem('menu', value); } catch { /* private window: just don't remember */ } };
+const remembered = () => { try { return localStorage.getItem('menu'); } catch { return null; } };
+
+export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
+  const copy = COPIES[me.copy];
+  const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
+  const link = (name, view, label) => el('a', {
+    href: address(name, view), class: view ? 'short' : 'place', title: view ? null : label, 'data-count': view ? `${name}/${view}` : name,
+    onclick: () => { onSame(name, address(name, view) === location.hash); closeMenu(false); },
+  }, !view && icon(name), el('span', {}, label), el('b', {}));
+  const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
+  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name]).map(([view, { label }]) => link(name, view, label)));
+
+  const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
+    [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(false); onAdd(table); } }, label)));
+  const add = el('button', { type: 'button', class: 'add', 'aria-label': 'Add someone', title: 'Add someone', popoverTargetElement: choices }, icon('add'));
+  choices.addEventListener('toggle', (event) => {
+    if (event.newState !== 'open') return;
+    const box = add.getBoundingClientRect();
+    choices.style.left = `${Math.min(box.left, innerWidth - choices.offsetWidth - 12)}px`;
+    choices.style.top = `${box.bottom + 6}px`;
+  });
+
+  const fold = el('button', { type: 'button', class: 'fold', onclick: () => {
+    if (phone.matches) { closeMenu(); return; }
+    setFolded(!document.body.classList.contains('folded'));
+    remember(document.body.classList.contains('folded') ? 'folded' : 'open');
+  } }, icon('fold'));
+  function setFolded(folded) {
+    document.body.classList.toggle('folded', folded);
+    name();
+  }
+  function name() {
+    const label = phone.matches ? 'Close the menu' : document.body.classList.contains('folded') ? 'Open the menu' : 'Fold the menu';
+    fold.setAttribute('aria-label', label);
+    fold.title = label;
+  }
+
+  side.replaceChildren(
+    el('div', { class: copy ? 'brand not-real' : 'brand' },
+      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account}. ${copy}` : me.account }, letter(me.account)),
+      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account), copy && el('span', { class: 'copy' }, copy)), fold),
+    el('div', { class: 'quick' },
+      el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(false); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
+    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
+      el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
+    el('div', { class: 'person' },
+      el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
+      el('span', { class: 'names' }, el('strong', {}, me.name), el('span', {}, me.role === 'owner' ? 'Owner' : 'Staff')),
+      el('a', { class: 'out', href: me.copy === 'local' ? '/made-up-login' : '/cdn-cgi/access/logout', 'aria-label': me.copy === 'local' ? 'Switch person' : 'Sign out', title: me.copy === 'local' ? 'Switch person' : 'Sign out' }, icon('out'))));
+
+  topBar.replaceChildren(
+    el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
+    el('span', { class: 'names' }, el('strong', {}, me.account), copy && el('span', { class: 'copy' }, copy)),
+    el('button', { type: 'button', 'aria-label': 'Find anyone', onclick: onFind }, icon('find')));
+
+  // A narrow window starts folded, so the board gets the room. After that it is their choice.
+  setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
+  document.getElementById('shade').onclick = () => closeMenu();
+  phone.addEventListener('change', () => { closeMenu(false); name(); });
+  addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
+  addEventListener('saved', refreshCounts);
+  document.body.classList.add('ready');
+}
+
+function openMenu() {
+  document.body.classList.add('menu-open');
+  main.inert = true; topBar.inert = true;
+  document.getElementById('open-menu').setAttribute('aria-expanded', 'true');
+  side.querySelector('.find').focus();
+}
+export function closeMenu(giveFocusBack = true) {
+  if (!document.body.classList.contains('menu-open')) return;
+  document.body.classList.remove('menu-open');
+  main.inert = false; topBar.inert = false;
+  const opener = document.getElementById('open-menu');
+  opener.setAttribute('aria-expanded', 'false');
+  if (giveFocusBack) opener.focus();
+}
+
+export function markPlace(name, view) {
+  const here = address(name, view);
+  for (const link of side.querySelectorAll('nav a')) {
+    if (link.getAttribute('href') === here) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    link.classList.toggle('inside', Boolean(view) && link.getAttribute('href') === `#${name}`);
+  }
+}
+
+// The numbers beside each place. If they can't be fetched, the last ones stay.
+export async function refreshCounts() {
+  const mine = ++asked;
+  try {
+    const [leads, clients] = await Promise.all([get('/leads'), get('/clients')]);
+    if (mine !== asked) return;
+    counts = { leads: leads.filter(inPlay).length, clients: clients.length };
+    for (const [name, rows] of Object.entries({ leads, clients })) {
+      for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
+    }
+  } catch { return; }
+  for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
+}

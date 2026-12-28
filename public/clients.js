@@ -2,37 +2,43 @@ import { button, closeDialog, day, el, heading, openDialog, toast, today } from 
 import { get, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
+import { VIEWS, address } from './views.js';
 
 let clients = [];
-let main, me;
-const filter = { words: '', status: 'All' };
+let main, me, shortcut;
+let searched = '';
+export const clearSearch = () => { searched = ''; };
 
-export async function clientsScreen(container, person) {
-  main = container; me = person;
-  clients = await get('/clients');
+export async function clientsScreen(container, person, view) {
+  main = container; me = person; shortcut = view;
+  const latest = await get('/clients');
+  if (main !== container || shortcut !== view) return; // they moved on while this was loading
+  clients = latest;
+  const about = VIEWS.clients[view]?.about;
+  const total = clients.filter(VIEWS.clients[view]?.has ?? (() => true)).length;
   const isOwner = me.role === 'owner';
   const list = el('div', { class: 'list' });
   main.replaceChildren(
-    heading('Clients', `${clients.length} ${clients.length === 1 ? 'client' : 'clients'}`,
+    heading(view ? `${VIEWS.clients[view].label} clients` : 'Clients', `${about ? `${about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
       isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
       button('Add client', () => edit({}), 'main')),
     el('div', { class: 'filters' },
-      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: filter.words, oninput: (e) => { filter.words = e.target.value; draw(list); } }),
-      el('select', { 'aria-label': 'Status', onchange: (e) => { filter.status = e.target.value; draw(list); } },
-        ['All', 'Active', 'Paused', 'Past'].map((status) => el('option', { value: status, selected: status === filter.status }, status === 'All' ? 'Every status' : status)))),
+      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: searched, oninput: (e) => { searched = e.target.value; draw(list); } }),
+      el('select', { 'aria-label': 'Status', onchange: (e) => { location.hash = address('clients', e.target.value); } },
+        [['', 'Every status'], ...Object.entries(VIEWS.clients).map(([key, { label }]) => [key, label])].map(([key, label]) => el('option', { value: key, selected: key === view }, label)))),
     list);
   draw(list);
 }
 
-const reload = () => location.hash.startsWith('#clients') && clientsScreen(main, me);
+const reload = () => location.hash.startsWith('#clients') && clientsScreen(main, me, shortcut);
 const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: reload });
 
 function draw(list) {
-  const words = filter.words.trim().toLowerCase();
-  const found = clients.filter((client) => (filter.status === 'All' || client.status === filter.status)
-    && [client.name, client.business, client.email, client.phone, client.service].join(' ').toLowerCase().includes(words));
+  const words = searched.trim().toLowerCase();
+  const inView = clients.filter(VIEWS.clients[shortcut]?.has ?? (() => true));
+  const found = inView.filter((client) => [client.name, client.business, client.email, client.phone, client.service].join(' ').toLowerCase().includes(words));
   if (!found.length) {
-    list.replaceChildren(el('p', { class: 'empty' }, clients.length ? 'No client matches that.' : 'No clients yet. Add the first one.'));
+    list.replaceChildren(el('p', { class: 'empty' }, inView.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
   list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', onclick: () => edit(client) },

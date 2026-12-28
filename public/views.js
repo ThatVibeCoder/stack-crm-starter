@@ -1,0 +1,35 @@
+// The shortcuts under Leads and Clients. The menu counts them and the screens show them,
+// from the same rule, so a count always matches its list.
+import { today } from './ui.js';
+
+const DUE_DAYS = 7;
+const RENEW_DAYS = 60;
+
+export const inPlay = (lead) => !['Won', 'Lost'].includes(lead.stage);
+
+function inDays(count) {
+  const date = new Date();
+  date.setDate(date.getDate() + count);
+  return date.toLocaleDateString('en-CA');
+}
+
+export const VIEWS = {
+  leads: {
+    due: { label: 'Due soon', about: `Late, or due in the next ${DUE_DAYS} days`, has: (lead) => inPlay(lead) && lead.next_step_date !== '' && lead.next_step_date <= inDays(DUE_DAYS) },
+    'no-next-step': { label: 'No next step', about: 'Nothing planned yet', has: (lead) => inPlay(lead) && !lead.next_step && !lead.next_step_date },
+  },
+  clients: {
+    active: { label: 'Active', has: (client) => client.status === 'Active' },
+    renewing: { label: 'Renewing soon', about: `Late, or renewing in the next ${RENEW_DAYS} days`, has: (client) => client.status !== 'Past' && client.renewal_date !== '' && client.renewal_date <= inDays(RENEW_DAYS) },
+    paused: { label: 'Paused', has: (client) => client.status === 'Paused' },
+    past: { label: 'Past', has: (client) => client.status === 'Past' },
+  },
+};
+
+// "#clients/paused" is the Clients screen showing the Paused shortcut.
+export function readAddress(screens) {
+  const [name, view = ''] = location.hash.slice(1).split('/');
+  if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };
+  return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };
+}
+export const address = (name, view) => (view ? `#${name}/${view}` : `#${name}`);

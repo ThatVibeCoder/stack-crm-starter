@@ -28,6 +28,8 @@ export async function ask(method, path, body) {
   if (!response.ok || data === null) {
     throw new ServerError(data?.error ?? "The app didn't answer properly. Refresh and check before trying again.", response.status, data ?? {});
   }
+  // Something may have been saved, so the menu counts again.
+  if (method !== 'GET') dispatchEvent(new Event('saved'));
   return data;
 }
 
