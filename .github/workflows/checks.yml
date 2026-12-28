@@ -1,5 +1,6 @@
 # Runs `npm test` on GitHub's computers.
-# Every pull request: Linux only, 1 to 3 cents each time, taken from GitHub's free monthly amount.
+# Every pull request: Linux only, 2 to 4 cents each time, taken from GitHub's free monthly amount.
+# It also runs `npm run test:server`, once the app has it: people saving at the same moment, on a real Postgres server.
 # Windows and Mac too: GitHub > Actions > Checks > Run workflow. Mac costs 10 times as much as Linux, so it runs once.
 # It has no passwords or keys, can only read the code, and puts nothing online.
 name: Checks
@@ -38,3 +39,38 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm test
+
+  server:
+    name: Real Postgres server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      # Version 18 is what Neon gives a new project. It starts empty and is thrown away after the run,
+      # so this password is made up and opens nothing else.
+      postgres:
+        image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        env:
+          POSTGRES_PASSWORD: made-up
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the app have server tests yet?
+        id: look
+        run: |
+          if grep -q '"test:server"' package.json; then echo "found=yes" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No test:server in package.json yet, so nothing was checked on a real server."; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.look.outputs.found
+        with:
+          node-version: '24'
+          check-latest: true
+          package-manager-cache: false
+      - run: npm ci
+        if: steps.look.outputs.found
+      - run: npm run test:server
+        if: steps.look.outputs.found
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:made-up@127.0.0.1:5432/postgres
