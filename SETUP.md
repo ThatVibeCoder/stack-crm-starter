@@ -6,7 +6,7 @@ Do this in order. You make two copies: **practice** (made-up people) and **real*
 They come from Cloudflare's own guides, read on December 28, 2026. Buttons may have moved. If a screen doesn't match, stop
 and ask Claude to look up the current page.
 
-**Cost:** Cloudflare's free plan covers a small team (Access is free up to 50 people). Turning on the login asks for a
+**Cost:** Cloudflare's free plan covers a small team (Access is free up to 50 people). The database company's price is extra. Turning on the login asks for a
 card, even on the free plan. If a screen shows a price, stop and read it before you agree.
 
 ## 1. Try it on your computer
@@ -23,14 +23,9 @@ goes in every address you publish. To pick your own, select **Change** next to *
 app at a workers.dev address, leave the name alone: changing it changes that app's address too.
 **You should see:** a name ending in `.workers.dev`. Without one, step 4 stops and sends you back here.
 
-Now the databases:
-```
-npx wrangler d1 create client-board-practice --update-config=false
-npx wrangler d1 create client-board-real --update-config=false
-```
-The second one has to be typed by you: Claude is blocked from touching anything called real.
-**You should see:** a `database_id` after each one. In `wrangler.jsonc`, put the first in place of
-`PASTE-PRACTICE-DATABASE-ID` and the second in place of `PASTE-REAL-DATABASE-ID`. They must be different.
+**Not finished yet:** the database company isn't chosen, so its clicks aren't written here. Whichever it is, make two new, empty
+Postgres databases: one for practice, one for real. Each has an address that starts with `postgresql://`. It has the password in
+it, so keep both in your password manager. Never put one in a file here, in GitHub or in a chat.
 
 ## 4. Fill the practice database and publish it, closed
 ```
@@ -38,8 +33,8 @@ npm run practice:db
 npm run practice:owner
 npm run practice:deploy
 ```
-The middle one asks for the email you'll sign in with, your name and your business name. If Claude runs it, it needs them
-on the same line: `npm run practice:owner -- you@example.com "Your Name" "Your Business"`.
+Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
+you'll sign in with, your name and your business name. The last one stores the address with Cloudflare, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
 app is closed to everybody, you too.
 
@@ -83,7 +78,7 @@ Use made-up people only.
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
-**You type these yourself**, in your own terminal window. Each asks you to type `yes, change the real one`.
+**You type these yourself**, in your own terminal window. Each asks for the real database's address, and to type `yes, change the real one`.
 Save your work to git first: the last command won't run without it.
 ```
 npm run real:db
@@ -97,18 +92,16 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 
 ## Looking after it
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
-  compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside Cloudflare and GitHub.
+  compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in.
 
 ## Getting data back
 1. **One client or lead:** the Trash screen.
-2. **Everything, to an earlier minute:** Cloudflare keeps 7 days on the free plan and 30 on paid. This throws away everyone's
-   work since that minute, so export a full copy first. You run it yourself:
-   `npx wrangler d1 time-travel restore client-board-real --env real --timestamp=2027-01-05T15:00:00-05:00`
-   Write down the "undo" bookmark it prints.
-3. **From a Friday copy, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
+2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan. This throws away
+   everyone's work since then, so export a full copy first. The exact steps come once the company is chosen.
+3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
    everything in the file can be restored, and writes a `.sql` file in `backups/`. It can't tell if someone was missing from the
-   file to begin with, so compare the date and the counts it prints with what you expect. Ask Claude to walk you through loading that into a new database. It never
-   goes into one that already has data.
+   file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
+   database, and `npm run real:load -- backups/the-file.sql`. It never goes into one that already has a business in it.

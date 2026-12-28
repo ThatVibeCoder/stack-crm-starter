@@ -4,7 +4,9 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Where things are
 - `src/` is the server, `public/` is the screens, `tests/` are the checks. No build step.
-- `src/data.js` is the only file that touches the database. It fills in the account from the login.
+- `src/data.js` is the only file that reads or saves data. It fills in the account from the login.
+  Every save goes through its `write()`, which takes the lock first.
+- `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. `npm test` checks everything.
 - Decisions and next steps: NOTES.md. Read it first, keep it short. Going online: SETUP.md.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
@@ -23,7 +25,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Data shown to someone not signed in, or any way around `src/login.js`.
 - An account id, role or email taken from the browser. New tables get `account_id`, and
   `client_id` if a client might see that data one day. `STAFF_ONLY` in `src/fields.js` never reaches one.
-- You running anything on the real copy, or using Cloudflare's `cf` tool here: it goes straight
+- You running anything on the real copy, asking for its database address, or using Cloudflare's `cf` tool here: it goes straight
   to the online copy. Give the owner the command and wait.
 - Real people in tests, GitHub or a chat. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
@@ -31,5 +33,6 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, on a phone size too.
-- Database changes are a new numbered file in `migrations/`. They add. They never remove or rename.
+- Database changes are a new numbered file in `migrations/`, in plain Postgres that any company runs. They add. They
+  never remove or rename. A new table gets ENABLE ROW LEVEL SECURITY.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.

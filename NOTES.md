@@ -1,8 +1,13 @@
 # Notes
 
 ## Decisions
-- One Cloudflare Worker, one D1 database per copy, Cloudflare Access for the login. No passwords in our code.
-- D1 can't hide rows by person. The rules live in `src/data.js`, and tests check them. Look at this again before any client gets a login.
+- One Cloudflare Worker, one Postgres database per copy. It was Cloudflare's D1 first. Postgres can enforce who sees which row, which client logins will need.
+- The database company (Neon or Supabase) and the login company are not chosen. `DATABASE_URL` is the only database setting, and the login is one file, `src/login.js`, with its shape written at the top. Cloudflare Access is still the login there now.
+- One save at a time per business: `write()` in `src/data.js` locks the business's row first. Slower than cleverer locks, and far harder to get wrong. A team's saves take a moment each.
+- Each database knows which copy it is (`this_copy`). The app and the scripts refuse the wrong one.
+- Row level security is on with no rules, so only the app's own database user gets in. The rules between businesses live in `src/data.js`. Client logins need a second, limited database user with real rules.
+- `value` is NUMERIC, exact to the cent. `position` is DOUBLE PRECISION, because REAL keeps only about 6 digits in Postgres.
+- A full copy from the D1 version loads here: restore-check turns it into a `.sql` file.
 - Notes are called `staff_notes` so nobody shows them to a client by accident. Leads, history and team are staff only too: see `STAFF_ONLY` in `src/fields.js`. It is a label, not a lock. The client login project has to enforce it.
 - The staff all see the same clients and leads. Owner only: import, export, team, delete forever.
 - Two current clients can't share an email. That is how repeats are caught, even when two people add at once.
@@ -12,13 +17,18 @@
 - Plain JavaScript, no framework and no build step, so there is less to update.
 
 ## Packages, and why
-- `jose`: checks the login token. It is the one Cloudflare's own guide uses. The only one that goes online.
+- `jose`: checks the login token. It is the one Cloudflare's own guide uses. It goes online.
+- `pg` (MIT): the ordinary Postgres driver, so any Postgres works. It goes online.
+- `@electric-sql/pglite` (Apache 2.0): real Postgres for this computer and the tests, with no account or install. Its own socket package mixed up callers asking at the same moment, so `scripts/local-database.mjs` does that part.
 - `wrangler`: Cloudflare's tool to run and publish the app. 4.172.0 because newer ones need a newer Node than 22.12.
 - Not `cf`, Cloudflare's newer tool. It picks a database by a long id and goes online by default, so it can't be told to leave the real copy alone.
-- `miniflare`: Cloudflare's local database, for the tests. It comes with wrangler, so keep the two matched.
+- `miniflare`: runs the built app for the tests, the way Cloudflare does. It comes with wrangler, so keep the two matched.
 - `playwright-core`: clicks through the app in Chrome for the tests.
 
 ## Next
+- [ ] Choose the database and login companies, after a real sign-in test.
+- [ ] `npm run test:server` on a real, empty Postgres. This computer's database takes one caller at a time, so `npm test` can't prove the lock. Tests marked "test:server must prove it" are the ones.
+- [ ] On that real server, also check: the locked connection and its certificate from a Worker, the wait when the database has been asleep, and how much of Cloudflare's free time limit a page uses.
 - [ ] Put this folder in its own private GitHub repo.
 - [ ] Follow SETUP.md. Nobody has done its Cloudflare steps with this app yet.
 - [ ] Real clients only after every check at the end of SETUP.md passes.
