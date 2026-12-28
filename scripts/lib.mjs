@@ -11,7 +11,7 @@ export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
 // A setting left in the terminal must never decide which copy a command touches.
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  return { ...env, WRANGLER_SEND_METRICS: 'false', ...extra };
+  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', ...extra };
 }
 
 export function wrangler(args, options = {}) {
@@ -58,10 +58,13 @@ export function plainWords(raw) {
 }
 
 // For the last line of defence in a script: say it plainly, and keep the full text for Claude to read.
+// A database address holds the password, so it must never be printed or kept in a file.
+export const hideAddresses = (text) => String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
+
 export function stopPlainly(error) {
   mkdirSync(`${ROOT}.tmp`, { recursive: true });
-  writeFileSync(`${ROOT}.tmp/last-error.txt`, `${error.stack ?? error}\n\n${error.output ?? ''}`);
-  console.error(`\nStopped: ${error instanceof CloudflareError || error instanceof Refusal ? error.message : `Something unexpected went wrong. ${error.message}`}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
+  writeFileSync(`${ROOT}.tmp/last-error.txt`, hideAddresses(`${error.stack ?? error}\n\n${error.output ?? ''}`));
+  console.error(`\nStopped: ${hideAddresses(error instanceof CloudflareError || error instanceof Refusal ? error.message : `Something unexpected went wrong. ${error.message}`)}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
   process.exit(1);
 }
 

@@ -1,15 +1,20 @@
 // The only commands that touch the copies online.
 //   npm run practice:db | practice:owner | practice:load | practice:deploy
 //   npm run real:db     | real:owner     | real:load     | real:deploy
-// Each one asks for that copy's database address. It is a password: it isn't shown, and it isn't saved here.
-// The real ones only work when a person types the yes into a terminal. An agent can't.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+//
+// WHAT PROTECTS THE REAL COPY is that nothing on this computer can open it:
+//   - Its database address is a password. The owner pastes it each time. It isn't shown, and it is never saved here.
+//   - Publishing signs in to Cloudflare, and signs out again when it ends, even if it fails. Practice too: it is the
+//     same Cloudflare account, so a sign-in left behind by practice could change the real copy.
+// The typed yes, and stopping when an agent is running this, are only there to prevent accidents. An agent that sets
+// out to get past them can.
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { openDatabase } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
-import { ROOT, readConfig, stopPlainly, wrangler } from './lib.mjs';
+import { ROOT, WRANGLER, cleanEnv, readConfig, stopPlainly, wrangler } from './lib.mjs';
 import { checkStages, copyOf, migrate, pending } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
@@ -20,6 +25,12 @@ const stop = (message) => { console.error(`\nStopped: ${message}`); process.exit
 
 if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
 const isReal = copy === 'real';
+if (rest.some((word) => /postgres(ql)?:/i.test(word)) || process.env.REAL_DATABASE_URL) {
+  stop('Never put a database address in a command or a setting: the computer keeps those. Run the command without it, and paste it when asked. If that was the real one, change its password now.');
+}
+if (isReal && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
+  stop('An agent is running this. The real copy can only be changed by the owner, in their own terminal window. Give the owner this command and wait.');
+}
 if (isReal && !(process.stdin.isTTY && process.stdout.isTTY)) {
   stop('The real copy can only be changed by the owner, in their own terminal window. If you are an agent, give the owner this command and wait.');
 }
@@ -128,19 +139,61 @@ if (job === 'load') {
   console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.`);
 }
 
+// ---- Cloudflare's sign-in ----
+const cloudflare = (args, stdio = 'ignore') => spawnSync(process.execPath, [WRANGLER, ...args], { cwd: ROOT, env: cleanEnv(), stdio }).status === 0;
+let signedIn = false;
+
+function signIn() {
+  signedIn = true; // from here on we sign out, whatever happens
+  if (cloudflare(['whoami', '--json'])) return;
+  console.log('\nSigning in to Cloudflare. A browser page opens: choose the right account and allow it.');
+  if (!cloudflare(['login'], ['ignore', 'inherit', 'inherit'])) stop('The Cloudflare sign-in did not finish. Run the same command again.');
+}
+
+function signOut() {
+  if (!signedIn) return;
+  signedIn = false;
+  cloudflare(['logout']);
+  if (cloudflare(['whoami', '--json'])) {
+    console.error('\nIMPORTANT: this computer is STILL signed in to Cloudflare, so anything on it could change the real copy. Run: npx wrangler logout');
+    process.exitCode = 1;
+  } else console.log('Signed out of Cloudflare on this computer. (Other projects here that use it will ask you to sign in again.)');
+}
+process.on('exit', signOut);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
+
+// So there is always a way back to exactly what was published. Someone who downloaded the app may not have git.
+function keepThisVersion() {
+  if (existsSync(`${ROOT}.git`)) {
+    const git = spawnSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8' });
+    if (git.status !== 0) stop('This folder uses git, but git did not answer. Check that git is installed.');
+    if (git.stdout.trim()) stop('Save your work to git first, so you can go back to exactly this version.');
+    return;
+  }
+  const folder = `backups/app-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  for (const name of ['src', 'public', 'migrations', 'scripts', 'tests', 'package.json', 'package-lock.json', 'wrangler.jsonc']) {
+    cpSync(`${ROOT}${name}`, `${ROOT}${folder}/${name}`, { recursive: true });
+  }
+  console.log(`This folder doesn't use git, so a copy of this version of the app is in ${folder}. To go back to it one day, put those files back and publish again.`);
+}
+
 if (job === 'deploy') {
+  if (process.env.CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_API_KEY) {
+    stop('This computer has a Cloudflare key saved in its settings (CLOUDFLARE_API_TOKEN or CLOUDFLARE_API_KEY). Anything here could use it to change the real copy, and signing out does not remove it. Take it out, then run this again.');
+  }
   const { env } = readConfig();
   if (env.practice.vars.POLICY_AUD === env.real.vars.POLICY_AUD) stop('Practice and real have the same login code (POLICY_AUD). They must be different.');
   if ((await pending(db)).length) stop(`The ${copy} database needs updating first: npm run ${copy}:db`);
   if (isReal) {
-    const git = spawnSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8' });
-    if (git.status !== 0 || git.stdout.trim()) stop('Save your work to git first, so you can go back to exactly this version.');
+    keepThisVersion();
     console.log('Running every test first...');
     if (spawnSync(process.execPath, ['scripts/test.mjs'], { cwd: ROOT, stdio: 'inherit' }).status !== 0) stop('A test failed, so nothing was published.');
   }
   await ownerSaysYes('publish the app you have now.');
+  signIn();
   wrangler(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
   const output = wrangler(['deploy', '--env', copy]);
+  signOut();
   console.log(output);
   const site = /https:\/\/[\w.-]+\.workers\.dev/.exec(output)?.[0];
   if (!site) stop('It published, but the address was not in the answer. Open it in a private window and check it asks you to sign in.');
