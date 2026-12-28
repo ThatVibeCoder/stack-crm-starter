@@ -6,8 +6,6 @@ name: Checks
 on:
   pull_request:
   workflow_dispatch:
-  push: # TEMPORARY, to try it before it is on main
-    branches: [checks]
 
 permissions:
   contents: read
@@ -40,17 +38,3 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm test
-      # TEMPORARY: the very first `npm start` on a new computer, with nothing installed yet.
-      - name: First start on a new computer
-        if: always()
-        shell: bash
-        env:
-          NO_OPEN: '1'
-        run: |
-          rm -rf node_modules .wrangler
-          node scripts/start.mjs > start.txt 2>&1 &
-          for i in $(seq 1 90); do grep -q "Ready:" start.txt && break; sleep 2; done
-          cat start.txt
-          url=$(sed -n 's/^Ready: //p' start.txt | tr -d '\r')
-          curl -s -o page.txt -w '%{http_code}\n' "$url/made-up-login"
-          grep -c "Who are you today" page.txt
