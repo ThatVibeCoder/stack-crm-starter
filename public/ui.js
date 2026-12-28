@@ -36,6 +36,10 @@ export function heading(title, about, ...actions) {
   return el('div', { class: 'heading' }, el('div', {}, el('h1', {}, title), about && el('p', { class: 'quiet' }, about)), el('div', { class: 'actions' }, actions));
 }
 
+// Gets the latest for whichever screen is open now. A form can outlive the screen it was opened from:
+// pressing Back leaves it open, and the save must then show on the screen they landed on. app.js fills this in.
+export const current = { refresh: async () => {} };
+
 // After a save, the screen catches up. If only that part fails, say the save worked, so nobody saves it twice.
 export async function catchUpAfterSave(run) {
   try { await run(); } catch { toast("It is saved, but this screen couldn't update. Refresh the page to see it.", true); }
@@ -105,6 +109,9 @@ export function closeDialog() {
 }
 
 export function ask(title, text, yes, run, { no = 'Cancel', look = 'danger' } = {}) {
-  openDialog(title, el('div', {}, el('p', {}, text),
-    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(); closeDialog(); }, look))));
+  // If they closed this and opened something else while it was saving, leave that alone.
+  const close = () => { if (box.isConnected) closeDialog(); };
+  const box = el('div', {}, el('p', {}, text),
+    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(close); close(); }, look)));
+  openDialog(title, box);
 }

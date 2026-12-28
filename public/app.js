@@ -1,5 +1,5 @@
 // Starts the app and switches between screens.
-import { el, toast } from './ui.js';
+import { current, el, toast } from './ui.js';
 import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
@@ -35,7 +35,8 @@ async function show() {
 
 // Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
 const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, trash: show };
-const catchUp = () => RELOAD[readAddress(SCREENS).name]?.();
+const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
+current.refresh = catchUp;
 const openPerson = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: catchUp });
 const find = () => openFind((table, record) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record); });
 

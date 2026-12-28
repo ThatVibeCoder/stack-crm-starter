@@ -1,5 +1,5 @@
 // One client's page: what's next, their details, their leads and their history.
-import { ask, button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
+import { ask, button, catchUpAfterSave, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
 import { get, getFresh, patch } from './server.js';
 import { openRecord } from './form.js';
 import { historyList } from './history.js';
@@ -9,6 +9,7 @@ import { stageOf } from './stages.js';
 let main, me, id;
 let client, leads, trashed;
 let past;                  // the history on screen, kept through a redraw so it doesn't jump
+let pastAsked = 0, pastShown = 0;
 let drawn = '';
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
@@ -18,57 +19,68 @@ export async function clientScreen(container, person, which) {
 }
 
 export async function reload() {
-  const here = main;
+  const box = main;
   const mine = ++asked;
   const [clients, everyLead] = await Promise.all([getFresh('/clients'), getFresh('/leads')]);
   const found = clients.find((other) => other.id === id);
   const inTrash = found ? null : (await get('/trash')).items.find((item) => item.type === 'clients' && item.id === id);
-  if (mine < newest || here !== main) return;
+  if (mine < newest || box !== main) return;
   newest = mine;
   client = found; trashed = inTrash;
   leads = everyLead.filter((lead) => lead.client_id === id);
   await handsOff();
-  if (here !== main || !main.isConnected || drawn === state()) return;
+  if (box !== main || !main.isConnected || drawn === state()) return;
   const older = past;
   keepFocus(main, draw);
   if (!client || !older) return;
   // Something changed, so the history has a new line. Swap it in once it has loaded.
-  const fresh = theirHistory();
-  if (await fresh.loaded && here === main && past === older) { past = fresh; older.replaceWith(fresh); }
+  const turn = ++pastAsked;
+  const fresh = theirHistory(Math.max(50, older.querySelectorAll('li').length));
+  const loaded = await fresh.loaded;
+  if (box !== main || !past || turn < pastShown) return;
+  if (!loaded) { drawn = ''; return; } // keep the one on screen, and try again next time
+  pastShown = turn;
+  const before = past;
+  past = fresh;
+  keepFocus(main, () => before.replaceWith(fresh));
 }
 
 const state = () => today() + JSON.stringify([client, leads, trashed]);
 
-const editClient = () => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
-  if (location.hash !== `#client/${id}`) return undefined; // they moved on while the form was open
+// They may have pressed Back, or gone to another client, while a form was open or saving.
+const here = (which) => main.isConnected && id === which;
+
+const editClient = (which = id) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
+  if (!here(which)) return current.refresh();
   if (!saved) { location.hash = lastList().href; return undefined; }
-  if (saved.id === id) { client = saved; keepFocus(main, draw); }
+  client = saved;
+  keepFocus(main, draw);
   return again();
 } });
-const editLead = (lead, startAt) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, startAt, onSaved: (saved) => {
-  if (location.hash !== `#client/${id}`) return undefined;
+const editLead = (lead, startAt, which = id) => openRecord('leads', leads.find((other) => other.id === lead.id) ?? lead, { stages: me.stages, startAt, onSaved: (saved) => {
+  if (!here(which)) return current.refresh();
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
-const finish = (lead) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async () => {
-  const here = main;
+const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;
   // Uses the version they were looking at, so it can never finish a newer step they haven't seen.
   try { saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: { next_step: '', next_step_date: '' } }); } catch (error) {
-    closeDialog();
-    if (here === main && main.isConnected) again().catch(() => {});
+    close();
+    (here(which) ? again() : current.refresh()).catch(() => {});
     throw error;
   }
-  closeDialog();
+  close();
   toast('Done.');
-  if (here !== main || !main.isConnected) return;
-  leads = leads.map((other) => (other.id === saved.id ? saved : other));
-  draw();
-  document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
-  await catchUpAfterSave(again);
+  if (here(which)) {
+    leads = leads.map((other) => (other.id === saved.id ? saved : other));
+    keepFocus(main, draw);
+    if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+  }
+  await catchUpAfterSave(here(which) ? again : current.refresh);
 }, { look: 'main' });
 const stepName = (lead) => lead.next_step || 'Next step';
-const theirHistory = () => historyList([{ type: 'client', id }, ...leads.map((lead) => ({ type: 'lead', id: lead.id }))]);
+const theirHistory = (size) => historyList([{ type: 'client', id }, ...leads.map((lead) => ({ type: 'lead', id: lead.id }))], size);
 // What was just saved is already on screen. Still ask, because the history has a new line.
 const again = () => { drawn = ''; return reload(); };
 
@@ -85,7 +97,7 @@ function draw() {
   }
   past ??= theirHistory();
   main.replaceChildren(backLink,
-    heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', editClient, 'main')),
+    heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', () => editClient(), 'main')),
     panel("What's next", next(), 'next-up'),
     el('div', { class: 'halves' }, el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
       el('div', {}, panel('Leads', theirLeads()), panel('History', past))));
@@ -119,7 +131,7 @@ function details() {
   return rows.length ? el('dl', {}, rows.map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))) : nothing('Nothing filled in yet. Choose Edit to add it.');
 }
 function phone(text) {
-  const number = text.replace(/[^\d+]/g, '');
+  const number = text.split(/[a-z#,;]/i)[0].replace(/[^\d+]/g, ''); // leaves out an extension
   return number.length > 2 ? el('a', { href: `tel:${number}` }, text) : text;
 }
 // Only a real web address becomes a link. Anything else that was typed stays as text.

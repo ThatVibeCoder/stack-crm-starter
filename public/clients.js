@@ -1,4 +1,4 @@
-import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, openDialog, plain, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, heading, keepFocus, openDialog, plain, toast, today } from './ui.js';
 import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
@@ -57,7 +57,7 @@ export async function reload() {
 }
 const redraw = () => keepFocus(main, () => { main.querySelector('.heading').replaceWith(top()); draw(); });
 
-const add = () => openRecord('clients', {}, { stages: me.stages, onSaved: reload });
+const add = () => openRecord('clients', {}, { stages: me.stages, onSaved: () => current.refresh() });
 
 // The date counts too: overnight, someone can become late without being changed.
 const state = (rows) => today() + JSON.stringify(rows);
@@ -102,7 +102,7 @@ function importDialog() {
           const done = await post('/import', { csv, expected: plan.counts.new });
           closeDialog();
           toast(`Added ${done.added} client${done.added === 1 ? '' : 's'}.`);
-          await catchUpAfterSave(reload);
+          await catchUpAfterSave(current.refresh);
         } catch (error) {
           toast(error.message, true);
           if (error.status === 409) await preview(csv, older);

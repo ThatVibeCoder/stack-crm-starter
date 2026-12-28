@@ -40,17 +40,20 @@ export function openRecord(table, record, { stages, onSaved, startAt }) {
   const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
   const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
 
+  // If they closed this form and opened another while it was saving, leave the other one alone.
+  const close = () => { if (form.isConnected) closeDialog(); };
+
   async function save(retry = true) {
     warning.hidden = true;
     try {
       const saved = isNew
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
-      closeDialog();
+      close();
       sayWhatHappened(saved, savedMessage(table, saved));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
-      if (!error.current) throw error;
+      if (!error.current || !form.isConnected) throw error;
       const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
       // Only the card's place in the column moved, so there is nothing to choose between.
       if (!differences.length && retry) { base = error.current; await save(false); return; }
@@ -83,9 +86,10 @@ export function openRecord(table, record, { stages, onSaved, startAt }) {
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
     !isNew && button('Move to Trash', async () => {
       await post(`/${table}/${record.id}/trash`, { version: base.version });
-      closeDialog();
+      close();
       toast(`${record.name} is in Trash. You can restore it there.`);
       await catchUpAfterSave(() => onSaved(null));
+      if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // what they had open is gone
     }, 'danger-text'),
     el('span', { class: 'push' }), submit));
 
