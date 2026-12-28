@@ -9,7 +9,7 @@
 // The change and its history row are in one transaction, so you never get one without the other.
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { CLIENT, LEAD, TABLES, TEAMMATE, clean } from './fields.js';
+import { CLIENT, LEAD, STEP, TABLES, TEAMMATE, clean } from './fields.js';
 import { Refusal } from './refusal.js';
 
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
@@ -194,26 +194,43 @@ function dataFor(db, user) {
       if (beforeId !== undefined || to) changed.position = await positionIn(sql, stageId ?? row.stage_id, beforeId, id);
       if (!Object.keys(changed).length) return show(row);
 
+      // The lead's phone goes to the client only if they have none.
+      const givePhone = (client, { phone }) => phone && client && !client.phone && change(sql, now, 'clients', client, { phone }, 'changed');
       let madeClient = null;
       let inTrash = null;
       if (to?.kind === 'won' && row.client_id) {
         // Won before, but that client may have gone to Trash since. Tell the screen, so it can offer to bring them back.
         [inTrash = null] = await sql('SELECT id, name, version FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NOT NULL', row.client_id, account);
+        if (!inTrash) await givePhone((await sql('SELECT * FROM clients WHERE id = $1 AND account_id = $2', row.client_id, account))[0], { ...row, ...changed });
       } else if (to?.kind === 'won') {
         const lead = { ...row, ...changed };
-        let [client] = lead.email ? await sql('SELECT id FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
+        let [client] = lead.email ? await sql('SELECT * FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
         if (!client) {
           madeClient = lead.name;
-          [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email,
+          [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email, phone: lead.phone,
             start_date: now.slice(0, 10), staff_notes: lead.staff_notes, created_at: now, updated_at: now }]);
-          await history(sql, now, 'added', 'clients', [client], null, { name: lead.name, email: lead.email, from_lead: lead.name });
+          await history(sql, now, 'added', 'clients', [client], null, { name: lead.name, email: lead.email, ...(lead.phone && { phone: lead.phone }), from_lead: lead.name });
         }
+        await givePhone(client, lead);
         changed.client_id = client.id;
         log.client_id = client.id;
       }
       // Moving a card up or down inside its column saves, but isn't worth a line in the history.
       const saved = await change(sql, now, 'leads', { ...row, stage: from.name }, changed, to ? 'moved' : 'changed', Object.keys(log).length ? log : null);
       return { ...saved, made_client: madeClient, client_in_trash: inTrash };
+    });
+  }
+
+  // ---- next steps ----
+
+  // The step is done. It gets its own line in the history, so it doesn't look like someone took it away. The next one can be
+  // planned in the same save. A date with no words is a step too.
+  function finishStep(table, id, { version, ...planned }) {
+    const next = { next_step: '', next_step_date: '', ...clean(STEP, planned) };
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, table, id, version);
+      if (!row.next_step && !row.next_step_date) throw new Refusal(400, `This ${ONE[table]} has no next step to finish.`);
+      return change(sql, now, table, row, next, 'finished');
     });
   }
 
@@ -377,7 +394,7 @@ function dataFor(db, user) {
     }),
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
-    listTrash, moveToTrash, restore, erase, emptyTrash,
+    finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
     listHistory, previewImport, runImport, exportAll,
     listTeam, addTeammate, saveTeammate,
   };

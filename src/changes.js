@@ -4,4 +4,5 @@
 // If one is missing there, the app stays closed: see openData() in data.js.
 export const CHANGES = [
   '0001_start.sql',
+  '0002_next_steps_and_phone.sql',
 ];

@@ -36,6 +36,7 @@ test('one business can never see or touch another', async () => {
   const body = { version: 1, changes: { name: 'Taken' } };
   assert.equal((await app.owner.patch('/clients/other-client', body)).status, 404);
   assert.equal((await app.owner.patch('/leads/other-lead', body)).status, 404);
+  for (const path of ['/clients/other-client', '/leads/other-lead']) assert.equal((await app.owner.post(`${path}/finish-step`, { version: 1 })).status, 404);
   assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
   for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
   const theirs = [1, 2, 3].map((version) => ({ type: 'clients', id: 'other-trashed', version }));
@@ -69,7 +70,7 @@ test('notes are marked staff only in the database itself', async () => {
   for (const table of STAFF_ONLY.tables) assert.ok(tables.includes(table), table);
   const clientColumns = await columns('clients');
   for (const name of STAFF_ONLY.clientColumns) assert.ok(clientColumns.includes(name), name);
-  assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
+  assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.clientColumns.includes('next_step') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
 });
 
 test('every table is closed to anyone but the app', async () => {

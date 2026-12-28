@@ -54,17 +54,19 @@ const money = (value) => {
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
   tables: ['stages', 'leads', 'activity', 'team'],
-  clientColumns: ['staff_notes', 'deleted_at', 'deleted_by'],
+  clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'deleted_at', 'deleted_by'],
 };
+
+export const STEP = { next_step: text('Next step', 200), next_step_date: date('Next step date') };
 
 export const CLIENT = {
   name: text('Name', 120, true), business: text('Business', 120), email: email(), phone: text('Phone', 40),
   website, service: text('Service', 120), status: oneOf('Status', STATUSES),
-  start_date: date('Start date'), renewal_date: date('Renewal date'), staff_notes: text('Staff notes', 10_000),
+  start_date: date('Start date'), renewal_date: date('Renewal date'), ...STEP, staff_notes: text('Staff notes', 10_000),
 };
 export const LEAD = {
-  name: text('Name', 120, true), email: email(), source: text('Source', 120), stage_id: text('Stage', 64, true),
-  value: money, next_step: text('Next step', 200), next_step_date: date('Next step date'), staff_notes: text('Staff notes', 10_000),
+  name: text('Name', 120, true), email: email(), phone: text('Phone', 40), source: text('Source', 120), stage_id: text('Stage', 64, true),
+  value: money, ...STEP, staff_notes: text('Staff notes', 10_000),
 };
 export const TEAMMATE = {
   name: text('Name', 120, true), email: email(true), role: oneOf('Role', ['owner', 'member']),

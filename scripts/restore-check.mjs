@@ -24,6 +24,11 @@ if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing
 if (!copy.tables.accounts.length || !copy.tables.team.length) stop('This file is incomplete. It has no business or no team in it.');
 if (Number.isNaN(Date.parse(copy.exported_at))) stop('This file is incomplete. It doesn\'t say when it was made.');
 if (isOld) bringUpToDate();
+// A copy from before these existed. If only some rows lack them, the file is damaged, and the check below says so.
+for (const [table, later] of Object.entries({ clients: { next_step: '', next_step_date: '' }, leads: { phone: '' } })) {
+  const rows = copy.tables[table];
+  if (!rows.some((row) => Object.keys(later).some((key) => key in row))) copy.tables[table] = rows.map((row) => ({ ...row, ...later }));
+}
 
 // An old copy has the stage's name on each lead. Give each business its five stages, and point the leads at them.
 function bringUpToDate() {

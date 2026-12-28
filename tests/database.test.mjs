@@ -71,6 +71,7 @@ test('every save takes the lock before anything else', async () => {
     const saves = {
       addClient: [{ name: 'A' }], saveClient: ['client-1', { version: 1, changes: { name: 'B' } }],
       addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage_id: 'stage-won' } }],
+      finishStep: ['clients', 'client-4', { version: 2 }],
       moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }],
       erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ items: [] }],
       runImport: [{ csv: 'Name\nX', expected: 1 }], exportAll: [],
@@ -79,6 +80,7 @@ test('every save takes the lock before anything else', async () => {
     const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam'];
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
+    await data.saveClient('client-4', { version: 1, changes: { next_step: 'Call' } });
     for (const [name, args] of Object.entries(saves)) {
       asked = [];
       await data[name](...args);

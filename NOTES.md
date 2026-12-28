@@ -15,6 +15,8 @@
 - Moving a card up or down inside its column saves, but isn't written in the history.
 - Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
 - What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted and never saved here (Cloudflare keeps it for the app), and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
+- Leads and clients each have one next step: words, a date, or both. Finishing it gets its own line in the history ("finished"). Taking it away by hand is an ordinary edit.
+- Winning a lead gives the client the lead's phone, but only if the client has none.
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - The app stays closed if its database is missing a change it needs (`src/changes.js`), for example after going back to an earlier time. A database that is ahead is fine, so update the database first, then publish.

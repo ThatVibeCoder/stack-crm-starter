@@ -105,6 +105,7 @@ test('the app stays closed on a filled database that is behind, says so to each 
 
 test('the published app on a filled database: closed the moment it is behind, even in the middle of a day, and open again after', async () => {
   const { db, url, close } = await filled();
+  await migrate(db, 'practice');
   const app = await openApp({ vars: { DATABASE_URL: url } });
   try {
     const save = (version) => app.staff.patch('/leads/many-1', { version, changes: { name: `Name ${version}` } });
