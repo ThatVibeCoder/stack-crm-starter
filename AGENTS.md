@@ -1,6 +1,7 @@
 # Stack CRM
 **Going online isn't ready yet. Use this on your own computer, with made-up people.** If the owner asks to publish it or add
 real clients, say so and stop: no SETUP.md steps past step 1, no `practice:` or `real:` commands, no Cloudflare sign-in.
+Tell them too: this is an early version, the first full release will be a fresh copy, and what they put in this one won't move over by itself.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
