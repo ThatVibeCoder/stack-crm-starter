@@ -1,41 +1,75 @@
-import { button, closeDialog, day, el, heading, openDialog, toast, today } from './ui.js';
-import { get, post } from './server.js';
+import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, openDialog, plain, toast, today } from './ui.js';
+import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
+import { VIEWS, address } from './views.js';
 
 let clients = [];
-let main, me;
-const filter = { words: '', status: 'All' };
+let main, me, shortcut, list;
+let searched = '';
+let drawn = '';           // what is on screen now, to tell whether anything changed
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
+export const clearSearch = () => { searched = ''; };
 
-export async function clientsScreen(container, person) {
-  main = container; me = person;
-  clients = await get('/clients');
-  const isOwner = me.role === 'owner';
-  const list = el('div', { class: 'list' });
+export async function clientsScreen(container, person, view) {
+  main = container; me = person; shortcut = view;
+  const latest = await get('/clients');
+  if (main !== container || shortcut !== view) return; // they moved on while this was loading
+  clients = latest;
+  list = el('div', { class: 'list' });
   main.replaceChildren(
-    heading('Clients', `${clients.length} ${clients.length === 1 ? 'client' : 'clients'}`,
-      isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
-      button('Add client', () => edit({}), 'main')),
+    top(),
     el('div', { class: 'filters' },
-      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: filter.words, oninput: (e) => { filter.words = e.target.value; draw(list); } }),
-      el('select', { 'aria-label': 'Status', onchange: (e) => { filter.status = e.target.value; draw(list); } },
-        ['All', 'Active', 'Paused', 'Past'].map((status) => el('option', { value: status, selected: status === filter.status }, status === 'All' ? 'Every status' : status)))),
+      el('input', { type: 'search', placeholder: 'Search clients', 'aria-label': 'Search clients', value: searched, oninput: (e) => { searched = e.target.value; draw(); } }),
+      el('select', { 'aria-label': 'Status', onchange: (e) => { location.hash = address('clients', e.target.value); } },
+        [['', 'Every status'], ...Object.entries(VIEWS.clients).map(([key, { label }]) => [key, label])].map(([key, label]) => el('option', { value: key, selected: key === view }, label)))),
     list);
-  draw(list);
+  draw();
 }
 
-const reload = () => location.hash.startsWith('#clients') && clientsScreen(main, me);
-const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: reload });
+const inView = () => clients.filter(VIEWS.clients[shortcut]?.has ?? (() => true));
 
-function draw(list) {
-  const words = filter.words.trim().toLowerCase();
-  const found = clients.filter((client) => (filter.status === 'All' || client.status === filter.status)
-    && [client.name, client.business, client.email, client.phone, client.service].join(' ').toLowerCase().includes(words));
+function top() {
+  const view = VIEWS.clients[shortcut];
+  const total = inView().length;
+  const isOwner = me.role === 'owner';
+  return heading(view ? view.title ?? view.label : 'Clients', `${view?.about ? `${view.about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
+    isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
+    button('Add client', () => edit({}), 'main'));
+}
+
+// Gets the latest without losing the search, the scroll, a click or the row someone is on.
+export async function reload() {
+  const here = main;
+  const mine = ++asked;
+  const latest = await getFresh('/clients');
+  if (mine < newest || here !== main) return;
+  newest = mine;
+  clients = latest; // kept at once, so a click opens the newest version even before the redraw
+  await handsOff();
+  if (here === main && list?.isConnected && drawn !== state(clients)) redraw();
+}
+const redraw = () => keepFocus(main, () => { main.querySelector('.heading').replaceWith(top()); draw(); });
+
+const edit = (client) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
+  // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
+  if (saved && clients.some((other) => other.id === saved.id)) { clients = clients.map((other) => (other.id === saved.id ? saved : other)); if (list?.isConnected) redraw(); }
+  return reload();
+} });
+
+// The date counts too: overnight, someone can become late without being changed.
+const state = (rows) => today() + JSON.stringify(rows);
+
+function draw() {
+  drawn = state(clients);
+  const words = plain(searched.trim());
+  const people = inView();
+  const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
   if (!found.length) {
-    list.replaceChildren(el('p', { class: 'empty' }, clients.length ? 'No client matches that.' : 'No clients yet. Add the first one.'));
+    list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', onclick: () => edit(client) },
+  list.replaceChildren(...found.map((client) => el('button', { type: 'button', class: 'row', 'data-id': client.id, onclick: () => edit(clients.find((other) => other.id === client.id) ?? client) },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
     el('span', { class: 'service' }, client.service),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
@@ -66,7 +100,7 @@ function importDialog() {
           const done = await post('/import', { csv, expected: plan.counts.new });
           closeDialog();
           toast(`Added ${done.added} client${done.added === 1 ? '' : 's'}.`);
-          await reload();
+          await catchUpAfterSave(reload);
         } catch (error) {
           toast(error.message, true);
           if (error.status === 409) await preview(csv, older);
