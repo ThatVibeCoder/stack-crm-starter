@@ -22,7 +22,7 @@ if (!installed()) {
     process.exit(1);
   }
 }
-const { WRANGLER, cleanEnv, portIsFree, stopPlainly } = await import('./lib.mjs');
+const { CLI, cleanEnv, portIsFree, stopPlainly } = await import('./lib.mjs');
 process.on('uncaughtException', stopPlainly);
 const { startDatabase } = await import('./local-database.mjs');
 const { migrate } = await import('./migrate.mjs');
@@ -55,8 +55,16 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
 
 let child;
 let stopping = false;
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { stopping = true; child?.kill('SIGTERM'); });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Asks it to stop, which works on Windows too (see stop-together.mjs), and insists if it hasn't after 5 seconds.
+function stop(one) {
+  if (!one || one.asked) return;
+  one.asked = true;
+  if (one.connected) one.send('shutdown', () => {}); else one.kill();
+  const insist = setTimeout(() => one.kill('SIGKILL'), 5000);
+  one.gone.then(() => clearTimeout(insist));
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { stopping = true; stop(child); });
 
 // Starts the app on a port. Gives back its address, or null if another program got that port first. Two copies of
 // this app starting together both see the port free, and both answer the same way. So ours is given a random word,
@@ -64,10 +72,10 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function startOn(port) {
   const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
   const word = crypto.randomUUID();
-  child = spawn(process.execPath, [WRANGLER, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
+  child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
     '--inspector-port', '0', '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
     '--show-interactive-dev-session=false', '--log-level', 'warn'],
-  { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   const ours = child;
   // Held back until we know how it went, so losing a port to someone else doesn't print a frightening error.
   let held = [];
@@ -83,7 +91,7 @@ async function startOn(port) {
     if (stopping) return null;
     if (answer || ended) {
       const taken = answer || !(await portIsFree(port));
-      ours.kill('SIGTERM');
+      stop(ours);
       const code = await ours.gone;
       if (taken) { console.log(`Something else just took port ${port}, so trying the next one.`); return null; }
       showAll();
@@ -92,7 +100,8 @@ async function startOn(port) {
     }
   }
   showAll();
-  ours.kill('SIGTERM');
+  stop(ours);
+  await ours.gone;
   throw new Error('The app did not start within a minute.');
 }
 
@@ -112,4 +121,6 @@ if (url) {
 }
 const code = await child?.gone;
 await database.close();
+// Its engine can take a moment longer to let go of the address. Wait, so starting again right away gets the same one.
+for (let tries = 0; url && tries < 50 && !(await portIsFree(port)); tries++) await wait(100);
 process.exit(code ?? 0);

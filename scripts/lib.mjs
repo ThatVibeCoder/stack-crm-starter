@@ -7,6 +7,7 @@ import { Refusal } from '../src/refusal.js';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
+export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what WRANGLER starts. npm start runs it directly, to be able to stop it.
 
 // A setting left in the terminal must never decide which copy a command touches.
 export function cleanEnv(extra = {}) {

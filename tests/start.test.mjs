@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { ROOT, cleanEnv } from '../scripts/lib.mjs';
+import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-start-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
@@ -15,7 +15,7 @@ after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 async function start(script, until, env) {
   const child = spawn(process.execPath, [script], { env: cleanEnv({ NO_OPEN: '1', ...env }), stdio: ['ignore', 'pipe', 'pipe'] });
   const ended = new Promise((resolve) => child.once('close', resolve));
-  const run = { output: '', stop: async () => { child.kill('SIGTERM'); await ended; } };
+  const run = { output: '', stop: async (how = 'SIGTERM') => { child.kill(how); await ended; } };
   await Promise.race([ended.then((status) => { run.status = status; }), new Promise((resolve) => {
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { run.output += data; if (until.test(run.output)) resolve(); });
   })]);
@@ -74,9 +74,29 @@ test('an install that lost a piece is noticed and done again', async () => {
   }
 });
 
-test('two copies started at once each open their own', async () => {
+async function freePort() {
   const free = createServer();
-  const port = await new Promise((resolve) => free.listen(0, '127.0.0.1', () => { const found = free.address().port; free.close(() => resolve(found)); }));
+  return new Promise((resolve) => free.listen(0, '127.0.0.1', () => { const { port } = free.address(); free.close(() => resolve(port)); }));
+}
+
+test('stopping ends everything it started, so starting again right away works the same', async () => {
+  const port = await freePort();
+  const again = () => start(`${ROOT}scripts/start.mjs`, /Ready: \S+/, { PORT: String(port), CLIENT_BOARD_STATE: join(folder, 'again') });
+  const address = new RegExp(`Ready: http://127\\.0\\.0\\.1:${port}\\b`);
+  for (const how of ['SIGTERM', 'SIGKILL', 'SIGTERM']) {
+    const run = await again();
+    assert.match(run.output, address);
+    await run.stop(how);
+    // Killed outright (on Windows, always), it can't wait for the rest. They still have to end by themselves.
+    const outright = how === 'SIGKILL' || process.platform === 'win32';
+    for (let tries = 0; outright && tries < 50 && !(await portIsFree(port)); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(await portIsFree(port), `nothing is left behind after ${how}`);
+  }
+  rmSync(join(folder, 'again'), { recursive: true }); // Windows refuses this while anything still has a file open
+});
+
+test('two copies started at once each open their own', async () => {
+  const port = await freePort();
   const both = await Promise.all(['one', 'two'].map((name) => start(`${ROOT}scripts/start.mjs`, /Ready: \S+/, { PORT: String(port), CLIENT_BOARD_STATE: join(folder, name) })));
   try {
     const urls = both.map(({ output }) => /Ready: (\S+)/.exec(output)?.[1]);
