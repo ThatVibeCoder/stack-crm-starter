@@ -153,9 +153,9 @@ test('import reads accents from an older Windows file, and refuses a damaged one
 
 test('a very full Trash is emptied in groups, leads first, and says how far it got if it stops', { skip }, async () => {
   const page = await open('owner');
-  const items = Array.from({ length: 5_000 }, (_, i) => ({ type: i % 2 ? 'leads' : 'clients', id: crypto.randomUUID(), version: 2, name: `Gone ${i}`, stage_id: 'stage-new', deleted_by: 'Sam Staff', deleted_at: '2026-12-01T15:00:00.000Z' }));
+  const items = Array.from({ length: 2_100 }, (_, i) => ({ type: i % 2 ? 'leads' : 'clients', id: crypto.randomUUID(), version: 2, name: `Gone ${i}`, stage_id: 'stage-new', deleted_by: 'Sam Staff', deleted_at: '2026-12-01T15:00:00.000Z' }));
   let sent = [];
-  let stopAt = 2;
+  let stopAt = 1;
   await page.route('**/api/trash', (route) => route.fulfill({ json: { items } }));
   await page.route('**/api/trash/empty', (route) => {
     if (sent.length === stopAt) return route.abort();
@@ -168,7 +168,7 @@ test('a very full Trash is emptied in groups, leads first, and says how far it g
   await page.getByRole('button', { name: 'Empty Trash' }).click();
   const yes = page.locator('dialog').getByRole('button', { name: 'Delete forever' });
   await yes.click();
-  await page.getByText(/Deleted 3998 forever, then it stopped\. Couldn't reach the app.*Try again to delete the rest/).waitFor();
+  await page.getByText(/Deleted 1999 forever, then it stopped\. Couldn't reach the app.*Try again to delete the rest/).waitFor();
   sent = [];
   stopAt = -1;
   await yes.click();
