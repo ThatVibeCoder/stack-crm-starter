@@ -1,4 +1,4 @@
-# Client Board
+# Stack CRM
 
 A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
@@ -40,3 +40,7 @@ Run `npm start` once first, because it installs what the tests need. Stop the ap
 The tests that click through the screens need Google Chrome or Microsoft Edge. If neither one opens, they're skipped, and the end of the list says how many.
 
 [SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
+
+## Using it and sharing it
+
+It's free to use and change for your business, and you can pass it on. Keep [LICENSE.md](LICENSE.md) with every copy. You can't use it to offer a product that competes with this one, like selling it as your own CRM. LICENSE.md is what counts; this is only the short version.

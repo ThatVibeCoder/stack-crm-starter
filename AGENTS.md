@@ -1,4 +1,4 @@
-# Client Board
+# Stack CRM
 Our team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
 
