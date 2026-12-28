@@ -74,6 +74,7 @@ async function startOn(port) {
   const showAll = () => { for (const data of held ?? []) process.stderr.write(data); held = null; };
   for (const stream of [ours.stdout, ours.stderr]) stream.on('data', (data) => { if (held) held.push(data); else process.stderr.write(data); });
   ours.gone = new Promise((resolve) => ours.once('exit', (code) => resolve(code ?? 0)));
+  const saidAll = new Promise((resolve) => ours.once('close', resolve)); // the last words can arrive after it ends
   let ended = false;
   ours.gone.then(() => { ended = true; });
   for (let tries = 0; tries < 240; tries++) {
@@ -82,7 +83,9 @@ async function startOn(port) {
     if (answer === word) { showAll(); return url; }
     if (stopping) return null;
     if (answer || ended) {
-      const taken = answer || !(await portIsFree(port));
+      if (ended) await Promise.race([saidAll, wait(1000)]);
+      // Whoever took it may have let go again already, so what the engine said counts too.
+      const taken = answer || !(await portIsFree(port)) || /Address already in use/i.test(Buffer.concat(held).toString());
       stop(ours);
       const code = await ours.gone;
       if (taken) { console.log(`Something else just took port ${port}, so trying the next one.`); return null; }
@@ -97,12 +100,18 @@ async function startOn(port) {
   throw new Error('The app did not start within a minute.');
 }
 
-let port = Number(process.env.PORT ?? 8787);
+const firstPort = Number(process.env.PORT ?? 8787);
+const lastPort = Math.min(firstPort + 19, 65_535);
+let port = firstPort;
 let url = null;
-while (!url && !stopping) {
-  while (!(await portIsFree(port))) port++;
-  url = await startOn(port);
+while (!url && !stopping && port <= lastPort) {
+  if (await portIsFree(port)) url = await startOn(port);
   if (!url) port++;
+}
+if (!url && !stopping) {
+  await database.close();
+  console.error(`\nEvery port from ${firstPort} to ${lastPort} is taken by another program, so the app has nowhere to open. Close some other programs, or restart your computer, then run npm start again.`);
+  process.exit(1);
 }
 if (url) {
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);
