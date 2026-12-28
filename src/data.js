@@ -209,10 +209,17 @@ function dataFor(db, user) {
     return change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
   });
 
-  // This waits its turn like a save does, so `as_of` can't cover something that isn't in the list.
-  const listTrash = () => write(async (sql, now) => {
+  // This waits its turn like a save does, and emptyTrash() only takes what went in BEFORE `as_of`. So something that
+  // isn't in this list can never be erased with it, even if it went in during the same thousandth of a second.
+  const listTrash = () => write(async (sql, start) => {
     const inTrash = async (type) => (await sql(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
     const items = [...await inTrash('clients'), ...await inTrash('leads')];
+    // If the last one went in this very moment, let the clock move past it, so it counts as on the list.
+    let now = start;
+    for (let tries = 0; tries < 5 && items.some((item) => item.deleted_at >= now); tries++) {
+      await sql('SELECT pg_sleep(0.002)');
+      [{ now }] = (await sql('SELECT clock_timestamp() AS now')).map((row) => ({ now: row.now.toISOString() }));
+    }
     return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), as_of: now };
   });
 
@@ -236,7 +243,7 @@ function dataFor(db, user) {
     if (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(asOf)) throw new Refusal(400, 'Open Trash first, then empty it.');
     let erased = 0;
     for (const table of ['leads', 'clients']) {
-      erased += await eraseRows(sql, now, table, await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at <= $2 ORDER BY id`, account, asOf));
+      erased += await eraseRows(sql, now, table, await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND deleted_at < $2 ORDER BY id`, account, asOf));
     }
     return { erased };
   }, { owner: true });

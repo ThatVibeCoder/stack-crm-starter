@@ -103,6 +103,25 @@ test('someone turned off or demoted while their save was on its way is refused',
   } finally { await local.close(); }
 });
 
+test('something trashed in the same instant as the list is never erased with it', async () => {
+  const local = await newDatabase('practice', true);
+  try {
+    const stopped = (tx) => ({ query: (text, values) => tx.query(text.replaceAll('clock_timestamp()', "CAST('2026-12-28T12:00:00.123Z' AS TIMESTAMPTZ)"), values) });
+    const still = { query: local.db.query, transaction: (work) => local.db.transaction((tx) => work(stopped(tx))) }; // the clock never moves
+    const data = await openData(still, 'olive@example.com', 'practice');
+    const { as_of: asOf } = await data.listTrash();
+    await data.moveToTrash('leads', 'lead-1', { version: 1 });
+    assert.deepEqual(await data.emptyTrash({ as_of: asOf }), { erased: 0 });
+    const real = await openData(local.db, 'olive@example.com', 'practice');
+    for (let i = 0; i < 30; i++) { // and what IS on the list always goes, however quick it was
+      const { id } = await real.addLead({ name: 'Quick' });
+      await real.moveToTrash('leads', id, { version: 1 });
+      const { items, as_of: now } = await real.listTrash();
+      assert.equal((await real.emptyTrash({ as_of: now })).erased, items.length);
+    }
+  } finally { await local.close(); }
+});
+
 test('if a save fails halfway, nothing of it is kept', async () => {
   const count = async () => (await app.db.query('SELECT (SELECT count(*) FROM activity) AS lines, (SELECT count(*) FROM clients) AS clients')).rows[0];
   const lead = (await app.owner.post('/leads', { name: 'Halfway' })).body;
