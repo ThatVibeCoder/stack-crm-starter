@@ -1,6 +1,7 @@
-# Runs the app's tests on GitHub's computers. It only runs for pull requests, so if you never open one, it never runs.
-# A pull request gets one Linux run. For Windows, Mac and the newest Node too: GitHub > Actions > Checks > Run workflow.
-# Who pays: public copies run free. Private copies use their owner's own monthly allowance from GitHub.
+# Runs the app's tests on GitHub's computers. It only runs for a pull request, or when someone starts it by hand.
+# A pull request gets one Linux run. By hand adds Windows, Mac and the newest Node: GitHub > Actions > Checks > Run workflow.
+# Who pays: public copies run free. Private copies use their owner's own monthly allowance from GitHub. After that runs out,
+# GitHub can bill the owner, but only if they have allowed spending.
 # It has no real passwords or keys, can only read the code, and puts nothing online.
 name: Checks
 on:
@@ -43,7 +44,8 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:made-up@127.0.0.1:5432/postgres
         run: |
-          if grep -q '"test:server"' package.json; then npm run test:server
+          found=$(node -p "Boolean(require('./package.json').scripts['test:server'])")
+          if [ "$found" = true ]; then npm run test:server
           else echo "::notice::NOT CHECKED: this version has no test:server, so nothing ran on a real server."; fi
 
   others:
