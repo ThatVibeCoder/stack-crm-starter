@@ -1,0 +1,75 @@
+# Runs the app's tests on GitHub's computers: on Linux when a pull request is opened or updated, and on Windows, Mac
+# and newer Nodes when someone starts it by hand (GitHub > Actions > Checks > Run workflow).
+# Who pays: public copies run free. Private copies use their owner's monthly allowance, and GitHub may charge for more.
+# How that works: https://docs.github.com/en/billing/concepts/product-billing/github-actions
+# It has no real passwords or keys, can only read the code, and puts nothing online.
+name: Checks
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to exact commits, so nobody can swap in different code under the same version number.
+jobs:
+  linux:
+    name: Linux, Node 22.12.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # Version 18 is what Neon gives a new project. It starts empty and is thrown away after the run,
+      # so this password is made up and opens nothing else.
+      postgres:
+        image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        env:
+          POSTGRES_PASSWORD: made-up
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.12.0' # the oldest the app allows
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - name: People saving at the same moment, on a real Postgres server
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:made-up@127.0.0.1:5432/postgres
+        run: |
+          found=$(node -p "Boolean(require('./package.json').scripts['test:server'])")
+          if [ "$found" = true ]; then npm run test:server
+          else echo "::notice::NOT CHECKED: this version has no test:server, so nothing ran on a real server."; fi
+
+  others:
+    if: github.event_name == 'workflow_dispatch'
+    name: ${{ matrix.on }}, Node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # 24 and 26 mean the newest of each
+          - { on: windows-latest, node: '22.12.0' }
+          - { on: windows-latest, node: '24' }
+          - { on: windows-latest, node: '26' }
+          - { on: macos-latest, node: '26' }
+          - { on: ubuntu-latest, node: '26' }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: true
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
