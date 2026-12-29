@@ -1,7 +1,7 @@
 # Stack CRM
-**Made-up people only for now, on this computer or online.** If the owner wants it online, help with SETUP.md steps 2 to 7, the
-practice copy. Nobody has tried those on real accounts yet, so say that first. Stop before step 8: no `real:` commands and no real clients yet.
-Tell them too: this is an early version, and newer versions don't add themselves to their copy.
+**Made-up people only, on this computer and on the practice copy.** Real clients go in the real copy and nowhere else, after every row in
+SETUP.md step 7 passes. The owner types the `real:` commands, never you.
+Tell them: this is an early version, and newer versions don't add themselves to their copy.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
@@ -23,7 +23,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
-- Going online: SETUP.md, practice only for now.
+- Going online: SETUP.md, practice first.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - The Agent teams page shows the owner's own departments folder: `npm run teams`, and docs/your-company-folder.md. It writes `public/agent-teams.json`, which git and publishing leave out on purpose. Putting it online is the owner's choice, never yours.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.

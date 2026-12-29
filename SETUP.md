@@ -1,16 +1,16 @@
 # Putting it online
 
-**Use made-up people only for now.** Steps 1 to 7 set up a practice copy online, with your own database. Nobody has tried them on
-real accounts yet, so stop before step 8 and don't put real clients in.
+Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first. No real client goes in before step 8.
 
-Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first.
+**What has been checked:** on December 29, 2026 one owner did steps 2 to 6 on new, real Supabase and Cloudflare accounts, signed in, and
+saved a lead. All of step 7, and the real copy in step 8, have only been checked on a computer. Buttons move. If a screen doesn't
+match, stop and ask Claude to look up the current page.
 
-**What has been checked:** everything on your own computer. **Nobody has clicked through steps 2 to 8 with this app.**
-They come from Cloudflare's own guides, read on December 28, 2026. Buttons may have moved. If a screen doesn't match, stop
-and ask Claude to look up the current page.
+**Have ready:** your email open for sign-in codes, your password manager, and a card or PayPal. Cloudflare asks for one in step 5, with a billing
+address, even on the free plan.
 
-**Cost:** Cloudflare's free plan covers a small team (Access is free up to 50 people). The database company's price is extra. Turning on the login asks for a
-card, even on the free plan. If a screen shows a price, stop and read it before you agree.
+**Cost:** Cloudflare's free plan covers a small team (its login is free up to 50 people). The database company's price is extra.
+If a screen shows a price above $0, stop and read it before you agree.
 
 ## 1. Try it on your computer
 Run `npm start` and look around. Stop it with Control and C, then run `npm test`.
@@ -25,17 +25,18 @@ Two copies start out with the same names there. If a publish ever says "already 
 Don't run `practice:new-address` or `real:new-address`: it would replace that app.
 
 ## 3. Choose your workers.dev name, then make two databases
-Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
-goes in every address you publish. To pick your own, select **Change** next to **Your subdomain**. If you already have a live
-app at a workers.dev address, leave the name alone: changing it changes that app's address too.
+Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Compute > Workers & Pages**. The first visit makes a name that
+goes in every address you publish. Don't see it? Reload the page once. It's under **Account details**, next to **Subdomain**, and the
+pencil changes it. If you already have a live app at a workers.dev address, leave the name alone: changing it changes that app's address too.
 **You should see:** a name ending in `.workers.dev`. Without one, step 4 stops and sends you back here.
 
 Now the databases. Pick **one** company, Supabase or Neon, and make two new projects there: one for practice, one for real. Each
-project comes with an empty database. Nobody has tried either one with this app online yet.
+project comes with an empty database. Supabase has been tried with this app online. Neon has only been tried from a computer.
 
 **Supabase**
 1. In the [Supabase dashboard](https://supabase.com/dashboard), make a new project. Use a long password of only letters and numbers, and
-   save it in your password manager now: Supabase doesn't show it again.
+   save it in your password manager now: Supabase doesn't show it again. A new project takes about 5 minutes to start, and until then
+   there is no address to copy.
 2. Open the project, select **Connect** at the top, and choose **Session pooler**. Copy that address.
 3. Put your password in place of `[YOUR-DATABASE-PASSWORD]`, brackets too.
 
@@ -65,31 +66,40 @@ Run the last one in your own Terminal window, not inside Claude Code or Codex. I
 Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
 you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
-app is closed to everybody, you too.
+app is closed to everybody, you too. If you open it, it says the login isn't set up yet.
+
+**It says the password is wrong?** Something else was probably on your clipboard. Copy the address from your password manager again, then
+paste it straight away.
 
 ## 5. Turn on Cloudflare's login
-1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Zero Trust**. The first time, choose a team name and
-   the **Free** plan, and enter a card.
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Zero Trust** and choose the **Free** plan. Check that it says
+   **$0/month**. It asks for a card or PayPal, a billing address, and a box that lets Cloudflare charge you if you ever go past the free
+   limit of 50 people. Only you can do this part, never Claude. It may ask for a team name, or pick one for you. Either is fine.
 2. **Zero Trust > Integrations > Identity providers > Add new identity provider > One-time PIN.** Without this, people
    need their own Cloudflare account to sign in.
-3. **Workers & Pages > client-board-practice > Access > Protect this Worker behind Access.** Choose **All traffic**. For
-   the policy choose **Cloudflare account** for now, then **Apply Access**.
+3. **Workers & Pages > client-board-practice > Security > Enable access.** It starts on previews only, so choose **All traffic**. For
+   the policy choose **Cloudflare account** for now, then apply it.
    - Protect only this one. Don't use "Protect all Workers": it would put a login on your other sites.
    - Don't choose "Email domain" with gmail.com. That lets in everyone with a Gmail address.
-4. **Zero Trust > Access controls > Applications**, then **Edit** on the new one. Change its policy: action **Allow**,
-   include **Emails**, and list each teammate's exact email. Under login methods, make sure **One-time PIN** is on.
+4. **Zero Trust > Access controls > Policies**, then **Configure** on the new one. Action **Allow**, include **Emails**, and list
+   each teammate's exact email. Save.
+5. **Zero Trust > Access controls > Applications**, then open the new one. Under **Login methods**, add **One-time PIN**. Save.
 
 **You should see:** the address now shows a Cloudflare sign-in page that offers to email a code.
 
 ## 6. Tell the app about the login
 1. On that same application, under **Additional settings**, copy the **Application Audience (AUD) Tag**. In
    `wrangler.jsonc`, put it in place of `PASTE-PRACTICE-AUD`.
-2. Find your team name in **Zero Trust > Settings**. Put `https://your-team-name.cloudflareaccess.com` in place of
+2. Find your team name in **Zero Trust > Settings**. It's also in the address of the sign-in page. Put `https://your-team-name.cloudflareaccess.com` in place of
    `PASTE-TEAM-DOMAIN`, in both spots, with no slash at the end.
 3. Run `npm run practice:deploy`. There is nothing to paste this time: Cloudflare still has the address.
 
 **You should see:** "a signed-out visitor is sent to the login page". Open the address, sign in with the emailed code, and
-you're on an empty board. Neither code is a password, so both are fine to save to GitHub.
+you're on an empty board, with your name at the bottom left. Neither the tag nor the team name is a password, so both are fine to save to GitHub.
+
+**It still says the login isn't set up?** The code worked, but part 3 hasn't finished. Run it again, then refresh.
+**It says the database couldn't be reached?** In Cloudflare open **Workers & Pages > client-board-practice**, then its live logs, and start them.
+Refresh the app, and open the newest line. It says why, with the address hidden, so it's safe to show Claude.
 
 ## 7. Check practice
 Use made-up people only.
@@ -107,6 +117,7 @@ Use made-up people only.
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
+Only when every row in step 7 passed. These are the same commands you ran for practice, but nobody has run the real ones on a real account yet.
 **You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
 the real database's address, and to type `yes, change the real one`. If `real:deploy` says this computer has another Cloudflare sign-in,
 run the command it shows you, then try again. You'll sign in again next time another project needs it. `real:db` also asks for the practice one, to check it had the changes first.
@@ -117,11 +128,11 @@ npm run real:db
 npm run real:owner
 npm run real:deploy
 ```
-Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag: in
+Then do steps 5 (parts 3 to 5) and 6 again for **client-board-real**. It gets its own, different AUD tag: in
 `wrangler.jsonc`, put it in place of `PASTE-REAL-AUD`. The team name is already filled in. Save to git, run
 `npm run real:deploy` again, and do the first five checks in step 7 on the real address.
 
-**Only now add real clients.** Start with five.
+**Only now add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
 
 ## Looking after it
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
