@@ -264,7 +264,11 @@ test('the owner makes a plan, puts a client on it, and changes it. A member can\
   await page.getByRole('textbox', { name: 'Name' }).fill('Starter');
   await page.getByRole('textbox', { name: 'Kind of work' }).fill('Site check');
   await page.getByRole('button', { name: 'Add a kind of work' }).click();
-  await page.getByRole('textbox', { name: 'Kind of work' }).last().fill('Blog');
+  await page.getByRole('spinbutton', { name: 'How many a month' }).last().fill('2');
+  await page.getByRole('button', { name: 'Add plan' }).click();
+  const unnamed = page.getByRole('textbox', { name: 'Kind of work' }).last();
+  assert.equal(await unnamed.evaluate((box) => box.validationMessage), 'Type the kind of work, like Blog, or press Remove.', 'a line with no name is never dropped quietly');
+  await unnamed.fill('Blog');
   await page.getByRole('spinbutton', { name: 'How many a month' }).last().fill('2');
   await page.getByRole('button', { name: 'Add plan' }).click();
   await says(page, 'Starter is ready.');

@@ -20,7 +20,7 @@ function planForm(plan, onSaved) {
   const rows = el('div', { class: 'plan-items' });
   const addRow = ({ name: what = '', monthly = 1 } = {}) => {
     const row = el('div', {},
-      el('input', { 'aria-label': 'Kind of work', placeholder: 'Blog', value: what, maxLength: 80, autocomplete: 'off' }),
+      el('input', { 'aria-label': 'Kind of work', placeholder: 'Like Blog', value: what, maxLength: 80, autocomplete: 'off' }),
       el('input', { 'aria-label': 'How many a month', type: 'number', min: 1, max: 200, value: monthly }),
       button('Remove', () => { row.remove(); (rows.querySelector('input') ?? more).focus(); }, 'plain'));
     rows.append(row);
@@ -28,13 +28,18 @@ function planForm(plan, onSaved) {
   };
   (plan.items ?? [{}]).forEach(addRow);
   const more = button('Add a kind of work', () => addRow().querySelector('input').focus());
-  // A line left empty is skipped.
   const typed = () => ({ name: name.value.trim(), ...(!isNew && { active: offered.checked }),
-    items: [...rows.children].map((row) => { const [what, many] = row.querySelectorAll('input'); return { name: what.value.trim(), monthly: Number(many.value) }; }).filter((item) => item.name) });
+    items: [...rows.children].map((row) => { const [what, many] = row.querySelectorAll('input'); return { name: what.value.trim(), monthly: Number(many.value) }; }) });
   const start = JSON.stringify(typed());
   const save = el('button', { type: 'submit', class: 'main' }, isNew ? 'Add plan' : 'Save');
   const form = el('form', { novalidate: true, onsubmit: async (event) => {
     event.preventDefault();
+    // A line with a number but no name would be lost, and every client on the plan would be owed too little.
+    for (const row of rows.children) {
+      const what = row.querySelector('input');
+      what.setCustomValidity(what.value.trim() ? '' : 'Type the kind of work, like Blog, or press Remove.');
+      what.oninput = () => what.setCustomValidity('');
+    }
     if (!form.reportValidity()) return;
     save.disabled = true;
     try {

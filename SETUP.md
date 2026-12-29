@@ -63,7 +63,7 @@ npm run practice:db
 npm run practice:owner
 npm run practice:deploy
 ```
-You run all three yourself, in your own Terminal window (README, "Try it", step 5, shows how to open it in the app's folder). The last one
+You run all three yourself, in your own Terminal window (README, "Get your own copy", step 5, shows how to open it in the app's folder). The last one
 refuses to run inside Claude Code or Codex, because practice and real share one Cloudflare account.
 Each asks you to paste the practice database's address: the whole line, not only the password. Nothing shows as you paste. The middle one also asks for the email
 you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.

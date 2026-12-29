@@ -2,6 +2,9 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 14. Plans (December 29, 2026)
+A plan line with a number but no name used to be left out without a word. Now it asks you to type the kind of work or remove the line. If you made a plan before this, open **This month**, then **Plans**, and check that nothing is missing. Only `public/plans.js` changed in the app. The database didn't.
+
 ## 13. Opening right after a publish (December 29, 2026)
 - For a few seconds after you publish, the page could stay on "Opening...". Now it tries again by itself, and if it still can't open, it says so and gives you **Try again**.
 - Pasting only the password, not the whole database address, now says exactly that.
