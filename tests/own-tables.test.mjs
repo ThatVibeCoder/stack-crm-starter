@@ -102,6 +102,17 @@ test('a new table without its own ENABLE ROW LEVEL SECURITY is refused, and the 
   assert.match(output, /without ENABLE ROW LEVEL SECURITY" in it\. People outside the app might be able to read that table\. Add this line to the same file: ALTER TABLE own_zz_v ENABLE ROW LEVEL SECURITY;/);
 });
 
+for (const to of ['months', 'tasks', 'plan_items']) test(`an owner's table can't link to ${to}, because the app makes those rows again`, () => {
+  for (const link of [`its_id TEXT REFERENCES ${to} (id) ON DELETE CASCADE`, `its_id TEXT REFERENCES ${to.toUpperCase()}`, `its_id TEXT NOT NULL REFERENCES ${to}(id) ON DELETE SET NULL`,
+    `its_id TEXT, FOREIGN KEY (its_id, account_id) REFERENCES ${to} (id, account_id) ON DELETE CASCADE`, `its_id TEXT, CONSTRAINT own_zz_c FOREIGN KEY (its_id) REFERENCES ${to} (id) ON DELETE CASCADE`]) {
+    const { found, instead } = refused(table(link)) ?? {};
+    assert.match(found ?? '', new RegExp(`REFERENCES ${to}`, 'i'), link);
+    assert.match(instead, new RegExp(`^Link to the client: "client_id TEXT REFERENCES clients \\(id\\) ON DELETE CASCADE"\\. Keep the id from ${to} in a TEXT field, without REFERENCES\\.$`), link);
+  }
+  assert.equal(takesAway(table(`its_id TEXT REFERENCES ${to} (id) ON DELETE CASCADE`), [], false), undefined, 'the template needs them');
+  assert.equal(takesAway(table(`client_id TEXT REFERENCES clients (id) ON DELETE CASCADE, its_id TEXT DEFAULT 'REFERENCES ${to} (id)', ${to} TEXT`)), undefined, 'what the message says to write');
+});
+
 test('ordinary tables and fields are allowed', () => {
   for (const sql of [table(''), table("kind TEXT NOT NULL DEFAULT 'a, (b' CHECK (kind IN ('a, (b', 'c')) UNIQUE, CONSTRAINT own_zz_one UNIQUE (kind, account_id)"),
     table('client_id TEXT REFERENCES clients (id) ON DELETE CASCADE, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),

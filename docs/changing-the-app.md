@@ -59,6 +59,7 @@ A full copy has to load back in exactly, so the scripts allow only what is known
 | A field worked out from others (`GENERATED ALWAYS AS`) | Nothing. The app works it out when it shows it |
 | `REFERENCES` to its own table, like a parent, or added to a table that is there already | A `TEXT` field that holds the id, without `REFERENCES` |
 | A link without `ON DELETE CASCADE`, or with `ON DELETE SET NULL` | `ON DELETE CASCADE` after it, as above. "Delete forever" then deletes these rows too, and the app says so first |
+| A link to `months`, `tasks` or `plan_items` | A link to the client, and the other id in a `TEXT` field without `REFERENCES`. The app deletes those rows and makes them again as it works, and yours would go with them |
 | `NOT VALID`, or a `CHECK` with a date, a sum or something like `now()` in it | Let the app check it, in `src/fields.js` |
 | `CREATE INDEX` | Nothing, for now. A small team's lists are fast without it, and on long text it stops notes from saving |
 | `INSERT` | Let the app add the rows |

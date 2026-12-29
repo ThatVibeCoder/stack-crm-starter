@@ -58,6 +58,8 @@ const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accou
 // A link's rows are deleted along with the row they point at. Any other way, a client with such a row couldn't be deleted forever, or their details would stay behind.
 const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE CASCADE`;
 const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
+// Only the template's own tables may point at these.
+const MADE_AGAIN = /\bREFERENCES (months|tasks|plan_items)\b/i;
 const ONCE = whole(`UNIQUE ?${NAMES}`);
 const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
 // What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
@@ -121,6 +123,9 @@ export function refused(sql, also = [], own = true) {
     if (ONLY_ADDS.some((allowed) => allowed.test(plain)) || named.includes(words)) continue;
     const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
     if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b|^CREATE UNIQUE INDEX\b/i.test(plain) ? advice(plain) : undefined };
+    const remade = own && atCommas(brackets.slice(1, -1)).find((one) => MADE_AGAIN.test(one));
+    if (remade) return { found: withWords(remade).slice(0, 120), why: 'The app deletes those rows and makes them again as it works, and yours would be deleted with them, without a warning.',
+      instead: `Link to the client: "client_id TEXT REFERENCES clients (id) ON DELETE CASCADE". Keep the id from ${MADE_AGAIN.exec(remade)[1].toLowerCase()} in a TEXT field, without REFERENCES.` };
     const part = badPart(table, brackets);
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
