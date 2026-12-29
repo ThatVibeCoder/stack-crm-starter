@@ -2,6 +2,9 @@
 
 A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
+**This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
+What you change or add here won't move over by itself.
+
 **What works today:** trying it on your own computer with made-up people.
 **Not ready yet:** the guided setup, and putting it online for your team. Don't put real clients in it yet.
 
@@ -19,12 +22,16 @@ You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
 5. **Open a terminal in that folder.**
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
    - **Windows:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
-   - **Claude Code:** open the folder in it and ask it to run the app. You can skip step 6.
+   - **Claude Code or Codex:** open the folder in it and ask it to run the app. You can skip step 6.
 6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If it doesn't, open the address shown after `Ready:`.
 
 Leave that window open while you use the app. To stop it, press Control and C.
 
 **If Windows says that running scripts is disabled,** type `npm.cmd` wherever this page says `npm`, like `npm.cmd start`.
+
+## Make it yours
+
+Open the folder in Claude Code or Codex and say what you want in plain words, like "make the menu green". [Changing the app](docs/changing-the-app.md) says what's safe to change and what needs care.
 
 ## Where your data lives
 
