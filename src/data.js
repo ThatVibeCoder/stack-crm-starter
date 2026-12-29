@@ -690,7 +690,10 @@ function dataFor(db, user, today) {
     for (const table of ['to_dos', 'leads', 'clients']) { // tasks first: they go along with the person they are about
       const shown = new Map(items.filter((item) => item.type === table).map((item) => [item.id, item.version]));
       const rows = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND id = ANY ($2) ORDER BY id`, account, [...shown.keys()]);
-      const same = rows.filter((row) => row.deleted_at && row.version === shown.get(row.id));
+      // Deleting a client or lead takes their tasks along. Every task that was shown is gone by now, so one still in Trash changed
+      // since then, and whoever it is about stays with it.
+      const kept = table === 'to_dos' ? [] : (await sql(`SELECT ${ONE[table]}_id AS id FROM to_dos WHERE account_id = $1 AND deleted_at IS NOT NULL AND ${ONE[table]}_id = ANY ($2)`, account, [...shown.keys()])).map((task) => task.id);
+      const same = rows.filter((row) => row.deleted_at && row.version === shown.get(row.id) && !kept.includes(row.id));
       erased += await eraseRows(sql, now, table, same);
       left += rows.length - same.length;
     }

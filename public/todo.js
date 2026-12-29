@@ -94,20 +94,28 @@ export async function openTask(start, onSaved) {
   };
   const warning = el('div', { class: 'warning', role: 'alert', hidden: true });
   const after = async (message) => { if (form.isConnected) closeDialog(); toast(message); await catchUpAfterSave(onSaved); keepKeyboard(); };
+  // Keeping mine writes over the saved notes, so nobody can do that before the saved ones were on screen.
+  let seen = start.staff_notes ?? '';
+  const replaces = (saved, known) => 'staff_notes' in changes() && saved.staff_notes !== known && saved.staff_notes !== boxes.staff_notes.value.trim();
+  function showConflict(message, saved) {
+    const notes = (label, text) => [el('p', {}, label), el('p', { class: 'notes' }, text || 'empty')];
+    const clash = replaces(saved, start.staff_notes);
+    if (clash) seen = saved.staff_notes;
+    warning.replaceChildren(el('strong', {}, message), el('p', {}, `It is now: ${saved.status}.`),
+      ...clash ? [...notes('The saved notes:', saved.staff_notes), ...notes('Your notes:', boxes.staff_notes.value.trim()), el('p', {}, 'If you keep yours, the saved notes are replaced. To keep a line from them, copy it into yours first.')] : [],
+      el('div', { class: 'actions' },
+        button('Close, and show the saved one', async () => { closeDialog(); await onSaved(); }),
+        button('Keep mine and save', () => { base = saved; return save(); }))); // only sends the boxes this person changed
+    warning.hidden = false;
+    warning.scrollIntoView({ block: 'nearest' });
+  }
   async function save() {
     warning.hidden = true;
+    // They may have typed notes after the message that someone else changed this.
+    if (!isNew && replaces(base, seen)) { showConflict('Someone else changed the notes too. Nothing was overwritten.', base); return; }
     try { await (isNew ? post('/to_dos', changes()) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
       if (!error.current || !form.isConnected) throw error;
-      // Keeping mine writes over the saved notes, so both are here to read first.
-      const mine = boxes.staff_notes.value.trim();
-      const clash = 'staff_notes' in changes() && error.current.staff_notes !== base.staff_notes && error.current.staff_notes !== mine;
-      const notes = (label, text) => [el('p', {}, label), el('p', { class: 'notes' }, text || 'empty')];
-      warning.replaceChildren(el('strong', {}, error.message), el('p', {}, `It is now: ${error.current.status}.`),
-        ...clash ? [...notes('The saved notes:', error.current.staff_notes), ...notes('Your notes:', mine), el('p', {}, 'If you keep yours, the saved notes are replaced. To keep a line from them, copy it into yours first.')] : [], el('div', { class: 'actions' },
-        button('Close, and show the saved one', async () => { closeDialog(); await onSaved(); }),
-        button('Keep mine and save', () => { base = error.current; return save(); }))); // only sends the boxes this person changed
-      warning.hidden = false;
-      warning.scrollIntoView({ block: 'nearest' });
+      showConflict(error.message, error.current);
       return;
     }
     await after('Saved.');

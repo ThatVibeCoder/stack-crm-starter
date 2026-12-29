@@ -93,6 +93,22 @@ test('turning a teammate off frees their open tasks, and says so in the history'
   assert.deepEqual([line.before, line.after], [{ status: 'On hold', person: 'Uma Two' }, { status: 'New', person: '' }]);
 });
 
+test('emptying Trash keeps the person a changed task is about, so the task stays too', async () => {
+  const uma = (await app.owner.post('/team', { name: 'Uma Three', email: 'uma3@example.com', role: 'member' })).body;
+  for (const [type, link] of [['leads', 'lead_id'], ['clients', 'client_id']]) {
+    const who = (await app.owner.post(`/${type}`, { name: 'Kept Along' })).body;
+    const task = await added(app.owner, { name: 'Changed since', [link]: who.id, person_id: uma.id });
+    await app.owner.post(`/to_dos/${task.id}/trash`, { version: 1 });
+    await app.owner.post(`/${type}/${who.id}/trash`, { version: who.version });
+  }
+  const shown = async () => (await app.owner.get('/trash')).body.items.filter((item) => ['Kept Along', 'Changed since'].includes(item.name)).map(({ type, id, version }) => ({ type, id, version }));
+  const items = await shown();
+  await app.owner.patch(`/team/${uma.id}`, { version: 1, changes: { active: false } });
+  assert.deepEqual((await app.owner.post('/trash/empty', { items })).body, { erased: 0, left: 4 });
+  assert.equal((await shown()).length, 4);
+  assert.deepEqual((await app.owner.post('/trash/empty', { items: await shown() })).body, { erased: 4, left: 0 });
+});
+
 test('full notes never stop an agent', async () => {
   const full = 'x'.repeat(10_000);
   for (const last of [{ step: 'finish' }, { step: 'hand over', person_id: 'team-sam' }]) {
@@ -180,4 +196,24 @@ test('a note an agent adds while someone types is shown before it can be replace
   await page.locator('.row', { hasText: 'Leaving Lead' }).getByRole('button', { name: 'Delete forever' }).click();
   await page.getByText('1 open task on the task list goes too.').waitFor();
   assert.deepEqual(page.errors, []);
+});
+
+test('notes typed after the first message still can\'t replace saved ones nobody was shown', { skip }, async () => {
+  const page = await open('owner', 'todo');
+  const { id } = await api(page, 'POST', '/to_dos', { name: 'Late notes', staff_notes: 'Old' });
+  await page.reload();
+  await page.locator('.row', { hasText: 'Late notes' }).click();
+  await page.getByLabel('What needs doing').fill('Later notes');
+  await api(page, 'PATCH', `/to_dos/${id}`, { version: 1, changes: { staff_notes: 'Saved by someone else' } });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const keep = page.getByRole('button', { name: 'Keep mine and save' });
+  await keep.waitFor();
+  await page.getByLabel('Staff notes').fill('Old, and mine');
+  await keep.click();
+  await page.getByRole('alert').getByText('Saved by someone else').waitFor();
+  const notes = async () => (await api(page, 'GET', '/to_dos')).items.find((task) => task.id === id).staff_notes;
+  assert.equal(await notes(), 'Saved by someone else');
+  await keep.click();
+  await page.getByText('Saved.', { exact: true }).waitFor();
+  assert.equal(await notes(), 'Old, and mine');
 });
