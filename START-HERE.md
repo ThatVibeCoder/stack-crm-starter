@@ -57,8 +57,9 @@ loosen a check to get past an error.
 2. **Run it.** `npm start`, then show them the board as **Olive Owner**, and again as a staff person.
 3. **Fill in `BUSINESS.md`** together, one question at a time.
 4. **Do they work from a company folder too?** Follow `docs/your-company-folder.md` so an agent opened there uses the same two lines. Show them what you'll add, and keep what they have.
-5. **Is there something they already built,** like a tracker or a dashboard? Ask for its column names, with no real clients in it, and save them in `NOTES.md`. Steps 3 and 5 use them.
-6. **Make the task list.** Put steps 2 to 6 under "Next" in `NOTES.md`, split into small pieces.
+5. **Do they have agent teams?** `docs/your-company-folder.md` says how to show them on the app's **Agent teams** page. It has examples until then.
+6. **Is there something they already built,** like a tracker or a dashboard? Ask for its column names, with no real clients in it, and save them in `NOTES.md`. Steps 3 and 5 use them.
+7. **Make the task list.** Put steps 2 to 6 under "Next" in `NOTES.md`, split into small pieces.
 
 **Prove it:** `npm test` ends with `fail 0`. Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
 checking line and the merging line. If it doesn't, fix that before step 2.

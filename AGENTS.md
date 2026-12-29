@@ -25,6 +25,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   and check the words are still easy to read.
 - Going online: SETUP.md, practice only for now.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
+- The Agent teams page shows the owner's own departments folder: `npm run teams`, and docs/your-company-folder.md. It writes `public/agent-teams.json`, which git and publishing leave out on purpose. Putting it online is the owner's choice, never yours.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses

@@ -1,0 +1,231 @@
+// `npm run teams -- ../my-company/departments`: reads your agent teams from their folder and writes what the Agent teams page shows.
+// It shows names and descriptions, and a team's flow.json if it has one: the picture of how that team works. A member with no
+// description gets the first plain sentence on its page. It never shows the rest of a file, and changes nothing in that folder.
+// The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
+// The list stays on this computer until the owner chooses `npm run teams -- online their@email`. `offline` takes that back.
+import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ROOT, stopPlainly } from './lib.mjs';
+import { Refusal } from '../src/refusal.js';
+
+const REMEMBERED = `${ROOT}.teams-folder`;
+// Git leaves this one out, so npm start can refresh it and a publish still finds nothing unsaved.
+const SHOWN = `${ROOT}public/agent-teams.json`;
+const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to put the list online
+
+const inWords = (name) => name.replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+// The title at the top of its page, like "# Content Team", or else the folder's name in words.
+const titled = (folder, read) => (read?.title && read.title.length <= 40 && /^[\p{L}\p{N}]/u.test(read.title) ? read.title : inWords(folder));
+
+// A description says what it does, and then when Claude should use it. People only need the first part.
+const whatItDoes = (text) => (text.split(/(?<=[.!?]["')]?) (?=(?:Use|Do not use|Don't use|Not for|NOT for|Trigger)\b)/)[0]).slice(0, 400);
+// The first plain sentence on a page, for a member with no description. Never from code, a table, a list, a quote or a heading.
+function firstSentence(body) {
+  const text = body.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gm, '\n').replace(/^ {0,3}#{1,6} .*$/gm, '\n');
+  for (const block of text.split(/\n[ \t]*\n/)) {
+    const lines = block.split('\n').filter((line) => line.trim());
+    if (!lines.length || /^(\t| {2,}|\s*([-*+>|<=]( |$)|[>|<]|\d+[.)] |[-*_=]{3,}\s*$))/.test(lines[0])) continue;
+    const list = lines.findIndex((line) => /^\s*([-*+] |\d+[.)] )/.test(line)); // a list can start right under a sentence
+    const words = (list < 0 ? lines : lines.slice(0, list)).join(' ');
+    if (/\|.*\|/.test(words.replace(/\[\[.*?\]\]/g, '')) || lines.some((line) => /^[\s|:-]*-[\s|:-]*$/.test(line))) continue;
+    const plain = words.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/(^|\s)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2').replace(/\s+/g, ' ').trim();
+    const sentence = /^.*?(?<!\b(?:e\.g|i\.e|etc|vs))[.!?]["')]?(?= |$)/.exec(plain)?.[0];
+    if (sentence && /\p{L}/u.test(sentence)) return sentence.slice(0, 400);
+  }
+  return '';
+}
+// The name and description at the top of a page, between the two --- lines, and its title if that comes first after them.
+export function about(text) {
+  const [settings, top = ''] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text) ?? ['\uFEFF'.repeat(text.startsWith('\uFEFF'))];
+  const read = (key) => {
+    const found = (new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n(?:[ \\t]+.*|(?=\\r?\\n)))*)`, 'm').exec(top)?.[1] ?? '').replace(/^[>|][+-]?\s*/, '').replace(/\s+/g, ' ').trim();
+    if (/^".*"$/.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
+    return /^'.*'$/.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
+  };
+  const body = text.slice(settings.length).replaceAll('\r\n', '\n').replace(/^(?:[ \t]*\n)+/, ''); // blank lines only: spaces before the first words can mean it's code
+  const closed = !body.startsWith('---'); // settings that never end aren't words for people
+  return { title: /^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')), first: closed ? firstSentence(body) : '' };
+}
+
+// Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
+function reader(root, say) {
+  const top = realpathSync(root);
+  const named = (path) => relative(root, path).replaceAll('\\', '/');
+  const skip = (path, why) => say(`Not shown: ${named(path)}. ${why}`);
+  const within = (folder, path) => { const way = relative(folder, path); return !way || (way.split(sep)[0] !== '..' && !isAbsolute(way)); };
+  const WHY = { EISDIR: "It's a folder, not a file.", EACCES: "This computer doesn't allow reading it.", EPERM: "This computer doesn't allow reading it.", ENOENT: "It's a link to something that isn't there.", ELOOP: "It's a link that goes in a circle." };
+  const attempt = (path, run) => { try { return run(); } catch (error) { skip(path, WHY[error.code] ?? `It couldn't be read (${error.code ?? 'unknown reason'}).`); return null; } };
+  const real = (path) => attempt(path, () => {
+    const found = realpathSync(path);
+    if (within(top, found)) return found;
+    skip(path, "It's a link to somewhere outside the folder you chose.");
+    return null;
+  });
+  const has = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  const text = (path) => (real(path) ? attempt(path, () => readFileSync(path, 'utf8')) : null);
+  const folders = (path) => (attempt(path, () => readdirSync(path, { withFileTypes: true })) ?? []).filter((one) => {
+    if (/^[._]/.test(one.name) || one.name === 'node_modules') return false;
+    if (!one.isSymbolicLink()) return one.isDirectory();
+    const link = join(path, one.name);
+    const to = real(link);
+    if (!to || !statSync(to).isDirectory()) return false;
+    if (!within(to, realpathSync(path))) return true;
+    skip(link, "It's a link back to a folder it is already in.");
+    return false;
+  }).map((one) => one.name).sort();
+  // A folder's own page: SKILL.md, the page named after the folder, or its README.
+  const page = (path, names = ['SKILL.md', `${basename(path)}.md`, 'README.md']) => {
+    for (const file of names) {
+      const read = has(join(path, file)) ? text(join(path, file)) : null;
+      if (read !== null) return { file, ...about(read) };
+    }
+    return null;
+  };
+  const skillsIn = (path) => (has(join(path, 'skills')) ? folders(join(path, 'skills')) : []).flatMap((name) => {
+    const read = page(join(path, 'skills', name), ['SKILL.md']);
+    return read ? [{ name: read.name || name, about: read.description }] : [];
+  });
+  return { skip, has, text, folders, page, skillsIn, named };
+}
+
+// A team's flow.json: phases (the boxes), nodes (the steps inside them) and edges (the arrows). docs/your-company-folder.md has an example.
+// Only the parts the picture uses are kept, so nothing else in the file reaches the page.
+export function checkFlow(flow) {
+  const listOf = (key, needed) => {
+    const list = flow?.[key] ?? [];
+    if (!Array.isArray(list) || (needed && !list.length)) throw new Error(`It needs a list called "${key}"${needed ? ' with at least one in it' : ''}.`);
+    if (list.some((one) => !one || typeof one !== 'object')) throw new Error(`Everything in "${key}" goes between { and }.`);
+    return list;
+  };
+  const keep = (one, where, needed, others) => {
+    for (const key of needed) if (typeof one[key] !== 'string' || !one[key].trim()) throw new Error(`One of the "${where}" has no "${key}".`);
+    for (const key of others) if (one[key] !== undefined && typeof one[key] !== 'string') throw new Error(`In "${where}", "${key}" has to be words between quotes.`);
+    return Object.fromEntries([...needed, ...others].filter((key) => one[key]).map((key) => [key, one[key]]));
+  };
+  const phases = listOf('phases', true).map((one) => keep(one, 'phases', ['id', 'label'], ['color']));
+  const nodes = listOf('nodes', true).map((one) => keep(one, 'nodes', ['id', 'phase', 'label'], ['sub', 'icon', 'badge', 'detail']));
+  const ids = [...phases, ...nodes].map((one) => one.id);
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (twice) throw new Error(`The id "${twice}" is used twice.`);
+  for (const step of nodes) if (!phases.some((phase) => phase.id === step.phase)) throw new Error(`The step "${step.id}" is in the phase "${step.phase}", which isn't in "phases".`);
+  const edges = listOf('edges').map((one) => {
+    const edge = keep(one, 'edges', ['from', 'to'], ['label']);
+    for (const end of [edge.from, edge.to]) if (!ids.includes(end)) throw new Error(`An arrow uses "${end}", which isn't the id of a step or a phase.`);
+    if (edge.from === edge.to) throw new Error(`An arrow goes from "${edge.from}" to itself.`);
+    return one.dashed === true ? { ...edge, dashed: true } : edge;
+  });
+  return { phases, nodes, edges };
+}
+// A file that can't be used is no reason to stop: say why, and the page draws that team from its folders.
+function flowIn(path, from, say) {
+  const file = join(path, 'flow.json');
+  const text = from.has(file) ? from.text(file) : null;
+  if (text === null) return {};
+  try {
+    let flow;
+    try { flow = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error("It isn't valid JSON. A missing or extra comma or quote is the usual reason."); }
+    return { flow: checkFlow(flow) };
+  } catch (error) {
+    say(`${from.named(file)} wasn't used, so that team's picture is drawn from its folders. ${error.message}`);
+    return {};
+  }
+}
+
+export function readTeams(folder, say = console.log) {
+  const from = reader(folder, say);
+  const membersOf = (path) => from.folders(path).filter((name) => name !== 'skills').flatMap((name) => {
+    const one = join(path, name);
+    const read = from.page(one);
+    const skills = from.skillsIn(one);
+    if (read && (read.file !== 'README.md' || skills.length)) return [{ name: titled(name, read), about: read.description || read.first, skills }];
+    if (skills.length) return [{ name: inWords(name), about: '', skills }];
+    if (read) from.skip(one, `It only has a README. If it's a member, give it a page called ${name}.md.`);
+    return [];
+  });
+  return from.folders(folder).filter((name) => name !== 'skills').map((department) => ({
+    name: inWords(department),
+    teams: from.folders(join(folder, department)).filter((name) => name !== 'skills').flatMap((team) => {
+      const path = join(folder, department, team);
+      const front = from.page(path);
+      const [skills, members, flow] = [from.skillsIn(path), membersOf(path), flowIn(path, from, say)];
+      if (!front && !skills.length && !members.length && !flow.flow) { from.skip(path, 'It has no SKILL.md, README.md, members or skills.'); return []; }
+      return [{ name: titled(team, front), command: front?.file === 'SKILL.md' ? `/${front.name || team}` : '', about: front?.description ?? '', skills, members, ...flow }];
+    }),
+  })).filter((department) => department.teams.length);
+}
+
+const count = (departments) => {
+  const teams = departments.flatMap((one) => one.teams);
+  const members = teams.flatMap((one) => one.members);
+  return [[departments.length, 'department'], [teams.length, 'team'], [members.length, 'member'], [[...teams, ...members].flatMap((one) => one.skills).length, 'skill']]
+    .map(([many, what]) => `${many} ${what}${many === 1 ? '' : 's'}`).join(', ');
+};
+
+const EXAMPLE = 'npm run teams -- "../My Company/departments"';
+function teamsAt(folder, say) {
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: ${EXAMPLE}`);
+  const deeper = readdirSync(folder).find((name) => name.toLowerCase() === 'departments' && statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory());
+  if (deeper) throw new Refusal(400, `There's a departments folder inside that one. Use it instead: npm run teams -- "${join(folder, deeper)}"`);
+  const departments = readTeams(folder, say);
+  if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
+  return departments;
+}
+
+// With no folder given, uses the remembered one. Gives null if there is none yet. A wrong folder someone types changes nothing.
+// If the remembered one has no teams any more, the old list goes, so the page never shows teams that aren't there.
+export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log } = {}) {
+  const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
+  if (!folder) return null;
+  let departments;
+  try { departments = teamsAt(folder, say); } catch (error) {
+    if (given) throw error;
+    rmSync(shown, { force: true });
+    throw new Refusal(400, `${error instanceof Refusal ? error.message : `${folder} couldn't be read (${error.code ?? 'unknown reason'}).`}\nSo your old list was cleared, and the page shows the examples until that folder has teams again.`);
+  }
+  const text = `${JSON.stringify({ departments }, null, 1)}\n`;
+  if (!existsSync(shown) || readFileSync(shown, 'utf8') !== text) writeFileSync(shown, text);
+  if (given) writeFileSync(remembered, `${folder}\n`);
+  return count(departments);
+}
+
+const onlineFor = () => (existsSync(ONLINE) ? readFileSync(ONLINE, 'utf8').trim() : '');
+// What a publish sends: a copy of public/, without the owner's list unless they chose to put it online. A copy, because npm start
+// can write the list at any moment. `words` are for Cloudflare's tool, and `note` is for the owner.
+export function publicFiles(copy) {
+  if (!existsSync(SHOWN) && !existsSync(REMEMBERED)) return { words: [], note: '', tidy() {} };
+  const folder = `.tmp/public-${copy}-${process.pid}`;
+  const email = onlineFor();
+  rmSync(`${ROOT}${folder}`, { recursive: true, force: true });
+  cpSync(`${ROOT}public`, `${ROOT}${folder}`, { recursive: true, filter: (path) => Boolean(email) || basename(path) !== basename(SHOWN) });
+  const list = `${ROOT}${folder}/${basename(SHOWN)}`;
+  const sent = existsSync(list) ? count(JSON.parse(readFileSync(list, 'utf8')).departments) : '';
+  return {
+    words: ['--assets', folder, ...(sent ? ['--var', `TEAMS_FOR:${email}`] : [])],
+    note: sent ? `INCLUDED: your own agent teams list goes online with this publish (${sent}), because you chose that. Everyone who can sign in to ${email}'s business can read it. To leave it out, stop here and run: npm run teams -- offline`
+      : `Your own agent teams list is not included: ${email ? 'there is no list right now' : 'it stays on this computer'}. Online, the Agent teams page shows the examples.`,
+    tidy: () => rmSync(`${ROOT}${folder}`, { recursive: true, force: true }),
+  };
+}
+
+function run([first, ...more]) {
+  if (first === 'offline' && !more.length) {
+    rmSync(ONLINE, { force: true });
+    return 'From the next publish on, your agent teams list stays on this computer. If it is online now, it stays there until that publish.';
+  }
+  if (first === 'online') {
+    const email = more[0]?.toLowerCase() ?? '';
+    if (more.length !== 1 || !/^[^\s@:]+@[^\s@:]+$/.test(email)) throw new Refusal(400, 'Which business is the list for? Add the email its owner signs in with, like: npm run teams -- online owner@example.com');
+    writeFileSync(ONLINE, `${email}\n`);
+    return `From the next publish on, your agent teams list goes online too, practice and real. Everyone who can sign in to ${email}'s business can read it, and no other business can. To take that back: npm run teams -- offline`;
+  }
+  if (more.length) throw new Refusal(400, `That is more than one folder: ${[first, ...more].map((one) => `"${one}"`).join(' and ')}. If the path has a space in it, put quotes around all of it, like: ${EXAMPLE}`);
+  const found = updateTeams(first);
+  if (!found) throw new Refusal(400, `Which folder are your teams in? Say it once, like: ${EXAMPLE}`);
+  return `The Agent teams page now shows ${found}. ${onlineFor() ? 'The online copy shows it after the next publish, because you chose that.' : 'Only on this computer. To put it online too: npm run teams -- online, and the email you sign in with.'}`;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  process.on('uncaughtException', stopPlainly);
+  console.log(run(process.argv.slice(2)));
+}

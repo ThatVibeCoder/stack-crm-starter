@@ -61,6 +61,7 @@ before(async () => {
     }
     if (args[0] === 'auth' && !process.env.REAL_TOOL) console.log('{"type":"oauth","token":"publish-only"}');
     if (args[1] === 'put') fs.writeFileSync(${JSON.stringify(join(folder, 'stored'))}, '');
+    if (args.includes('--assets')) note('files ' + fs.readdirSync(args[args.indexOf('--assets') + 1]).sort().join(' '));
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
   // Cloudflare itself, asked what the published app uses. With REAL_TOOL the question goes on to that test's own stand-in.
   writeFileSync(join(folder, 'no-internet.mjs'), `import { existsSync } from 'node:fs';

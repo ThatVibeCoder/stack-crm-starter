@@ -221,7 +221,7 @@ test('staff do not see owner buttons', { skip }, async () => {
   const page = await open('staff', 'clients');
   await page.locator('.row').first().waitFor();
   for (const name of ['Import', 'Export']) assert.equal(await page.getByRole('button', { name }).count(), 0);
-  assert.equal(await page.getByRole('link', { name: 'Team' }).count(), 0);
+  assert.equal(await page.locator('nav a[href="#team"]').count(), 0);
 });
 
 test('on a phone: drag by the dots with a finger, and nothing runs off the side', { skip }, async () => {

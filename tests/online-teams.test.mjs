@@ -1,0 +1,36 @@
+// Publishing, and the owner's own list of agent teams. Nothing here goes online.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { folder, log, online } from './online-app.mjs';
+
+const teams = (...words) => spawnSync(process.execPath, ['scripts/teams.mjs', ...words], { cwd: folder, encoding: 'utf8' });
+const publish = async () => {
+  const { status, output } = await online(['practice', 'new-address']);
+  assert.equal(status, 0, output);
+  const ran = readFileSync(log, 'utf8').split('\n');
+  return { output, deploy: ran.findLast((line) => line.startsWith('deploy ')), files: ran.findLast((line) => line.startsWith('files ')) };
+};
+
+test("a publish leaves the owner's own list out, until they choose to put it online, and says which", async () => {
+  mkdirSync(join(folder, 'public'));
+  writeFileSync(join(folder, 'public', 'app.js'), '');
+  writeFileSync(join(folder, 'public', 'agent-teams.json'), JSON.stringify({ departments: [{ name: 'Care', teams: [{ name: 'Desk', skills: [], members: [] }] }] }));
+  const left = await publish();
+  assert.equal(left.files, 'files app.js');
+  assert.doesNotMatch(left.deploy, /TEAMS_FOR/);
+  assert.match(left.output, /list is not included: it stays on this computer/);
+
+  for (const words of [['online'], ['online', 'nobody'], ['online', 'a@example.com', 'b@example.com']]) assert.equal(teams(...words).status, 1, words.join(' '));
+  assert.ok(!existsSync(join(folder, '.teams-online')));
+  assert.match(teams('online', 'Olive@example.com').stdout, /no other business can/);
+  const sent = await publish();
+  assert.equal(sent.files, 'files agent-teams.json app.js');
+  assert.match(sent.deploy, /--var TEAMS_FOR:olive@example\.com$/);
+  assert.match(sent.output, /INCLUDED: your own agent teams list goes online with this publish \(1 department, 1 team/);
+
+  assert.equal(teams('offline').status, 0);
+  assert.equal((await publish()).files, 'files app.js');
+});

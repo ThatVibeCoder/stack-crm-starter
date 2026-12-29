@@ -687,6 +687,8 @@ function dataFor(db, user, today) {
       name: user.name, email: user.email, role: user.role,
       account: { name: user.account_name, color: user.account_color }, stages: await listStages(read),
     }),
+    // Is this the business that owner is in?
+    ownedBy: async (email) => Boolean(email) && (await read("SELECT 1 FROM team WHERE email = $1 AND account_id = $2 AND role = 'owner' AND active = 1", email, account)).length > 0,
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
     listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,

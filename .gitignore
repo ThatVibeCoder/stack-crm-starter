@@ -3,6 +3,9 @@ node_modules/
 .local-database/
 .tmp/
 .online/
+.teams-folder
+.teams-online
+public/agent-teams.json
 backups/
 .env
 .env.*

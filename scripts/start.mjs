@@ -47,6 +47,13 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
   console.log('Added made-up clients, leads and monthly tasks.');
 }
 
+// The Agent teams page follows your departments folder, once `npm run teams` has been told where it is.
+const { updateTeams } = await import('./teams.mjs');
+// A test's own copy (CLIENT_BOARD_STATE) leaves the page alone.
+const notes = [];
+try { if (!process.env.CLIENT_BOARD_STATE) updateTeams(undefined, { say: (note) => notes.push(note) }); } catch (error) { console.log(`Agent teams: ${error.message}`); }
+if (notes.length) console.log(`Agent teams: ${notes.length} thing${notes.length === 1 ? '' : 's'} in your teams folder couldn't be shown. To see which: npm run teams`);
+
 let child;
 let stopping = false;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -69,7 +76,7 @@ async function startOn(port) {
   word = crypto.randomUUID();
   // --persist-to: Cloudflare's tool keeps files of its own. Two copies sharing them can lock each other out as they start.
   child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
-    '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
+    '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', 'TEAMS_FOR:olive@example.com', '--var', `DATABASE_URL:${database.url}`,
     '--show-interactive-dev-session=false', '--log-level', 'warn'],
   { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   const ours = child;
