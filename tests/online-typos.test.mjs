@@ -56,6 +56,11 @@ test('a setting that sounds like nothing really happens stops everything, unless
     const { status, output } = await online(['practice', job, '--dry-run'], none);
     assert.deepEqual([status, /a word after that command that it doesn't know/.test(output)], [1, true], output);
   }
+  // npm takes them in capitals too, and doesn't change them.
+  for (const name of ['NPM_CONFIG_DRY_RUN', 'Npm_Config_Dry_Run', 'NPM_CONFIG_OFFLINE', 'NPM_CONFIG_PACKAGE_LOCK_ONLY', 'NPM_CONFIG_IGNORE_SCRIPTS', 'NPM_CONFIG_FORCE']) {
+    const { status, output } = await online(['practice', 'deploy'], { ...none, [name]: 'true' });
+    assert.deepEqual([status, /would still do everything for real.*nothing was changed/.test(output)], [1, true], `${name}: ${output}`);
+  }
   assert.ok(!existsSync(log), 'Cloudflare was never asked');
   // Some people keep ignore-scripts on for safety. It didn't come from this command. A dry run always stops.
   const file = join(folder, 'npmrc');

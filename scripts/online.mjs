@@ -111,7 +111,8 @@ function lostWords() {
 // These are npm's own settings, so they aren't lost words. But someone who types one expects that nothing really happens, or that
 // something is skipped. Some people always have one on, in npm's settings file. Then it says nothing about this command.
 function pretending() {
-  const on = (name) => !['', 'false', undefined].includes(process.env[`npm_config_${name.replaceAll('-', '_')}`]);
+  // npm takes them in capitals too, like NPM_CONFIG_DRY_RUN, and hands them on just as they were.
+  const on = (name) => Object.entries(process.env).some(([key, value]) => key.toLowerCase().replaceAll('-', '_') === `npm_config_${name.replaceAll('-', '_')}` && !['', 'false'].includes(value));
   const always = (name) => [process.env.npm_config_userconfig, process.env.npm_config_globalconfig, `${ROOT}.npmrc`].some((file) => {
     try { return new RegExp(`^\\s*${name}\\s*(=|$)`, 'm').test(readFileSync(file, 'utf8')); } catch { return false; } // most people don't have that file
   });
