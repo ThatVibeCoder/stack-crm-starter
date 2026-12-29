@@ -10,6 +10,10 @@ export const patch = async (page, table, id, changes) => {
   const { version } = (await api(page, 'GET', `/${table}`)).find((one) => one.id === id);
   return api(page, 'PATCH', `/${table}/${id}`, { version, changes });
 };
+// Waits until a list has fully arrived this many times.
+export const listed = (page, path, times) => new Promise((go) => {
+  page.on('requestfinished', (request) => { if (new URL(request.url()).pathname === path && --times === 0) go(); });
+});
 // A lead that was won, which makes a client and links the two.
 export async function won(page, name, more = {}) {
   const lead = await api(page, 'POST', '/leads', { name, ...more });

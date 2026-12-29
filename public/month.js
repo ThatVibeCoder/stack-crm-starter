@@ -23,7 +23,7 @@ export async function monthScreen(container, person) {
 export async function reload() {
   const box = main;
   const mine = ++asked;
-  let [found, every] = await Promise.all([getFresh('/months'), getFresh('/plans')]);
+  let [found, every] = await getFresh('/months', '/plans');
   if (found.to_open) { // a new month has begun for someone since anyone last looked
     await post('/months/open');
     found = await getFresh('/months');

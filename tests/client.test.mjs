@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { api, day, open, skip, startApp, stopApp } from './browser.mjs';
-import { comeBack, edit, go, patch, planned, title, won } from './client.mjs';
+import { comeBack, edit, go, listed, patch, planned, title, won } from './client.mjs';
 
 before(startApp);
 after(stopApp);
@@ -120,6 +120,30 @@ test('editing from the page: saved details show at once, a clash warns, and type
   assert.equal(await one.getByLabel('Where they came from').inputValue(), 'Half typed');
   assert.match(one.url(), /#leads$/);
   assert.deepEqual([...one.errors, ...two.errors], []);
+});
+
+test('a refresh from before a save, still waiting for the leads, does not bring the old details back', { skip }, async () => {
+  const page = await open('owner', 'client/client-4');
+  await title(page, 'Dev Hart');
+  const details = page.getByRole('region', { name: 'Details' });
+  let letGo;
+  const held = new Promise((go) => { letGo = go; });
+  const both = listed(page, '/api/clients', 2); // the menu's count asks for it too
+  await page.route('**/api/leads', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }); });
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); }); // coming back to the window refreshes the page
+  await both;
+
+  await page.route('**/api/clients', (route) => route.abort()); // so no newer list can put it right
+  await edit(page);
+  await page.getByLabel('Service').fill('Just saved');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await details.getByText('Just saved').waitFor();
+  const leads = listed(page, '/api/leads', 1);
+  letGo();
+  await leads;
+  await page.waitForTimeout(300); // time to draw the old details, if it is going to
+  assert.equal(await details.getByText('Just saved').count(), 1, 'it is saved, so it stays');
+  assert.deepEqual(page.errors, []);
 });
 
 test('Trash works from the page, and a trashed, erased or made-up address says so', { skip }, async () => {
