@@ -1,5 +1,5 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
-import { button, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
+import { ask, button, catchUpAfterSave, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
 import { getFresh, isSaving, newestOf, patch } from './server.js';
 import { openRecord, sayIfInTrash } from './form.js';
 import { sayWhatHappened } from './won.js';
@@ -182,14 +182,31 @@ async function drop(shown, { stageId, before }) {
   put(lead.id, { ...lead, stage_id: stageId, position: (low + high) / 2 });
   saving.add(lead.id);
   render();
+  const move = (restore_client) => patch(`/leads/${lead.id}`, { version: lead.version, changes: stageId === lead.stage_id ? {} : { stage_id: stageId }, before_id: before, restore_client });
   try {
-    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stageId === lead.stage_id ? {} : { stage_id: stageId }, before_id: before });
+    const saved = await move();
     put(lead.id, saved);
     // In a shortcut, a card that no longer fits leaves the screen, so say where it went.
     sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${stageOf(saved).name} now.` : undefined);
   } catch (error) {
     put(lead.id, lead);
-    toast(`${lead.name} went back to ${stageOf(lead).name}. ${error.message}`, true);
+    if (error.clientInTrash && !document.querySelector('dialog[open]')) {
+      let found = error.clientInTrash;
+      ask(`Link ${lead.name}?`, error.message, 'Restore and link', async (close) => {
+        let saved;
+        try { saved = await move(found); } catch (again) {
+          // Someone changed that client in the meantime. Ask about them as they are now, or stop if they're gone.
+          if (again.clientInTrash || again.status !== 409) { found = again.clientInTrash ?? found; throw again; }
+          close();
+          toast(again.message, true);
+          await reload().catch(() => {});
+          return;
+        }
+        close();
+        toast(`${saved.name} is in ${stageOf(saved).name} now.`);
+        await catchUpAfterSave(current.refresh);
+      }, { look: 'main' });
+    } else toast(`${lead.name} went back to ${stageOf(lead).name}. ${error.message}`, true);
     // Show what is really saved, in case someone else moved it or the answer got lost on the way.
     reload().catch(() => {});
   } finally {

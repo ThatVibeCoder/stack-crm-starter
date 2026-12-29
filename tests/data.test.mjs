@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { openApp } from './helpers.mjs';
+import { OTHER_BUSINESS, openApp } from './helpers.mjs';
 
 let app, owner, staff;
 beforeEach(async () => { app = await openApp(); ({ owner, staff } = app); });
@@ -83,6 +83,52 @@ test('Won makes one client, once', async () => {
   assert.equal(race.filter((r) => r.status === 200).length, 1);
   assert.equal((await owner.get('/clients')).body.filter((c) => c.email === 'finn@example.com').length, 1);
   assert.equal((await owner.post('/leads', { name: 'Skip', stage_id: 'stage-won' })).status, 400);
+});
+
+test('two wins wait for a choice, then restore the same client once and keep the original setup tasks', async () => {
+  const win = (who, id, restore_client) => who.patch('/leads/' + id, {
+    version: 1, changes: { stage_id: 'stage-won', email: 'JO@example.com' }, restore_client,
+  });
+  const { client_id: id } = (await win(owner, 'lead-5')).body;
+  const tasks = async () => (await staff.get('/to_dos')).body.items.map((task) => task.id);
+  const first = await tasks();
+  assert.ok(first.length);
+  await owner.post('/clients/' + id + '/trash', { version: 1 });
+  const both = (answer) => Promise.all([win(owner, 'lead-1', answer), win(staff, 'lead-2', answer)]);
+  const asked = await both();
+  for (const { status, body } of asked) {
+    assert.equal(status, 409);
+    assert.match(body.error, /Jo Winters.*in Trash/);
+    assert.deepEqual(body.client_in_trash, { id, version: 2 });
+  }
+  assert.equal((await lead('lead-1')).version, 1);
+  assert.equal(await client(id), undefined);
+  assert.deepEqual(await past('lead', 'lead-2'), []);
+  assert.equal((await win(staff, 'lead-2', { id, version: 1 })).status, 409);
+  for (const { status, body } of await both(asked[0].body.client_in_trash)) {
+    assert.deepEqual([status, body.client_id, body.made_client], [200, id, null]);
+  }
+  assert.equal((await client(id)).email, 'jo@example.com');
+  assert.deepEqual((await past('client', id)).map((line) => line.action), ['restored', 'moved to Trash', 'added']);
+  assert.deepEqual(await tasks(), first);
+});
+
+test('a win cannot restore a different client or create one from a stale answer', async () => {
+  await app.db.query(OTHER_BUSINESS);
+  const other = await app.as('zed@example.com');
+  await other.post('/clients/other-client/trash', { version: 1 });
+  const changes = { stage_id: 'stage-won', email: 'other@example.com' };
+  const answer = { version: 1, changes, restore_client: { id: 'other-client', version: 2 } };
+  assert.equal((await app.raw('/api/leads/lead-1', { method: 'PATCH', headers: { 'x-client-board': '1' }, body: JSON.stringify(answer) })).status, 401);
+  assert.equal((await staff.patch('/leads/lead-1', answer)).status, 409);
+  assert.equal((await owner.patch('/leads/other-lead', answer)).status, 404);
+  const saved = (await staff.patch('/leads/lead-1', { version: 1, changes })).body;
+  assert.equal(saved.made_client, 'Finn Abbott');
+  assert.ok((await other.get('/trash')).body.items.some((item) => item.id === 'other-client'));
+  await owner.post('/clients/' + saved.client_id + '/trash', { version: 1 });
+  await owner.post('/clients/' + saved.client_id + '/erase', { version: 2 });
+  assert.equal((await owner.patch('/leads/lead-2', { ...answer, restore_client: { id: saved.client_id, version: 2 } })).status, 409);
+  assert.equal((await lead('lead-2')).version, 1);
 });
 
 test('delete goes to Trash with who and when, and comes back whole', async () => {

@@ -113,11 +113,12 @@ export function guardDraft(dirty) {
 }
 
 // Opens a dialog. `isDirty` can ask before typed text is thrown away.
-export function openDialog(title, content, isDirty = () => false) {
+export function openDialog(title, content, isDirty = () => false, onClose) {
   const dialog = document.getElementById('dialog');
   dialog.unguard?.(); // replacing one form with another in the same box
-  dialog.unguard = guardDraft(() => dialog.open && isDirty());
-  dialog.onclose = () => { if (!dialog.open) dialog.unguard(); };
+  const unguard = guardDraft(() => dialog.open && isDirty());
+  dialog.unguard = () => { unguard(); onClose?.(); dialog.unguard = null; };
+  dialog.onclose = () => { if (!dialog.open) dialog.unguard?.(); };
   document.body.append(document.getElementById('toast'));
   const mayClose = () => !isDirty() || mayDiscard();
   dialog.mayClose = mayClose;

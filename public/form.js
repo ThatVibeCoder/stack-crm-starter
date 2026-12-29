@@ -98,9 +98,9 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
   // The owner can change the stages while this form is open. The choices follow, and everything typed stays. If the picked
   // stage is gone, the box is left empty for them to pick: never chosen for them.
   function followStages() {
-    if (!form.isConnected) { removeEventListener('stages', followStages); return; }
     stages = stageList();
     const select = inputs.stage_id;
+    const untouched = select.value === start.stage_id;
     const choices = stageChoices(stages, isNew);
     // Nothing matched when the form opened: the lead is in a stage this screen hadn't heard of yet.
     const picked = select.selectedIndex === -1 ? record.stage_id : select.value;
@@ -110,7 +110,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     if (JSON.stringify(next) === JSON.stringify([...select.options].map((option) => [option.value, option.text]))) return;
     select.replaceChildren(...next.map(([value, words]) => el('option', { value }, words)));
     select.value = gone ? '' : picked;
-    if (picked === start.stage_id) start.stage_id = select.value;
+    if (untouched) start.stage_id = select.value;
   }
 
   // If they closed this form and opened another while it was saving, leave the other one alone.
@@ -186,7 +186,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     warning.querySelector('button').focus({ preventScroll: true });
     return true;
   }
-  async function save(retry = true) {
+  async function save(retry = true, restoreClient) {
     warning.hidden = true;
     if (checkRenewal()) return;
     const asks = await question();
@@ -195,17 +195,27 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     try {
       const saved = isNew
         ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
-        : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes() });
+        : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes(), restore_client: restoreClient });
       close();
       sayWhatHappened(saved, say(saved, before));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
+      if (error.clientInTrash && form.closest('dialog[open]')) {
+        // The question is about this stage and this email. Change either and it no longer applies.
+        const about = () => JSON.stringify([typed('stage_id'), typed('email')]);
+        const asked = about();
+        for (const key of ['stage_id', 'email']) inputs[key].addEventListener('input', () => { if (warning.contains(yes)) warning.hidden = true; }, { once: true });
+        askFirst(['This client is in Trash', error.message, 'Restore and link', 'Keep editing', () => inputs.email.focus()],
+          () => about() === asked && form.reportValidity() && save(true, error.clientInTrash));
+        const yes = warning.querySelector('button');
+        return;
+      }
       // It may be the stage that was refused, so get the choices as they are now.
       if (error.status === 400 && inputs.stage_id) await current.refresh().catch(() => {});
       if (!error.current || !form.isConnected) throw error;
       const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
       // Only the card's place in the column moved, so there is nothing to choose between.
-      if (!differences.length && retry) { base = error.current; await save(false); return; }
+      if (!differences.length && retry) { base = error.current; await save(false, restoreClient); return; }
       showConflict(error, differences);
     }
   }
@@ -257,7 +267,8 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   };
 
-  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past), () => Object.keys(changes()).length > 0);
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past),
+    () => Object.keys(changes()).length > 0, () => removeEventListener('stages', followStages));
   if (inputs.stage_id) addEventListener('stages', followStages);
   if (focus || just) inputs[focus ?? just[0]].focus();
 }

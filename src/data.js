@@ -9,7 +9,7 @@
 // The change and its history row are in one transaction, so you never get one without the other.
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskLines, taskNames } from './fields.js';
+import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
@@ -655,10 +655,10 @@ function dataFor(db, user, today) {
     if (was !== undefined && stage.name !== was) throw new Refusal(409, 'Someone else renamed this stage after you opened it. Nothing was changed.', { current: stage });
     return { stage, stages };
   }
-  async function stageName(sql, input, id = '') {
+  function stageName(stages, input, id = '') {
     const { name } = clean(STAGE, input);
     if (!name) throw new Refusal(400, "Stage name can't be empty.");
-    const [same] = await sql("SELECT id FROM stages WHERE account_id = $1 AND lower(btrim(regexp_replace(name, '\\s+', ' ', 'g'))) = lower($2) AND id <> $3", account, name, id);
+    const same = stages.some((stage) => stage.id !== id && stageWords(stage.name).toLowerCase() === name.toLowerCase());
     if (same) throw new Refusal(409, 'Another stage already has that name.');
     return name;
   }
@@ -673,8 +673,8 @@ function dataFor(db, user, today) {
   }
 
   const addStage = (input) => write(async (sql, now) => {
-    const name = await stageName(sql, input);
     const stages = await listStages(sql);
+    const name = stageName(stages, input);
     const [stage] = await insert(sql, 'stages', [{ id: crypto.randomUUID(), account_id: account, name, kind: 'open', color: nextColor(stages), position: 0 }]);
     await placeStages(sql, [...stages, stage]);
     await history(sql, now, 'added', 'stages', [stage], null, { name });
@@ -682,8 +682,8 @@ function dataFor(db, user, today) {
   }, { owner: true });
 
   const renameStage = (id, { was, ...input }) => write(async (sql, now) => {
-    const { stage } = await stageAsSeen(sql, id, String(was));
-    const name = await stageName(sql, input, id);
+    const { stage, stages } = await stageAsSeen(sql, id, String(was));
+    const name = stageName(stages, input, id);
     if (name === stage.name) return listStages(sql);
     await sql('UPDATE stages SET name = $3 WHERE id = $1 AND account_id = $2', id, account, name);
     await history(sql, now, 'changed', 'stages', [stage], { name: stage.name }, { name });
@@ -755,7 +755,7 @@ function dataFor(db, user, today) {
   }
 
   // Saves an edit, a drag, or both. `before_id` is the card it was dropped above, null for the bottom.
-  async function saveLead(id, { version, changes = {}, before_id: beforeId }) {
+  async function saveLead(id, { version, changes = {}, before_id: beforeId, restore_client: restoreClient }) {
     const wanted = clean(LEAD, changes);
     return write(async (sql, now) => {
       const row = await findFresh(sql, 'leads', id, version);
@@ -777,7 +777,19 @@ function dataFor(db, user, today) {
         if (!inTrash) await givePhone((await sql('SELECT * FROM clients WHERE id = $1 AND account_id = $2', row.client_id, account))[0], { ...row, ...changed });
       } else if (to?.kind === 'won') {
         const lead = { ...row, ...changed };
-        let [client] = lead.email ? await sql('SELECT * FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
+        // A current client comes first. Otherwise offer the most recent match in Trash.
+        let [client] = lead.email ? await sql(`SELECT * FROM clients WHERE account_id = $1 AND email = $2
+          ORDER BY deleted_at DESC NULLS FIRST, id LIMIT 1`, account, lead.email) : [];
+        if (restoreClient && (!client || client.id !== restoreClient.id)) {
+          throw new Refusal(409, 'That client no longer matches this lead. Check the email and try again.');
+        }
+        if (client?.deleted_at) {
+          if (restoreClient?.version !== client.version) {
+            throw new Refusal(409, `${client.name} has this email and is in Trash. Bring them back and link this lead?`,
+              { client_in_trash: { id: client.id, version: client.version } });
+          }
+          client = await restoreRow(sql, now, 'clients', client);
+        }
         if (!client) {
           madeClient = lead.name;
           [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email, phone: lead.phone,
@@ -816,15 +828,17 @@ function dataFor(db, user, today) {
     return change(sql, now, table, row, { deleted_at: now, deleted_by: user.name }, 'moved to Trash', {});
   });
 
-  const restore = (table, id, { version }) => write(async (sql, now) => {
-    const row = await findFresh(sql, table, id, version, true);
+  const restore = (table, id, { version }) => write(async (sql, now) =>
+    restoreRow(sql, now, table, await findFresh(sql, table, id, version, true)));
+
+  async function restoreRow(sql, now, table, row) {
     if (table === 'meetings') await checkParent(sql, row);
     if (table === 'to_dos') await checkToDo(sql, row, {}); // restore who it is about first, or it wouldn't show
     const saved = await change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
     // Put back the same day, it was most likely a slip, so their month carries on as if nothing happened.
     if (table === 'clients' && row.deleted_at.slice(0, 10) !== now.slice(0, 10)) await settleMonths(sql, now, saved, row, { cameBack: true });
     return saved;
-  });
+  }
 
   async function listTrash() {
     const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));

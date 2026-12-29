@@ -51,10 +51,13 @@ test('what is refused, in plain words', async () => {
     await owner.post('/stages', { name: 'Quote sent' });
     for (const name of ['Quote  sent', ' quote \t sent ', 'Quote\u00a0sent']) await refused(owner.post('/stages', { name }), 409, /already has that name/);
     await refused(owner.patch('/stages/stage-new', { was: 'New', name: 'Quote   sent' }), 409, /already has that name/);
-    await owner.patch('/stages/stage-new', { was: 'New', name: 'First   call' });
+    await owner.patch('/stages/stage-new', { was: 'New', name: 'First  \0 call' });
     assert.equal((await names(owner))[0], 'First call');
     await app.db.query("UPDATE stages SET name = 'Old  name' WHERE id = 'stage-talking'"); // saved some other way
     await refused(owner.post('/stages', { name: 'Old name' }), 409, /already has that name/);
+    await app.db.query("UPDATE stages SET name = 'Old\u00a0name' WHERE id = 'stage-talking'");
+    await refused(owner.post('/stages', { name: 'old name' }), 409, /already has that name/);
+    await refused(owner.patch('/stages/stage-new', { was: 'First call', name: 'Old name' }), 409, /already has that name/);
     await app.db.query("UPDATE stages SET name = 'Talking' WHERE id = 'stage-talking'");
     await owner.patch('/stages/stage-new', { was: 'First call', name: 'New' });
     await owner.post(`/stages/${(await stages(owner)).find((stage) => stage.name === 'Quote sent').id}/remove`, { was: 'Quote sent' });
@@ -221,6 +224,31 @@ test('an open lead form follows the stages, keeps what was typed, and never pick
     assert.equal((await api(page, 'GET', '/leads')).find((lead) => lead.name === `Typed ${live}`).stage_id, second.id);
     assert.deepEqual(page.errors, []);
   }
+});
+
+test('a late stage is not an edit, and closing the form stops it listening', { skip }, async () => {
+  const page = await open('staff');
+  const session = await page.context().newCDPSession(page);
+  const listeners = async () => (await session.send('Runtime.evaluate', {
+    expression: 'getEventListeners(window).stages?.length ?? 0', includeCommandLineAPI: true,
+  })).result.value;
+  const before = await listeners();
+  const lead = (await api(page, 'GET', '/leads'))[0];
+  await page.evaluate(async (lead) => {
+    const { openRecord } = await import('/form.js');
+    const { stageList } = await import('/stages.js');
+    openRecord('leads', lead, { stages: stageList().filter((stage) => stage.id !== lead.stage_id) });
+  }, lead);
+  const stage = page.locator('#field-stage_id');
+  assert.equal(await stage.inputValue(), '');
+  assert.equal(await listeners(), before + 1);
+  await page.evaluate(() => dispatchEvent(new Event('stages')));
+  assert.equal(await stage.inputValue(), lead.stage_id);
+  await page.evaluate(() => document.querySelector('dialog[open]').addEventListener('close', () => { window.formClosed = true; }, { once: true }));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.formClosed);
+  assert.equal(await listeners(), before);
+  await page.close();
 });
 
 test('on a phone it fits, and the buttons are big enough to press', { skip }, async () => {
