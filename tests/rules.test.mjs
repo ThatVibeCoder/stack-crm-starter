@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { ROOT, plainWords, readConfig } from '../scripts/lib.mjs';
 import { migrationFiles } from '../scripts/migrate.mjs';
 import { STAFF_ONLY } from '../src/fields.js';
-import { OTHER_BUSINESS, openApp } from './helpers.mjs';
+import { OTHER_BUSINESS, openApp, token } from './helpers.mjs';
 
 let app, zed;
 before(async () => { app = await openApp(); await app.db.query(OTHER_BUSINESS); zed = await app.as('zed@example.com'); });
@@ -43,6 +43,19 @@ test('one business can never see or touch another', async () => {
   for (const item of theirs) assert.deepEqual((await app.owner.post('/trash/empty', { items: [item] })).body, { erased: 0, left: 0 });
   assert.deepEqual((await app.owner.get('/history?type=client&id=other-client')).body.items, []);
   assert.deepEqual((await app.db.query("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id")).rows, before2);
+});
+
+test('only the business it belongs to gets the list of agent teams, and nobody does until its owner chose that', async () => {
+  const status = async (from, email, path) => (await from.raw(path, { headers: { 'cf-access-jwt-assertion': await token(email) } })).status;
+  const list = ['/agent-teams.json', '/%61gent-teams.json', '//agent-teams.json', '/agent-teams%2Ejson', '/Agent-Teams.json'];
+  const chosen = await openApp({ vars: { TEAMS_FOR: 'olive@example.com' } });
+  try {
+    await chosen.db.query(OTHER_BUSINESS);
+    for (const email of ['olive@example.com', 'sam@example.com']) assert.equal(await status(chosen, email, list[0]), 200, email);
+    for (const path of list) assert.equal(await status(chosen, 'zed@example.com', path), 404, path);
+    assert.equal(await status(chosen, 'zed@example.com', '/agent-teams-example.json'), 200);
+  } finally { await chosen.close(); }
+  for (const path of list) assert.equal(await status(app, 'olive@example.com', path), 404, path);
 });
 
 test('the browser cannot choose the account, or any field that is not on the list', async () => {

@@ -24,6 +24,7 @@ import { startingStages } from '../src/fields.js';
 import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.mjs';
 import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
+import { publicFiles } from './teams.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
 
@@ -257,6 +258,8 @@ if (publishing) {
     if (spawnSync(process.execPath, ['scripts/test.mjs'], { cwd: ROOT, stdio: 'inherit' }).status !== 0) stop('A test failed, so nothing was published.');
   }
   if (!kept) console.log(whose); // here, right above the yes, because the tests print a lot
+  const files = publicFiles(copy);
+  if (files.note) console.log(files.note);
   await ownerSaysYes(`publish the app you have now${job === 'new-address' ? ', and use that database from now on' : ''}.`);
   const problem = await signIn(async (accounts) => {
     console.log(`\nYou have more than one Cloudflare account:\n${accounts.map(({ name }, i) => `  ${i + 1}. ${name}`).join('\n')}`);
@@ -312,7 +315,8 @@ If that app is another one of yours, give this one a name of its own in wrangler
   };
   // A secret is the app's as soon as it is stored. A Hyperdrive only once the app is published on it.
   if (!kept && !hyperdrive) remember();
-  const output = orSay(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]);
+  const output = orSay(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : []), ...files.words]);
+  files.tidy();
   if (!kept && hyperdrive) {
     remember();
     await hyperdrive.tidy();

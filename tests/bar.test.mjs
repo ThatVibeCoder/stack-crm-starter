@@ -23,7 +23,7 @@ async function finger(page) {
 
 test('it is on every screen on a phone, says where you are, and is gone on a computer', { skip }, async () => {
   const page = await open('owner', 'leads', PHONE);
-  for (const [address, name, marked] of [['leads', 'Leads', 'Leads'], ['leads/due', 'Due soon', 'Leads'], ['clients', 'Clients', 'Clients'], ['client/client-4', 'Dev Hart', 'Clients'], ['month', 'This month', 'This month'], ['history', 'History'], ['team', 'Team'], ['trash', 'Trash']]) {
+  for (const [address, name, marked] of [['leads', 'Leads', 'Leads'], ['leads/due', 'Due soon', 'Leads'], ['clients', 'Clients', 'Clients'], ['client/client-4', 'Dev Hart', 'Clients'], ['month', 'This month', 'This month'], ['agents', 'Agent teams'], ['history', 'History'], ['team', 'Team'], ['trash', 'Trash']]) {
     await page.goto(`${base}/#${address}`);
     await heading(page, name);
     assert.deepEqual(await here(page), marked ? [marked] : [], address);

@@ -1,0 +1,273 @@
+// The Agent teams page, and the command that fills it from a departments folder.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { ROOT } from '../scripts/lib.mjs';
+import { about, checkFlow, readTeams, updateTeams } from '../scripts/teams.mjs';
+import { PHONE, base, open, skip, startApp, stopApp } from './browser.mjs';
+
+const folder = mkdtempSync(join(tmpdir(), 'teams-'));
+const put = (path, text) => { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); };
+before(() => startApp());
+after(async () => { await stopApp(); rmSync(folder, { recursive: true, force: true }); });
+
+test('it reads departments, teams, members and skills, and only their names and descriptions', () => {
+  put('departments/README.md', '# All of them');
+  put('departments/client-care/help-desk/SKILL.md', '---\nname: help-desk\ndescription: "Answers \\"where is it?\\""\n---\n\n# Help Desk\n\nPRIVATE WORDS');
+  put('departments/client-care/help-desk/greeter/greeter.md', '---\r\nname: greeter\r\ndescription: >\r\n  Says hello\r\n  first.\r\n---\r\nPRIVATE WORDS');
+  put('departments/client-care/help-desk/greeter/skills/say-hi/SKILL.md', '---\nname: say-hi\ndescription: Says hi. Use for hello. Not for goodbye.\n---\n');
+  put('departments/client-care/help-desk/flows/start.md', 'not a member');
+  put('departments/client-care/help-desk/skills/shared/SKILL.md', 'no top part');
+  put('departments/empty/nothing/note.txt', 'x');
+  const to = { remembered: join(folder, 'remembered'), shown: join(folder, 'shown.json'), say: () => {} };
+  assert.equal(updateTeams(undefined, to), null, 'nothing happens until it is told where');
+  assert.equal(updateTeams(join(folder, 'departments'), to), '1 department, 1 team, 1 member, 2 skills');
+  const shown = readFileSync(to.shown, 'utf8');
+  assert.deepEqual(JSON.parse(shown), { departments: [{ name: 'Client care', teams: [{ name: 'Help Desk', command: '/help-desk', about: 'Answers "where is it?"',
+    skills: [{ name: 'shared', about: '' }], members: [{ name: 'Greeter', about: 'Says hello first.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }] }] }] });
+  assert.ok(!/PRIVATE|teams-/.test(shown), 'neither the rest of a page nor where the folder is');
+  put('departments/client-care/help-desk/closer/closer.md', '# Closer');
+  assert.match(updateTeams(undefined, to), /2 members/, 'it remembers the folder');
+  assert.throws(() => updateTeams(join(folder, 'departments/empty'), to), /No agent teams found/);
+  assert.throws(() => updateTeams(join(folder, 'gone'), to), /no folder/);
+  assert.match(readFileSync(to.shown, 'utf8'), /Closer/, 'a wrong folder leaves the page as it was');
+  assert.ok(existsSync(to.remembered));
+});
+
+const flow = () => ({
+  phases: [{ id: 'plan', label: 'Plan', color: 'sky' }, { id: 'do', label: 'Do' }],
+  nodes: [{ id: 'one', phase: 'plan', label: 'First', detail: 'Read me' }, { id: 'two', phase: 'do', label: 'Second', badge: 'you' }],
+  edges: [{ from: 'one', to: 'two', label: 'ready' }, { from: 'two', to: 'plan', dashed: true }],
+});
+
+test("a team's flow.json is used, and a wrong one gets a plain note and leaves the rest alone", () => {
+  const to = { remembered: join(folder, 'remembered-2'), shown: join(folder, 'shown-2.json') };
+  put('flows/care/desk/SKILL.md', '---\nname: desk\ndescription: Helps.\n---');
+  const shownWith = (text) => {
+    const said = [];
+    put('flows/care/desk/flow.json', text);
+    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note) }), '1 department, 1 team, 0 members, 0 skills');
+    return { said, flow: JSON.parse(readFileSync(to.shown, 'utf8')).departments[0].teams[0].flow };
+  };
+  const extra = flow();
+  extra.source = '/private/place'; extra.nodes[0].link = 'https://private.example';
+  assert.deepEqual(shownWith(`\uFEFF${JSON.stringify(extra)}`), { said: [], flow: flow() }, 'only the parts the picture uses');
+  const wrong = [
+    [(f) => { f.phases = []; }, /"phases" with at least one/], [(f) => { f.nodes = {}; }, /"nodes" with at least one/], [(f) => { f.edges = 'x'; }, /list called "edges"/],
+    [(f) => { delete f.nodes[1].label; }, /"nodes" has no "label"/], [(f) => { f.nodes[0].sub = 7; }, /"sub" has to be words/], [(f) => { f.nodes[0] = null; }, /between \{ and \}/],
+    [(f) => { f.nodes[1].id = 'plan'; }, /"plan" is used twice/], [(f) => { f.nodes[1].phase = 'gone'; }, /"gone", which isn't in "phases"/],
+    [(f) => { f.edges[0].to = 'gone'; }, /"gone", which isn't the id/], [(f) => { f.edges[0].to = 'one'; }, /to itself/],
+  ];
+  for (const text of ['{ "phases": [', 'null', '[]', ...wrong.map(([spoil]) => { const one = flow(); spoil(one); return JSON.stringify(one); })]) {
+    const { said, flow: used } = shownWith(text);
+    assert.equal(used, undefined, text);
+    assert.equal(said.length, 1, text);
+    assert.match(said[0], /^care\/desk\/flow\.json wasn't used/);
+  }
+  for (const [spoil, says] of wrong) { const one = flow(); spoil(one); assert.throws(() => checkFlow(one), says); }
+  const doc = /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../docs/your-company-folder.md', import.meta.url), 'utf8'))[1];
+  assert.deepEqual(checkFlow(JSON.parse(doc)), JSON.parse(doc), 'the example in the guide works');
+});
+
+test('a title only counts at the top of the page, and descriptions are read the way they were written', () => {
+  const title = (text) => about(text).title;
+  assert.equal(title('---\nname: x\n---\n\n# Content Team\n'), 'Content Team');
+  assert.equal(title('\uFEFF# Plain\r\nwords'), 'Plain');
+  for (const text of ['---\n# a settings note\nname: x\n---\nWords.', '---\nname: x\n---\nWords.\n```\n# install it\n```', 'Words first\n\n# Later', '---\n# never closed\nname: x']) assert.equal(title(text), '', text);
+  const description = (text) => about(`---\nname: x\ndescription: ${text}\nother: no\n---`).description;
+  assert.equal(description("'It''s ready.'"), "It's ready.");
+  assert.equal(description('"Say \\"hi\\"."'), 'Say "hi".');
+  assert.equal(about('\n\n    npm install it. Now.\n\nReal words.').first, 'Real words.', 'code at the very top stays code');
+  assert.equal(description('>\n\n  Starts late.\n\n  Goes on.'), 'Starts late. Goes on.');
+});
+
+test('a member with no description gets the first plain sentence on its page, never code, a table or a list', () => {
+  const first = (body) => {
+    put('plain/care/desk/helper/helper.md', `---\nname: helper\n---\n\n# Helper\n${body}`);
+    return readTeams(join(folder, 'plain'))[0].teams[0].members[0].about;
+  };
+  assert.equal(first('\nWrites **every** [reply](https://x.example), e.g. a\nthank you. Then rests.\n'), 'Writes every reply, e.g. a thank you.');
+  assert.equal(first('## Job\n```sh\nRun this now.\n\nAnd this.\n```\n\n| Who | What |\n|---|---|\n| Me. | All. |\n\n- One thing.\n  More of it.\n\n1. First.\n\n    Indented code.\n\n> A quote.\n\nAnswers the phone.'), 'Answers the phone.');
+  for (const none of ['', '\n- Only a list.', '\n* Stars. All.', '\n```\nNever closed.\n\nStill code.', '\nWho | What\n--- | ---\nMe. | All.', '\nIt does these:\n- One.', '\n<!-- A note. -->', '\nNo end to it']) assert.equal(first(none), '', none);
+  put('plain/care/desk/helper/helper.md', '---\nname: helper\ndescription: Helps out.\n---\n# Helper\nSomething else.');
+  assert.equal(readTeams(join(folder, 'plain'))[0].teams[0].members[0].about, 'Helps out.');
+});
+
+test('nothing goes missing without a word: links, README-only folders and pages that cannot be read', () => {
+  put('odd/care/desk/README.md', '# Desk\n\nNo settings here.');
+  put('odd/care/desk/helper/README.md', '# Helper');
+  put('odd/care/bare/notes.txt', 'x');
+  put('odd/care/skills/loose/SKILL.md', '---\nname: loose\n---');
+  put('odd/care/broken/SKILL.md/inside.txt', 'x');
+  put('odd/care/broken/flow.json/inside.txt', 'x');
+  put('odd/care/broken/fixer/fixer.md', '---\nname: fixer\n---');
+  put('odd/care/broken/fixer/skills/bad/SKILL.md/inside.txt', 'x');
+  put('odd/care/broken/fixer/skills/good/SKILL.md', '---\nname: good\n---');
+  put('outside/SKILL.md', '---\nname: outside\n---\n# Outside');
+  const link = (to, at) => symlinkSync(join(folder, to), join(folder, at), 'junction'); // a kind of link Windows allows too
+  link('odd/care/desk', 'odd/care/linked');
+  link('odd/care/broken/fixer/skills/good', 'odd/care/broken/fixer/skills/again');
+  link('outside', 'odd/care/away');
+  link('odd/care', 'odd/care/round');
+  link('odd/nowhere', 'odd/care/gone');
+  const said = [];
+  const [care, ...more] = readTeams(join(folder, 'odd'), (note) => said.push(note));
+  assert.deepEqual(more, []);
+  assert.deepEqual(care.teams.map((team) => [team.name, team.members.map((one) => [one.name, one.skills.length])]), [['Broken', [['Fixer', 2]]], ['Desk', []], ['Desk', []]]);
+  for (const name of ['care/desk/helper', 'care/bare', 'care/broken/SKILL.md', 'care/broken/flow.json', 'care/broken/fixer/skills/bad/SKILL.md', 'care/away', 'care/round', 'care/gone']) {
+    assert.ok(said.some((note) => note.startsWith(`Not shown: ${name}. `)), `${name} in ${said.join('\n')}`);
+  }
+  assert.ok(!said.join().includes(folder), 'plain names, not whole paths');
+});
+
+test('the folder above is turned down and not remembered, and the page is only written when something changed', () => {
+  const to = { remembered: join(folder, 'remembered-3'), shown: join(folder, 'shown-3.json'), say: () => {} };
+  put('company/departments/care/desk/SKILL.md', '---\nname: desk\n---');
+  put('company/tools/care/SKILL.md', '---\nname: care\n---');
+  assert.throws(() => updateTeams(join(folder, 'company'), to), /departments folder inside/);
+  assert.ok(!existsSync(to.remembered) && !existsSync(to.shown));
+  const run = () => updateTeams(join(folder, 'company/departments'), to);
+  run();
+  utimesSync(to.shown, 1, 1);
+  run();
+  assert.equal(statSync(to.shown).mtimeMs, 1000, 'left alone');
+  assert.match(readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'), /^public\/agent-teams\.json$/m, 'npm start may write it without leaving anything unsaved');
+});
+
+test('a remembered folder that is gone or empty clears the old list, and a wrong one someone types does not', () => {
+  const to = { remembered: join(folder, 'remembered-4'), shown: join(folder, 'shown-4.json'), say: () => {} };
+  const desk = 'My Company/departments/care/desk/SKILL.md';
+  const fill = () => { put(desk, '---\nname: desk\n---'); updateTeams(join(folder, 'My Company/departments'), to); };
+  fill();
+  assert.throws(() => updateTeams(join(folder, 'nowhere'), to), (error) => !/cleared/.test(error.message));
+  assert.ok(existsSync(to.shown));
+  rmSync(join(folder, 'My Company/departments/care'), { recursive: true });
+  assert.throws(() => updateTeams(undefined, to), /No agent teams found[\s\S]*old list was cleared/);
+  assert.ok(!existsSync(to.shown));
+  fill();
+  rmSync(join(folder, 'My Company'), { recursive: true });
+  assert.throws(() => updateTeams(undefined, to), /no folder at[\s\S]*old list was cleared/);
+  assert.ok(!existsSync(to.shown));
+  put(desk, '---\nname: desk\n---');
+  assert.equal(updateTeams(undefined, to), '1 department, 1 team, 0 members, 0 skills', 'back when the folder is');
+  const { status, stderr } = spawnSync(process.execPath, ['scripts/teams.mjs', '../My', 'Company/departments'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(status, 1);
+  assert.match(stderr, /more than one folder: "\.\.\/My" and "Company\/departments"\. .*put quotes around/);
+});
+
+test('everyone on the team can see the teams, pick a department and open one, also on a phone', { skip }, async () => {
+  for (const [who, size] of [['owner'], ['staff', PHONE]]) {
+    const page = await open(who, 'agents', size);
+    await page.route('**/agent-teams.json', (route) => route.fulfill({ status: 404 }));
+    await page.reload();
+    await page.getByText('These teams are examples').waitFor();
+    const examples = await page.evaluate(() => fetch('/agent-teams-example.json').then((answer) => answer.json()));
+    for (const team of examples.departments.flatMap((one) => one.teams)) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
+    await page.unroute('**/agent-teams.json');
+    await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+    await page.reload();
+    await page.getByRole('button', { name: 'Coaching 2', exact: true }).click();
+    assert.equal(await page.locator('.agent-team').count(), 2);
+    await page.getByRole('heading', { name: 'Members Coach', exact: true }).click();
+    await page.getByRole('heading', { name: 'Members Coach', level: 1, exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Members and skills' }).click();
+    assert.equal(await page.locator('.flow').isVisible(), false);
+    await page.getByRole('heading', { name: 'Greeter', exact: true }).click();
+    await page.locator('.members').getByText('Says hi.', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Agent teams', level: 1 }).waitFor();
+    assert.deepEqual(page.errors, []);
+  }
+  assert.notEqual((await fetch(`${base}/agent-teams-example.json`, { redirect: 'manual' })).status, 200, 'not without signing in');
+});
+
+// The screen tests use their own made-up teams, so they still pass once an owner's teams are on the page.
+const SHOWN = { departments: [{ name: 'Care', teams: [
+  { name: 'Desk', command: '/desk', about: 'Helps.', skills: [], members: [], flow: { ...flow(), nodes: [...flow().nodes, { id: 'three', phase: 'do', label: '<b>Third</b>', detail: '<img src=x onerror=alert(1)>' }] } },
+  { name: 'Plain', command: '/plain', about: 'Only folders.', skills: [], members: [{ name: 'Greeter', about: 'Says hello.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }, { name: 'New one', about: '', skills: [] }] },
+] }, { name: 'Coaching', teams: ['Members Coach', 'Sales Coach'].map((name) => ({ name, command: '', about: '', skills: [], members: [{ name: 'Greeter', about: '', skills: [{ name: 'say-hi', about: 'Says hi.' }] }] })) }] };
+async function openTeam(id, size) {
+  const page = await open('owner', 'history', size);
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.goto(`${base}/#agents/${id}`);
+  await page.locator('.flow-box').first().waitFor();
+  return page;
+}
+const place = (page) => page.locator('.flow-stage').evaluate((one) => { const { e, f, a } = new DOMMatrix(getComputedStyle(one).transform); return { x: Math.round(e), y: Math.round(f), zoom: a }; });
+const inSight = async (page, step) => {
+  const [box, all] = [await step.boundingBox(), await page.locator('.flow-canvas').boundingBox()];
+  return box.x >= all.x - 1 && box.y >= all.y - 1 && box.x + box.width <= all.x + all.width + 1 && box.y + box.height <= all.y + all.height + 1;
+};
+
+test('the picture shows the phases, steps and arrows, and a step opens by mouse and by keyboard', { skip }, async () => {
+  const page = await openTeam('care-desk');
+  assert.deepEqual(await page.locator('.flow-box .flow-head strong').allTextContents(), ['Plan', 'Do']);
+  assert.equal(await page.locator('.flow-line').count(), 2);
+  assert.equal(await page.locator('.flow-line.dashed').count(), 1);
+  const [first, third] = [page.getByRole('button', { name: 'First' }), page.getByRole('button', { name: '<b>Third</b>' })];
+  await first.click();
+  await page.locator('.flow-panel').getByText('Read me').waitFor();
+  await page.locator('.flow-panel').getByText('Next: Second (ready)').waitFor();
+  await third.click();
+  await page.locator('.flow-panel').getByText('<img src=x onerror=alert(1)>').waitFor();
+  assert.equal(await page.locator('.flow img, .flow b').count(), 0, 'text stays text');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.flow-panel').isVisible(), false);
+  assert.ok(await third.evaluate((one) => one === document.activeElement), 'the keyboard is back on the step');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.locator('.flow-panel').getByRole('heading', { name: 'Second' }).waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('it can be dragged, zoomed and fitted, and a drag is not a press', { skip }, async () => {
+  const page = await openTeam('care-desk');
+  const was = await place(page);
+  const box = await page.getByRole('button', { name: 'First' }).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 50, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await place(page), { ...was, x: was.x + 40, y: was.y + 30 });
+  assert.equal(await page.locator('.flow-panel').isVisible(), false, 'it only moved');
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  assert.ok((await place(page)).zoom > was.zoom);
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await page.getByRole('button', { name: 'Show all of it' }).click();
+  assert.deepEqual(await place(page), was);
+  await page.locator('.flow-canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal((await place(page)).x, was.x - 60);
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  assert.ok(await inSight(page, page.getByRole('button', { name: 'First' })), 'the keyboard brings a step back into sight');
+  assert.deepEqual(page.errors, []);
+});
+
+test('with no flow.json it is drawn from the folders, and says so', { skip }, async () => {
+  const page = await openTeam('care-plain');
+  await page.getByText("Drawn from this team's folders").waitFor();
+  assert.deepEqual(await page.locator('.flow-box .flow-head strong').allTextContents(), ['Front door', 'Greeter', 'New one']);
+  assert.deepEqual(await page.locator('.flow-step strong').allTextContents(), ['/plain', 'say-hi']);
+  await page.getByRole('button', { name: 'Greeter 1 skill' }).click();
+  await page.locator('.flow-panel').getByText('Says hello.').waitFor();
+  await page.goto(`${base}/#agents/gone`);
+  await page.getByRole('heading', { name: "This team isn't here" }).waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a phone, a step is not hidden by its panel', { skip }, async () => {
+  const page = await openTeam('care-desk', PHONE);
+  const step = page.getByRole('button', { name: '<b>Third</b>' });
+  await step.tap();
+  await page.locator('.flow-panel').waitFor();
+  const [box, panel] = [await step.boundingBox(), await page.locator('.flow-panel').boundingBox()];
+  assert.ok(box.y + box.height <= panel.y && await inSight(page, step));
+  assert.ok((await place(page)).zoom >= 0.8);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(page.errors, []);
+});

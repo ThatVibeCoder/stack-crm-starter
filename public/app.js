@@ -8,6 +8,7 @@ import { monthScreen, reload as reloadMonth } from './month.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
+import { agentsScreen } from './agents.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
@@ -18,6 +19,7 @@ const SCREENS = {
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
+  agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
 };
@@ -63,7 +65,7 @@ async function start() {
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (readAddress(SCREENS).name === 'client' && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['client', 'agents'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });
