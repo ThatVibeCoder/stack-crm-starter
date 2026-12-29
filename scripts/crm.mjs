@@ -17,6 +17,10 @@ Everything else is on the page.`;
 process.on('uncaughtException', stopPlainly);
 const stop = (words) => { throw new Refusal(400, words); };
 
+// A name is printed as part of a line, and an agent acts on what it reads. So a new line, a terminal code or a character that
+// turns the text around becomes a space, in everything the app sends and everything typed, before any of it is used.
+const plain = (value) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ') : value);
+
 // ---- asking the app ----
 
 let url;
@@ -26,18 +30,20 @@ async function findApp() {
   try { note = JSON.parse(readFileSync(`${process.env.CLIENT_BOARD_STATE ?? `${ROOT}.local-database`}/open-at.json`, 'utf8')); } catch { stop(closed); }
   if (!Number.isInteger(note?.port) || !note.word) stop(closed);
   url = `http://127.0.0.1:${note.port}`;
-  // An old note could point at some other program by now. Only our app knows the word.
+  // An old note could point at some other program by now. The word shows it is the app this folder started. It isn't a secret:
+  // any program on this computer can ask for it, and these people are made up.
   const word = await fetch(`${url}/made-up-login`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then((response) => response.headers.get('x-started-as'), () => null);
   if (word !== note.word) stop(closed);
 }
 async function ask(method, path, body) {
   const response = await fetch(`${url}/api${path}`, {
     method,
+    redirect: 'error',
     headers: { cookie: 'made_up_login=owner', 'x-client-board': '1', 'x-today': new Date().toLocaleDateString('en-CA') },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
-  const answer = await response.json();
+  const answer = JSON.parse(await response.text(), (key, value) => plain(value));
   if (!response.ok) throw new Refusal(response.status, answer.error);
   return answer;
 }
@@ -108,7 +114,7 @@ async function add(name, names) {
 
 let typed;
 try {
-  typed = parseArgs({ allowPositionals: true, options: { month: { type: 'string' } } });
+  typed = parseArgs({ args: process.argv.slice(2).map(plain), allowPositionals: true, options: { month: { type: 'string' } } });
 } catch (error) { stop(`${error.message.split('. ')[0]}.\n\n${HELP}`); }
 const [command, name, ...rest] = typed.positionals;
 const started = typed.values.month;

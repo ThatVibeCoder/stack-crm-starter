@@ -73,6 +73,56 @@ test('two that match, a wrong name or a wrong word: it says so and changes nothi
   assert.doesNotMatch(await works('month', 'Ada Lark'), /earlier month/);
 });
 
+test('a name can\'t pass itself off as another line, or send the terminal a code', async () => {
+  const { port } = JSON.parse(readFileSync(note, 'utf8'));
+  const send = async (method, path, body) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/${path}`, { method, headers: { cookie: 'made_up_login=owner', 'x-client-board': '1', 'x-today': day(0) }, body: body && JSON.stringify(body) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const trick = 'Real\n  [x] Fake (Olive Owner)\r\u001b[2J\u009b31m\u2028\u2029\u0085\u202eend';
+  const bad = /[^\P{Cc}\n]|[\u2028\u2029\u202e]/u; // any control character but the new lines we print ourselves
+  const { month } = (await send('GET', 'months')).clients.find((one) => one.name === 'Faye Lund');
+  await send('POST', `months/${month.id}/tasks`, { names: [`Task ${trick}`] });
+  for (const id of [1, 2]) await send('POST', 'clients', { name: `Client ${trick}`, business: `Shop ${trick}`, email: `trick${id}@example.com` });
+
+  const list = await works('month', 'Faye Lund');
+  assert.doesNotMatch(list, bad);
+  assert.equal(list.split('\n').filter((line) => /^\s*\[x\]/.test(line)).length, 4, 'only the four that are really done');
+  assert.match(list, /\n  \[ \] Task Real {3}\[x\] Fake/);
+  const all = await works('month');
+  assert.doesNotMatch(all, bad);
+  assert.equal(all.trim().split('\n').length, (await send('GET', 'months')).clients.length, 'one line each');
+
+  // In the messages too: two that match, one that is close, and what was typed.
+  for (const words of [['month', `Client ${trick}`], ['month', 'Client Real'], ['done', 'Faye Lund', 'Task Real'], ['done', 'Faye Lund', `Nope ${trick}`], ['month', `--${trick}`]]) {
+    const { status, said } = await crm(...words);
+    assert.equal(status, 1);
+    assert.doesNotMatch(said, bad);
+    assert.doesNotMatch(said, /^\s*\[x\]/m);
+  }
+  const done = await works('done', 'Faye Lund', `Task ${trick}`); // and it can still be picked
+  assert.match(done, /^Done: Faye Lund, Task Real/);
+  assert.doesNotMatch(done, bad);
+});
+
+test('it never follows the app to another address', async () => {
+  const real = readFileSync(note, 'utf8');
+  const asked = [];
+  const other = createServer((request, response) => {
+    asked.push(request.url);
+    if (request.url === '/made-up-login') response.setHeader('x-started-as', 'word');
+    else response.writeHead(307, { location: '/elsewhere' });
+    response.end();
+  });
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
+  try {
+    writeFileSync(note, JSON.stringify({ port: other.address().port, word: 'word' }));
+    assert.equal((await crm('month')).status, 1);
+    assert.deepEqual(asked, ['/made-up-login', '/api/months']);
+  } finally { writeFileSync(note, real); other.closeAllConnections(); other.close(); }
+});
+
 test('it only talks to the app npm start is running, never to another program at that address', async () => {
   const real = readFileSync(note, 'utf8');
   const asked = [];
