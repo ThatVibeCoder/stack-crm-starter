@@ -332,8 +332,8 @@ test('Trash: when only the list fails to load, it says the change is saved, and 
   const failOnce = () => page.route(/\/api\/trash$/, (route) => route.abort(), { times: 1 });
   const saved = () => page.locator('#toast', { hasText: /^It is saved, but/ }).waitFor({ timeout: 4000 });
   const restore = row(page, 'Fail Back').getByRole('button', { name: 'Restore' });
-  await restore.waitFor(); // the first list has to arrive, or that is the one that fails
 
+  await restore.waitFor(); // the first list has to be in, or that is the one that fails
   await failOnce();
   await restore.click();
   await saved();
