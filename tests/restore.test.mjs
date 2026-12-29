@@ -156,7 +156,7 @@ test('a table that is gone from the database stops the backup and the export. On
 
 test('the restore check stops when this app has a table that a full copy leaves out', async () => {
   // A copy of the app where someone added a table, and forgot the full copy.
-  const folder = appCopy({ '9999_own_visits.sql': 'CREATE TABLE own_visits (id TEXT PRIMARY KEY); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;' });
+  const folder = appCopy({ '9999_own_visits.sql': 'CREATE TABLE own_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id)); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;' });
   const { status, output } = restoreCheck(folder, (await owner.post('/export', {})).body);
   assert.equal(status, 1, output);
   assert.match(output, /would leave out "own_visits"/);

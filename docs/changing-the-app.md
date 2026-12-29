@@ -1,0 +1,62 @@
+# Changing the app
+For the owner. Say what you want in plain words. Claude or Codex does the work.
+
+**How to ask:** say what you see now, what you want instead, and who it's for. One change at a time.
+- "Make the menu dark green."
+- "On a client's page, I want to see when we last called them."
+- "Staff shouldn't see what a lead is worth. Only me."
+
+Then look at it on your own computer. If it isn't right, say what's wrong. "Undo that" works too.
+
+| | Examples | What to expect |
+|---|---|---|
+| **Go ahead** | Colors, words, the order of things, a new shortcut in the menu | Quick. Look at it on your computer, at phone size too: the app doesn't open on a phone yet |
+| **Fine, with a check** | The names of stages (New, Talking, Proposal, Won, Lost) and of Active, Paused and Past | Only the name people see can change for now. The saved name has to stay |
+| **Fine, with a check** | A new field, a new screen, a new number on the board | A new field changes the database, so you'll be asked for a yes |
+| **Slow down** | The login, who can see what, how saving works, deleting, importing, anything that emails people or costs money | Ask what could go wrong first, and get a fresh check |
+| **Not in this app** | Clients signing in | It needs its own login and its own rules in the database. That is a separate project |
+| **Plan it first** | Invoices, syncing email or calendars | Write down what it does and what it costs before anyone builds it |
+
+**For the agent**
+- Most colors are at the top of `public/styles.css`, and most of the menu's are at the top of its part. A few are fixed further down, like the board's columns and the menu's plus button when you point at it. Change the ones at the top first, then look for leftovers. Check the words are still easy to read.
+- A new field usually touches: a file in `migrations/`, `src/fields.js`, `src/data.js`, the form and page in `public/`, import and export, and tests. The full copy picks up a new field by itself.
+- A new table: copy the example below. Also add its name to `OWN_TABLES` in `src/own-changes.js`, or every full copy stops and says so.
+  Then make a full copy, run `restore-check` on it, and look for your table.
+- Stage and status names are saved with each lead or client, the database only accepts the current ones, and the code looks for "Won". Change what the screens show, never the saved name.
+  They're shown straight from the saved name in many places, so changing one leaves a mix. Put the new names in one shared place, `public/stages.js` for stages, and have every screen ask it:
+  the board and its messages, the add and edit form, the clients list, a client's page and its history, search and Trash. The menu's status names are in `public/views.js`. Then look at each one.
+- A small file of your own is easier to keep through updates than edits spread over many template files.
+- Something the owner decided goes in NOTES.md, with the reason.
+
+## A table of your own that works
+Put it in a file like `migrations/9001_own_months.sql`, and add that name to `OWN_CHANGES` in `src/own-changes.js`. The table's name goes in `OWN_TABLES` there. This one keeps what each client is owed each month.
+
+```sql
+CREATE TABLE own_months (
+  id TEXT PRIMARY KEY, -- the app fills it in with crypto.randomUUID(), as it does for clients
+  account_id TEXT NOT NULL REFERENCES accounts (id),
+  client_id TEXT NOT NULL,
+  month TEXT NOT NULL, -- like 2027-03
+  owed INTEGER NOT NULL DEFAULT 0 CHECK (owed >= 0),
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+  made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (client_id, month),
+  -- Only a client of the same business. Deleting the client forever deletes these too.
+  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE CASCADE
+);
+CREATE INDEX own_months_by_client ON own_months (client_id);
+ALTER TABLE own_months ENABLE ROW LEVEL SECURITY;
+```
+
+A full copy has to load back in exactly, so the scripts allow only what is known to do that, and refuse the rest before anything changes:
+
+| Instead of | Write |
+|---|---|
+| `SERIAL`, `IDENTITY` or another kind of id | `id TEXT PRIMARY KEY`, as above |
+| A field worked out from others (`GENERATED ALWAYS AS`) | Nothing. The app works it out when it shows it |
+| `REFERENCES` to its own table, like a parent, or added to a table that is there already | A `TEXT` field that holds the id, without `REFERENCES` |
+| `NOT VALID`, or a `CHECK` with a date, a sum or something like `now()` in it | Let the app check it, in `src/fields.js` |
+| `INSERT` | Let the app add the rows |
+
+Which kinds of field there are: `TYPE` in `scripts/migrate.mjs`.

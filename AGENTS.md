@@ -40,6 +40,6 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Database changes are a new numbered file in `migrations/`, also listed in `src/own-changes.js`. Yours start at 9001, and your own table and
   field names start with `own_`. The template's start at 0001 and are listed in `src/changes.js`. Use plain Postgres that any company runs. They add. They
   never remove, rename or alter, because the app from before the change has to keep working on it.
-  The scripts allow only a few statements that add: a new table, a plain index, a new column. Anything else is refused, unless
-  `OWN_ALSO_ALLOWED` in `src/own-changes.js` names that exact statement and why it's safe. Even then, nothing may delete, drop or overwrite. Read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY, and yours goes in `OWN_TABLES` in that file too.
+  The scripts allow only what adds and comes back exactly from a full copy: a new table, a plain index, a new column. Before you write one, copy the
+  example in `docs/changing-the-app.md`. Anything else is refused, and the message says what to write instead. Read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY, and yours goes in `OWN_TABLES` in `src/own-changes.js` too.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.
