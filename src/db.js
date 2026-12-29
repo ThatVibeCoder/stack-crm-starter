@@ -50,9 +50,10 @@ export function openDatabase(address) {
   let client;
   const connect = () => {
     opening ??= (async () => {
-      client = new pg.Client(connectionSettings(address));
+      const settings = connectionSettings(address);
+      client = new pg.Client(settings);
       client.on('error', () => {}); // a dropped connection also fails the question being asked, and that is where it's handled
-      try { await client.connect(); } catch (error) { throw couldNotConnect(error); }
+      try { await client.connect(); } catch (error) { throw couldNotConnect(error, settings); }
     })();
     return opening;
   };
@@ -89,10 +90,17 @@ export function openDatabase(address) {
 const UNREACHABLE = /^(08|53|57P)/; // Postgres's own codes for: connection trouble, full, shutting down
 const BUSY = ['55P03', '25P03', '40001', '40P01'];
 
-// Postgres and Node put the server's name or the user's name in these errors, and that is part of the address. So only the
-// error's code is ever shown or logged.
-function couldNotConnect(error) {
-  console.error('Could not connect to the database:', error.code ?? 'no code');
+// Postgres and Node put the server's name or the user's name in these errors, and that is part of the address. So people only
+// see our own words, and the log gets the reason with every part of the address taken out.
+export function reason(error, { host, user, password, database }) {
+  let words = String(error?.message || 'no message');
+  const parts = [host, user, password, database].filter(Boolean).flatMap((part) => [part, encodeURIComponent(part)]);
+  for (const part of parts.sort((a, b) => b.length - a.length)) words = words.replaceAll(part, '[hidden]');
+  return words.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[hidden]').slice(0, 300);
+}
+
+function couldNotConnect(error, settings) {
+  console.error('Could not connect to the database:', error.code ?? 'no code', '|', reason(error, settings), '| locked:', Boolean(settings.ssl));
   if (/^28/.test(error.code)) return new Refusal(503, "The database didn't accept the name or password in its address. Copy the whole address again.");
   if (error.code === '3D000') return new Refusal(503, 'The database server answered, but it has no database with the name in the address. Copy the whole address again.');
   if (error.code === 'ENOTFOUND') return new Refusal(503, "The database couldn't be found. Check the internet, and that the whole address was copied.");
