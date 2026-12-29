@@ -1,11 +1,11 @@
 # Start here: build your team's CRM
 
-**If you own the business, read this page only.** The rest is for your Claude.
+**If you own the business, read this page only.** The rest is for your AI.
 
 You're getting one place your team signs in to and sees every client: who looks after them, what's done, what's owed and who's behind.
 You start from a working app, so nobody builds it from nothing. This is the beginning. Get your team in first, then keep adding to it.
 
-**How to start.** Open a new chat in Claude Code (it's in the Claude desktop app too) and paste this:
+**How to start.** Open a new chat in Claude Code or Codex and paste this:
 
 > Go to https://github.com/ThatVibeCoder/stack-crm-starter and read START-HERE.md. Do step 1 with me, then stop and show me.
 
@@ -15,7 +15,7 @@ After step 1, open every new chat in the app's folder and say "Read START-HERE.m
 
 | Step | What you'll have when it's done |
 |---|---|
-| 1. Set up Claude | Your own copy of the app, open on your computer, and a Claude that checks its own work |
+| 1. Set up your AI | Your own copy of the app, open on your computer, and an AI that checks its own work |
 | 2. Logins and your database | A web address where each person signs in, as owner or staff, with made-up people, in your own Supabase or Neon database |
 | 3. Clients | The client list set up your way, still with made-up people |
 | 4. Leads | Your leads board, set up your way |
@@ -23,15 +23,15 @@ After step 1, open every new chat in the app's folder and say "Read START-HERE.m
 | 6. Real clients | Your real clients in it, and your team using it |
 | Next | A money page only the people you pick can open, and whatever you want after that |
 
-**Your part:** look at what Claude shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
-**Not your part:** code, branches, merging and testing. Claude does those without asking you. If you see a word you don't know, ask what it means.
+**Your part:** look at what your AI shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
+**Not your part:** code, branches, merging and testing. Your AI handles those and stops for the choices that need your okay. If you see a word you don't know, ask what it means.
 
-**What it costs:** your Claude plan, and later your database. Supabase and Cloudflare have free plans to start. Cloudflare asks for a card or PayPal, even on the free plan.
-**To make your Claude plan last,** use a new chat for each step. If you run out in the middle, start a new chat later and say the same thing. Claude writes down where you are.
+**What it costs:** your AI plan, and later your database. Supabase and Cloudflare have free plans to start. Cloudflare asks for a card or PayPal, even on the free plan.
+**To make your AI plan last,** use a new chat for each step. If you run out in the middle, start a new chat later and say the same thing. Your AI writes down where you are.
 
 ---
 
-# For Claude
+# For your AI
 
 The owner is new to code and doesn't want to learn it to use this. Explain things in one plain sentence. When there are accounts to make, give one click at a time.
 These are goals and checks, not a script. You choose how.
@@ -48,13 +48,13 @@ in `NOTES.md`. Then stop for their yes. A yes covers one step.
 **Never:** put a real client in the app before step 6, or in the code, a test, GitHub or a chat at any time. Never ask them to paste a password or a database address to you. Never
 loosen a check to get past an error.
 
-## Step 1. Set up Claude
+## Step 1. Set up your AI
 
-**Goal:** their own private copy, running, and a Claude that follows both lines from any folder they work in.
+**Goal:** their own private copy, running, and an AI that follows both lines from any folder they work in.
 
 1. **Get the app.** The README has the steps, and what to install first. Put the folder somewhere it will stay, never a temporary one, and put it in their own **private** GitHub repo.
    GitHub is the backup, like Google Drive for the app's code.
-2. **Run it.** `npm start`, then show them **Dashboard** and the **Leads** board as **Olive Owner**, and again as a staff person. Staff see their own tasks and clients first on Dashboard. Try the arrows next to Leads, Clients and Task list to hide or show their views. The section you're in stays open.
+2. **Run it.** `npm start`, then show them **Dashboard** and the **Leads** board as **Olive Owner**, and again as a staff person. Staff see their own tasks and clients behind first. Renewals show the earliest dates first. Try the arrows next to Leads, Clients and Task list to hide or show their views. The section you're in stays open.
    In **Agent teams**, open an example team and try the map. Choose **Automations** to see jobs.
    On a fresh local copy, open **Meetings**. One of the three sample calls has two promises. One is already on the task list.
 3. **Fill in `BUSINESS.md`** together, one question at a time.
@@ -118,10 +118,10 @@ Open **Meetings** on the lead or client. Add a call with one promise per line. P
 
 It's built: plans, each client's month, done out of owed, and ticking work off. Don't build a second one. How it counts is in `docs/how-its-built.md`.
 
-1. **Put in their plans,** with what each one owes a month, like 5 blogs and 3 Google posts. Only an owner can change plans.
+1. **Put in their plans,** with what each one owes a month, like 5 blogs and 3 Google posts. Open **This month**, then **Plans**. Only an owner can change plans.
 2. **Make a few made-up clients like theirs:** one on track, one behind, one in the last month, one just started.
 3. **Explain "behind",** and ask if it fits. Red means work is left from an earlier month, or it's the last 7 days of the month and they're behind pace. Before that, being under pace shows in grey.
-4. **Show them how to add tasks without filling in cards.** Ask Claude for a list, open a client, press **Add tasks** and paste it, one on each line. On this computer, `npm run crm` also lets you do it when
+4. **Show them how to add tasks without filling in cards.** Their plan adds the regular work. For extras, open **This month**, choose the client’s name, press **Add tasks** and paste one task per line. On this computer, `npm run crm` also lets you do it when
    they say it, like "mark the second blog done for Ada Lark". That command doesn't reach the online copy.
 
 **Prove it:** count one client by hand. Then a fresh checker opens the page with no explanation and says, for each client, who has them, what's done out of owed, and who's behind.

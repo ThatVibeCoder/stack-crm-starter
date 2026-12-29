@@ -1,13 +1,36 @@
 # Stack CRM
 
-**Setting this up for your business? Open [START-HERE.md](START-HERE.md).** It has every step in order, for you and your Claude.
+See who needs a call, which clients are behind and what your team promised to do next. Try it on your computer with made-up people before you connect any accounts.
 
-A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
+![Dashboard showing today’s tasks, one client behind, lead follow-ups and renewals](docs/pictures/dashboard.png)
+
+**[Start here with Claude Code or Codex](START-HERE.md)** to set up your business. Already have the folder? [Try it on your computer](#already-downloaded-it-try-it-on-your-computer).
+
+## What's in it
+
+- **Dashboard** brings overdue tasks, lead follow-ups and clients who need attention into one view.
+- **Leads** lets you drag a card to Won to create a client and their setup tasks.
+- **Clients** keeps contact details, notes and renewal dates together.
+- **This month** shows what each plan includes, what’s done and what’s left from earlier months.
+- **Task list** is for extra jobs. Open **My tasks** to see yours.
+- **Meetings** keeps notes with the lead or client. Turn a promise into a task with one click.
+- **Agent teams** shows who does what and how a job moves through a team. **Automations** lists jobs and where to check them.
+- **Settings** opens from your name at the bottom of the menu. Owners can change the business name, lead stages and setup tasks.
+
+| Leads | This month | Agent teams |
+| --- | --- | --- |
+| [![Lead cards grouped from New to Won and Lost](docs/pictures/leads.png)](docs/pictures/leads.png) | [![Monthly work by client with overdue items in red](docs/pictures/month.png)](docs/pictures/month.png) | [![Content Team workflow from planning to approval](docs/pictures/team.png)](docs/pictures/team.png) |
+
+## Your two folders
+
+Your company vault holds your business knowledge, departments, agent teams, members and skills. Change them there. This app keeps your client records in its database, holds your automations and shows your teams. [Connect the two folders](docs/your-company-folder.md) when you’re ready.
+
+## What’s been tried
 
 **This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
 What you change or add here won't move over by itself.
 
-**What works today:** the app on your own computer, and a practice copy online with your own Supabase database. One owner has signed in there and saved a lead. A second person signing in hasn't been tried online yet.
+**What works today:** the app on your own computer, and a practice copy online with a Supabase database. One owner has signed in there and saved a lead. A second person signing in hasn't been tried online yet.
 **Newer, so go slowly:** the real copy, with your clients. It uses the same steps, but nobody has run them on a real account yet. Start with five clients.
 
 - **You bring** your own accounts. You need none to try it. GitHub is only for making your own copy of the code there. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
@@ -29,7 +52,7 @@ Install Node first (step 1 below), and open a terminal in the app's folder (step
 
 If the app can't use its usual address, it takes the next free one and says so.
 
-## Try it
+## Get your own copy
 
 You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
 
@@ -54,7 +77,7 @@ Open the folder in Claude Code or Codex and say what you want in plain words, li
 
 ## Where your data lives
 
-For now, everything you add is saved on your computer, inside the app's own folder. It isn't on GitHub.
+On your computer, the demo saves what you add inside the app folder. Online, practice and real each use a separate database. Keep real client records out of the demo, practice and GitHub.
 
 - **If you download a newer copy** into a new folder, it starts again with the made-up people. What you added is still in the old folder.
 - **If you delete the folder,** what you added is gone. Files you exported and saved somewhere else stay where you put them.
