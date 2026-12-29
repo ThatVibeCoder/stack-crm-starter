@@ -1,10 +1,10 @@
 // The Agent teams page, and the command that fills it from a departments folder.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { checkFlow, updateTeams } from '../scripts/teams.mjs';
+import { about, checkFlow, readTeams, updateTeams } from '../scripts/teams.mjs';
 import { PHONE, base, open, skip, startApp, stopApp } from './browser.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'teams-'));
@@ -20,7 +20,7 @@ test('it reads departments, teams, members and skills, and only their names and 
   put('departments/client-care/help-desk/flows/start.md', 'not a member');
   put('departments/client-care/help-desk/skills/shared/SKILL.md', 'no top part');
   put('departments/empty/nothing/note.txt', 'x');
-  const to = { remembered: join(folder, 'remembered'), shown: join(folder, 'shown.json') };
+  const to = { remembered: join(folder, 'remembered'), shown: join(folder, 'shown.json'), say: () => {}, changed: () => {} };
   assert.equal(updateTeams(undefined, to), null, 'nothing happens until it is told where');
   assert.equal(updateTeams(join(folder, 'departments'), to), '1 department, 1 team, 1 member, 2 skills');
   const shown = readFileSync(to.shown, 'utf8');
@@ -47,7 +47,7 @@ test("a team's flow.json is used, and a wrong one gets a plain note and leaves t
   const shownWith = (text) => {
     const said = [];
     put('flows/care/desk/flow.json', text);
-    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note) }), '1 department, 1 team, 0 members, 0 skills');
+    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note), changed: () => {} }), '1 department, 1 team, 0 members, 0 skills');
     return { said, flow: JSON.parse(readFileSync(to.shown, 'utf8')).departments[0].teams[0].flow };
   };
   const extra = flow();
@@ -70,42 +70,89 @@ test("a team's flow.json is used, and a wrong one gets a plain note and leaves t
   assert.deepEqual(checkFlow(JSON.parse(doc)), JSON.parse(doc), 'the example in the guide works');
 });
 
+test('a title only counts at the top of the page, and descriptions are read the way they were written', () => {
+  const title = (text) => about(text).title;
+  assert.equal(title('---\nname: x\n---\n\n# Content Team\n'), 'Content Team');
+  assert.equal(title('\uFEFF# Plain\r\nwords'), 'Plain');
+  for (const text of ['---\n# a settings note\nname: x\n---\nWords.', '---\nname: x\n---\nWords.\n```\n# install it\n```', 'Words first\n\n# Later', '---\n# never closed\nname: x']) assert.equal(title(text), '', text);
+  const description = (text) => about(`---\nname: x\ndescription: ${text}\nother: no\n---`).description;
+  assert.equal(description("'It''s ready.'"), "It's ready.");
+  assert.equal(description('"Say \\"hi\\"."'), 'Say "hi".');
+  assert.equal(description('>\n\n  Starts late.\n\n  Goes on.'), 'Starts late. Goes on.');
+});
+
+test('nothing goes missing without a word: links, README-only folders and pages that cannot be read', () => {
+  put('odd/care/desk/README.md', '# Desk\n\nNo settings here.');
+  put('odd/care/desk/helper/README.md', '# Helper');
+  put('odd/care/bare/notes.txt', 'x');
+  put('odd/care/skills/loose/SKILL.md', '---\nname: loose\n---');
+  put('odd/care/broken/SKILL.md/inside.txt', 'x');
+  put('odd/care/broken/flow.json/inside.txt', 'x');
+  put('odd/care/broken/fixer/fixer.md', '---\nname: fixer\n---');
+  put('odd/care/broken/fixer/skills/bad/SKILL.md/inside.txt', 'x');
+  put('odd/care/broken/fixer/skills/good/SKILL.md', '---\nname: good\n---');
+  put('outside/SKILL.md', '---\nname: outside\n---\n# Outside');
+  const link = (to, at) => symlinkSync(join(folder, to), join(folder, at), 'junction'); // a kind of link Windows allows too
+  link('odd/care/desk', 'odd/care/linked');
+  link('odd/care/broken/fixer/skills/good', 'odd/care/broken/fixer/skills/again');
+  link('outside', 'odd/care/away');
+  link('odd/care', 'odd/care/round');
+  link('odd/nowhere', 'odd/care/gone');
+  const said = [];
+  const [care, ...more] = readTeams(join(folder, 'odd'), (note) => said.push(note));
+  assert.deepEqual(more, []);
+  assert.deepEqual(care.teams.map((team) => [team.name, team.members.map((one) => [one.name, one.skills.length])]), [['Broken', [['Fixer', 2]]], ['Desk', []], ['Desk', []]]);
+  for (const name of ['care/desk/helper', 'care/bare', 'care/broken/SKILL.md', 'care/broken/flow.json', 'care/broken/fixer/skills/bad/SKILL.md', 'care/away', 'care/round', 'care/gone']) {
+    assert.ok(said.some((note) => note.startsWith(`Not shown: ${name}. `)), `${name} in ${said.join('\n')}`);
+  }
+  assert.ok(!said.join().includes(folder), 'plain names, not whole paths');
+});
+
+test('the folder above is turned down and not remembered, and the page is only written when something changed', () => {
+  const to = { remembered: join(folder, 'remembered-3'), shown: join(folder, 'shown-3.json'), say: () => {} };
+  put('company/departments/care/desk/SKILL.md', '---\nname: desk\n---');
+  put('company/tools/care/SKILL.md', '---\nname: care\n---');
+  assert.throws(() => updateTeams(join(folder, 'company'), to), /departments folder inside/);
+  assert.ok(!existsSync(to.remembered) && !existsSync(to.shown));
+  const changes = [];
+  const run = () => updateTeams(join(folder, 'company/departments'), { ...to, changed: (note) => changes.push(note) });
+  run();
+  utimesSync(to.shown, 1, 1);
+  run();
+  assert.equal(statSync(to.shown).mtimeMs, 1000, 'left alone');
+  assert.equal(changes.length, 1);
+  assert.match(changes[0], /Save it in git/);
+});
+
 test('everyone on the team can see the teams, pick a department and open one, also on a phone', { skip }, async () => {
   for (const [who, size] of [['owner'], ['staff', PHONE]]) {
     const page = await open(who, 'agents', size);
-    const { departments } = await page.evaluate(() => fetch('/agent-teams.json').then((answer) => answer.json()));
-    const teams = departments.flatMap((one) => one.teams);
-    for (const team of teams) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
-    await page.getByRole('heading', { name: 'Agent teams' }).waitFor();
-    assert.equal(await page.locator('.agent-team').count(), teams.length);
-    const last = departments.at(-1);
-    await page.getByRole('button', { name: `${last.name} ${last.teams.length}`, exact: true }).click();
-    assert.equal(await page.locator('.agent-team').count(), last.teams.length);
-    for (const team of last.teams) {
-      await page.locator('.agent-team', { has: page.getByRole('heading', { name: team.name, exact: true }) }).click();
-      await page.getByRole('heading', { name: team.name, level: 1, exact: true }).waitFor();
-      await page.locator('.flow-box').first().waitFor();
-      await page.getByRole('tab', { name: 'Members and skills' }).click();
-      assert.equal(await page.locator('.flow').isVisible(), false);
-      for (const member of team.members.slice(0, 1)) {
-        await page.locator('.members summary', { hasText: member.name }).first().click();
-        if (member.about) await page.locator('.members').getByText(member.about, { exact: true }).first().waitFor();
-      }
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await page.goBack();
-      await page.getByRole('heading', { name: 'Agent teams', level: 1 }).waitFor();
-      await page.getByRole('button', { name: `${last.name} ${last.teams.length}`, exact: true }).click();
-    }
+    const real = await page.evaluate(() => fetch('/agent-teams.json').then((answer) => answer.json()));
+    for (const team of real.departments.flatMap((one) => one.teams)) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
+    assert.equal(await page.locator('.agent-team').count(), real.departments.flatMap((one) => one.teams).length);
+    await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+    await page.reload();
+    await page.getByRole('button', { name: 'Coaching 2', exact: true }).click();
+    assert.equal(await page.locator('.agent-team').count(), 2);
+    await page.getByRole('heading', { name: 'Members Coach', exact: true }).click();
+    await page.getByRole('heading', { name: 'Members Coach', level: 1, exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Members and skills' }).click();
+    assert.equal(await page.locator('.flow').isVisible(), false);
+    await page.getByRole('heading', { name: 'Greeter', exact: true }).click();
+    await page.locator('.members').getByText('Says hi.', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Agent teams', level: 1 }).waitFor();
     assert.deepEqual(page.errors, []);
   }
   assert.notEqual((await fetch(`${base}/agent-teams.json`, { redirect: 'manual' })).status, 200, 'not without signing in');
 });
 
-// The rest uses its own made-up teams, so it still passes once an owner's teams are on the page.
+// The screen tests use their own made-up teams, so they still pass once an owner's teams are on the page.
 const SHOWN = { departments: [{ name: 'Care', teams: [
   { name: 'Desk', command: '/desk', about: 'Helps.', skills: [], members: [], flow: { ...flow(), nodes: [...flow().nodes, { id: 'three', phase: 'do', label: '<b>Third</b>', detail: '<img src=x onerror=alert(1)>' }] } },
   { name: 'Plain', command: '/plain', about: 'Only folders.', skills: [], members: [{ name: 'Greeter', about: 'Says hello.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }, { name: 'New one', about: '', skills: [] }] },
-] }] };
+] }, { name: 'Coaching', teams: ['Members Coach', 'Sales Coach'].map((name) => ({ name, command: '', about: '', skills: [], members: [{ name: 'Greeter', about: '', skills: [{ name: 'say-hi', about: 'Says hi.' }] }] })) }] };
 async function openTeam(id, size) {
   const page = await open('owner', 'history', size);
   await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));

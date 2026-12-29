@@ -1,7 +1,8 @@
 // Your agent teams: departments, their teams, how each one works, who is on it and what they can do.
 // It shows what is in agent-teams.json. `npm run teams` writes that file from your departments folder.
 import { el, heading } from './ui.js';
-import { flowPicture } from './flow.js';
+import { icon } from './icons.js';
+import { colorOf, flowPicture } from './flow.js';
 
 const skillsOf = (team) => [team, ...team.members].flatMap((one) => one.skills);
 const many = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`;
@@ -24,7 +25,7 @@ export async function agentsScreen(main, me, view) {
   const answer = await fetch('/agent-teams.json').catch(() => null);
   if (!answer?.ok) throw new Error("Your agent teams couldn't be loaded. Check your internet and try again.");
   const { example, departments } = await answer.json();
-  const teams = withAddresses(departments.flatMap((one) => one.teams.map((team) => ({ ...team, department: one.name }))));
+  const teams = withAddresses(departments.flatMap((one, i) => one.teams.map((team) => ({ ...team, department: one.name, color: colorOf('', i) }))));
   if (view) { teamPage(main, teams.find((team) => team.id === view)); return; }
   const total = (number, what) => el('div', {}, el('b', {}, number), el('span', {}, what));
   const cards = el('div', { class: 'agent-teams' });
@@ -42,15 +43,17 @@ export async function agentsScreen(main, me, view) {
   choose('');
 }
 
-const card = (team) => el('a', { class: 'agent-team', href: `#agents/${team.id}` },
-  el('h2', {}, team.name), tags(team), team.about && el('span', { class: 'about' }, team.about), el('span', { class: 'has' }, hasIn(team)));
+const tile = (name) => el('span', { class: 'flow-icon' }, icon(name));
+const colored = (node, color) => { node.style.setProperty('--dot', color); return node; };
+const card = (team) => colored(el('a', { class: 'agent-team', href: `#agents/${team.id}` },
+  tile('agents'), el('h2', {}, team.name), tags(team), team.about && el('span', { class: 'about' }, team.about), el('span', { class: 'has' }, hasIn(team))), team.color);
 
 function teamPage(main, team) {
   const back = el('a', { class: 'back', href: '#agents' }, 'Agent teams');
   if (!team) { main.replaceChildren(back, heading("This team isn't here", 'It may have been renamed or taken out.')); return; }
   const picture = el('div', {}, flowPicture(team.flow ?? fromFolders(team), team.name),
     !team.flow && el('p', { class: 'quiet drawn' }, 'Drawn from this team\'s folders: where it starts, then its members and their skills. To show how the work moves, tell Claude: "Write a flow.json for this team."'));
-  const members = el('div', { class: 'list members' }, team.skills.length > 0 && member({ name: 'The whole team', about: 'Skills everyone on this team can use.', skills: team.skills }), team.members.map(member));
+  const members = el('div', { class: 'agent-teams members' }, everyone(team).map(member));
   if (!members.children.length) members.append(el('p', { class: 'empty' }, 'No members or skills yet.'));
   main.replaceChildren(back, heading(team.name, team.about), el('p', { class: 'tags' }, ...tags(team).childNodes, el('span', {}, hasIn(team))), ...tabs([['How it works', picture], ['Members and skills', members]]));
 }
@@ -76,19 +79,19 @@ function tabs(pages) {
   return [list, ...pages.map(([, page]) => page)];
 }
 
-const member = ({ name, about, skills }) => el('details', {},
-  el('summary', {}, el('strong', {}, name), el('span', {}, skills.length ? skills.map((skill) => skill.name).join(', ') : 'No skills listed')),
-  el('div', {}, about && el('p', {}, about),
-    skills.length > 0 && el('ul', {}, skills.map((skill) => el('li', {}, el('code', {}, skill.name), skill.about && el('span', {}, skill.about)))),
-    !about && !skills.length && el('p', { class: 'quiet' }, 'Nothing is written about this member yet.')));
+// The members, after the skills the whole team shares.
+const everyone = (team) => [team.skills.length > 0 && { name: 'The whole team', about: 'Skills everyone on this team can use.', skills: team.skills }, ...team.members].filter(Boolean);
+const member = ({ name, about, skills }, i) => colored(el('details', { class: 'agent-team' },
+  el('summary', {}, tile('user'), el('h2', {}, name), el('span', { class: 'about' }, about || 'No description yet.'), el('span', { class: 'has' }, many(skills.length, 'skill'))),
+  skills.length > 0 && el('ul', {}, skills.map((skill) => el('li', {}, el('code', {}, skill.name), skill.about && el('span', {}, skill.about))))), colorOf('', i + 1));
 
 // With no flow.json, only what the folders say: where the team starts, then who is on it and their skills. No made-up steps.
 function fromFolders(team) {
-  const under = [team.skills.length > 0 && { name: 'The whole team', about: 'Skills everyone on this team can use.', skills: team.skills }, ...team.members].filter(Boolean);
+  const under = everyone(team);
   return {
     tree: true,
     phases: [{ id: 'start', label: team.command ? 'Front door' : 'The team', note: '' },
-      ...under.map((one, i) => ({ id: `member-${i}`, label: one.name, note: many(one.skills.length, 'skill'), detail: one.about || 'Nothing is written about this member yet.' }))],
+      ...under.map((one, i) => ({ id: `member-${i}`, label: one.name, note: many(one.skills.length, 'skill'), detail: one.about || 'No description yet.' }))],
     nodes: [{ id: 'start-step', phase: 'start', label: team.command || team.name, icon: 'terminal', detail: team.about },
       ...under.flatMap((one, i) => one.skills.map((skill, j) => ({ id: `skill-${i}-${j}`, phase: `member-${i}`, label: skill.name, sub: skill.about, detail: skill.about })))],
     edges: under.map((_, i) => ({ from: 'start', to: `member-${i}` })),

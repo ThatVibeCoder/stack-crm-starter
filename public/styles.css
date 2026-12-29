@@ -247,8 +247,8 @@ form h3 { margin-top: 18px; }
 .totals b { display: block; font-size: 28px; line-height: 1.2; color: var(--main); font-variant-numeric: tabular-nums; } .totals span { color: var(--quiet); font-size: 14px; }
 .departments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .departments [aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main); }
-.agent-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; }
-.agent-team { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.agent-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+.agent-team { display: flex; flex-direction: column; gap: 8px; min-height: 230px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .agent-team:hover { background: var(--over); border-color: #aab6c8; }
 .agent-team h2 { font-size: 17px; } .agent-team h2::after { content: '\203a' / ''; float: right; color: var(--quiet); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; color: var(--quiet); font-size: 14px; }
@@ -261,12 +261,11 @@ form h3 { margin-top: 18px; }
 .tabs { display: flex; gap: 4px; margin: 16px 0; border-bottom: 1px solid var(--line); }
 .tabs button { min-height: 44px; margin-bottom: -1px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--quiet); }
 .tabs [aria-selected=true] { border-color: var(--main); color: var(--ink); font-weight: 600; } .tabs :focus-visible { outline-offset: -3px; }
-.members summary { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 14px 18px; cursor: pointer; list-style: none; overflow-wrap: anywhere; } .members summary::-webkit-details-marker { display: none; }
-.members summary:hover { background: var(--over); } .members summary:focus-visible { outline-offset: -3px; }
-.members summary strong::before { content: '\203a' / ''; display: inline-block; width: 16px; color: var(--quiet); } .members [open] strong::before { transform: rotate(90deg) translateX(2px); }
-.members summary span { color: var(--quiet); font-size: 14px; line-height: 22px; }
-.members details + details { border-top: 1px solid var(--line); } .members details > div { padding: 0 18px 16px 34px; }
-.members ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; } .members li span { display: block; margin-top: 3px; color: var(--quiet); font-size: 14px; }
+.members .agent-team { display: block; padding: 0; } .members summary { display: flex; flex-direction: column; gap: 8px; min-height: 180px; padding: 16px 18px; border-radius: 12px; cursor: pointer; list-style: none; }
+.members .agent-team { min-height: 180px; } .members summary::-webkit-details-marker { display: none; }
+.members [open] summary { min-height: 0; } .members [open] .about { display: block; } .members [open] h2::after { transform: rotate(90deg); }
+.members > details > ul { padding: 0 18px 16px; }
+.members ul { display: grid; gap: 10px; margin: 0; list-style: none; } .members li span { display: block; margin-top: 3px; color: var(--quiet); font-size: 14px; }
 .flow { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: clip; }
 .flow-tools { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .flow-tools .quiet { flex: 1; } .flow-tools button { min-width: 38px; padding: 0 10px; } .percent { color: var(--quiet); font-variant-numeric: tabular-nums; }

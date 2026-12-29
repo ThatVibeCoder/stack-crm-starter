@@ -2,8 +2,8 @@
 // It reads names and descriptions, and a team's flow.json if it has one: the picture of how that team works. It never shows
 // the rest of a file, and changes nothing in that folder.
 // The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, stopPlainly } from './lib.mjs';
 import { Refusal } from '../src/refusal.js';
@@ -11,30 +11,63 @@ import { Refusal } from '../src/refusal.js';
 const REMEMBERED = `${ROOT}.teams-folder`;
 const SHOWN = `${ROOT}public/agent-teams.json`;
 
-const folders = (path) => (existsSync(path) ? readdirSync(path, { withFileTypes: true }) : [])
-  .filter((one) => one.isDirectory() && !/^[._]/.test(one.name) && one.name !== 'node_modules').map((one) => one.name).sort();
-// The title on its page, like "# Content Team", or else the folder's name in words.
-const titled = (folder, read) => (read?.title && read.title.length <= 40 && /^[\p{L}\p{N}]/u.test(read.title) ? read.title : inWords(folder));
 const inWords = (name) => name.replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+// The title at the top of its page, like "# Content Team", or else the folder's name in words.
+const titled = (folder, read) => (read?.title && read.title.length <= 40 && /^[\p{L}\p{N}]/u.test(read.title) ? read.title : inWords(folder));
 
 // A description says what it does, and then when Claude should use it. People only need the first part.
 const whatItDoes = (text) => (text.split(/(?<=[.!?]["')]?) (?=(?:Use|Do not use|Don't use|Not for|NOT for|Trigger)\b)/)[0]).slice(0, 400);
-// The name and description at the top of a page, between the two --- lines.
+// The name and description at the top of a page, between the two --- lines, and its title if that comes first after them.
 export function about(text) {
-  const top = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  const [settings, top = ''] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text) ?? ['\uFEFF'.repeat(text.startsWith('\uFEFF'))];
   const read = (key) => {
-    const found = new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*)*)`, 'm').exec(top)?.[1] ?? '';
-    return found.replace(/^[>|][+-]?\s*/, '').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\\"/g, '"');
+    const found = (new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n(?:[ \\t]+.*|(?=\\r?\\n)))*)`, 'm').exec(top)?.[1] ?? '').replace(/^[>|][+-]?\s*/, '').replace(/\s+/g, ' ').trim();
+    if (/^".*"$/.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
+    return /^'.*'$/.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
   };
-  return { title: /^# +(.+?)\s*$/m.exec(text)?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')) };
+  return { title: /^\s*# +(.+?)\s*$/m.exec(text.slice(settings.length).trimStart().split(/\r?\n/, 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')) };
 }
-// A folder's own page: SKILL.md, the page named after the folder, or its README.
-function page(path) {
-  const file = ['SKILL.md', `${basename(path)}.md`, 'README.md'].map((name) => join(path, name)).find((one) => existsSync(one));
-  return file ? { file: basename(file), ...about(readFileSync(file, 'utf8')) } : null;
+
+// Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
+function reader(root, say) {
+  const top = realpathSync(root);
+  const named = (path) => relative(root, path).replaceAll('\\', '/');
+  const skip = (path, why) => say(`Not shown: ${named(path)}. ${why}`);
+  const within = (folder, path) => { const way = relative(folder, path); return !way || (way.split(sep)[0] !== '..' && !isAbsolute(way)); };
+  const WHY = { EISDIR: "It's a folder, not a file.", EACCES: "This computer doesn't allow reading it.", EPERM: "This computer doesn't allow reading it.", ENOENT: "It's a link to something that isn't there.", ELOOP: "It's a link that goes in a circle." };
+  const attempt = (path, run) => { try { return run(); } catch (error) { skip(path, WHY[error.code] ?? `It couldn't be read (${error.code ?? 'unknown reason'}).`); return null; } };
+  const real = (path) => attempt(path, () => {
+    const found = realpathSync(path);
+    if (within(top, found)) return found;
+    skip(path, "It's a link to somewhere outside the folder you chose.");
+    return null;
+  });
+  const has = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  const text = (path) => (real(path) ? attempt(path, () => readFileSync(path, 'utf8')) : null);
+  const folders = (path) => (attempt(path, () => readdirSync(path, { withFileTypes: true })) ?? []).filter((one) => {
+    if (/^[._]/.test(one.name) || one.name === 'node_modules') return false;
+    if (!one.isSymbolicLink()) return one.isDirectory();
+    const link = join(path, one.name);
+    const to = real(link);
+    if (!to || !statSync(to).isDirectory()) return false;
+    if (!within(to, realpathSync(path))) return true;
+    skip(link, "It's a link back to a folder it is already in.");
+    return false;
+  }).map((one) => one.name).sort();
+  // A folder's own page: SKILL.md, the page named after the folder, or its README.
+  const page = (path, names = ['SKILL.md', `${basename(path)}.md`, 'README.md']) => {
+    for (const file of names) {
+      const read = has(join(path, file)) ? text(join(path, file)) : null;
+      if (read !== null) return { file, ...about(read) };
+    }
+    return null;
+  };
+  const skillsIn = (path) => (has(join(path, 'skills')) ? folders(join(path, 'skills')) : []).flatMap((name) => {
+    const read = page(join(path, 'skills', name), ['SKILL.md']);
+    return read ? [{ name: read.name || name, about: read.description }] : [];
+  });
+  return { skip, has, text, folders, page, skillsIn, named };
 }
-const skillsIn = (path) => folders(join(path, 'skills')).filter((name) => existsSync(join(path, 'skills', name, 'SKILL.md')))
-  .map((name) => { const read = page(join(path, 'skills', name)); return { name: read.name || name, about: read.description }; });
 
 // A team's flow.json: phases (the boxes), nodes (the steps inside them) and edges (the arrows). docs/your-company-folder.md has an example.
 // Only the parts the picture uses are kept, so nothing else in the file reaches the page.
@@ -65,30 +98,40 @@ export function checkFlow(flow) {
   return { phases, nodes, edges };
 }
 // A file that can't be used is no reason to stop: say why, and the page draws that team from its folders.
-function flowIn(path, where, say) {
-  if (!existsSync(join(path, 'flow.json'))) return {};
+function flowIn(path, from, say) {
+  const file = join(path, 'flow.json');
+  const text = from.has(file) ? from.text(file) : null;
+  if (text === null) return {};
   try {
     let flow;
-    const text = readFileSync(join(path, 'flow.json'), 'utf8').replace(/^\uFEFF/, '');
-    try { flow = JSON.parse(text); } catch { throw new Error("It isn't valid JSON. A missing or extra comma or quote is the usual reason."); }
+    try { flow = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error("It isn't valid JSON. A missing or extra comma or quote is the usual reason."); }
     return { flow: checkFlow(flow) };
   } catch (error) {
-    say(`${where}/flow.json wasn't used, so that team's picture is drawn from its folders. ${error.message}`);
+    say(`${from.named(file)} wasn't used, so that team's picture is drawn from its folders. ${error.message}`);
     return {};
   }
 }
 
 export function readTeams(folder, say = console.log) {
-  return folders(folder).map((department) => ({
+  const from = reader(folder, say);
+  const membersOf = (path) => from.folders(path).filter((name) => name !== 'skills').flatMap((name) => {
+    const one = join(path, name);
+    const read = from.page(one);
+    const skills = from.skillsIn(one);
+    if (read && (read.file !== 'README.md' || skills.length)) return [{ name: titled(name, read), about: read.description, skills }];
+    if (skills.length) return [{ name: inWords(name), about: '', skills }];
+    if (read) from.skip(one, `It only has a README. If it's a member, give it a page called ${name}.md.`);
+    return [];
+  });
+  return from.folders(folder).filter((name) => name !== 'skills').map((department) => ({
     name: inWords(department),
-    teams: folders(join(folder, department)).map((team) => {
+    teams: from.folders(join(folder, department)).filter((name) => name !== 'skills').flatMap((team) => {
       const path = join(folder, department, team);
-      const front = page(path);
-      const members = folders(path).filter((name) => name !== 'skills').map((name) => ({ name, path: join(path, name), read: page(join(path, name)) }))
-        .filter(({ path: one, read }) => read?.file === `${basename(one)}.md` || read?.file === 'SKILL.md' || skillsIn(one).length)
-        .map(({ name, path: one, read }) => ({ name: titled(name, read), about: read?.description ?? '', skills: skillsIn(one) }));
-      return { name: titled(team, front), command: front?.file === 'SKILL.md' ? `/${front.name || team}` : '', about: front?.description ?? '', skills: skillsIn(path), members, ...flowIn(path, `${department}/${team}`, say) };
-    }).filter((team) => team.about || team.command || team.members.length || team.skills.length || team.flow),
+      const front = from.page(path);
+      const [skills, members, flow] = [from.skillsIn(path), membersOf(path), flowIn(path, from, say)];
+      if (!front && !skills.length && !members.length && !flow.flow) { from.skip(path, 'It has no SKILL.md, README.md, members or skills.'); return []; }
+      return [{ name: titled(team, front), command: front?.file === 'SKILL.md' ? `/${front.name || team}` : '', about: front?.description ?? '', skills, members, ...flow }];
+    }),
   })).filter((department) => department.teams.length);
 }
 
@@ -100,14 +143,20 @@ const count = (departments) => {
 };
 
 // With no folder given, uses the remembered one. Gives null if there is none yet.
-export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log } = {}) {
+export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log, changed = console.log } = {}) {
   const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
   if (!folder) return null;
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: npm run teams -- ../my-company/departments`);
+  const deeper = readdirSync(folder).find((name) => name.toLowerCase() === 'departments' && statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory());
+  if (deeper) throw new Refusal(400, `There's a departments folder inside that one. Use it instead: npm run teams -- "${join(folder, deeper)}"`);
   const departments = readTeams(folder, say);
   if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
   const text = `${JSON.stringify({ departments }, null, 1)}\n`;
-  if (!existsSync(shown) || readFileSync(shown, 'utf8') !== text) writeFileSync(shown, text);
+  const same = existsSync(shown) && readFileSync(shown, 'utf8').replaceAll('\r\n', '\n') === text; // git on Windows can change the line ends
+  if (!same) {
+    writeFileSync(shown, text);
+    changed('Your agent teams changed, so public/agent-teams.json did too. Save it in git: checking and publishing need a folder with nothing unsaved.');
+  }
   if (given) writeFileSync(remembered, `${folder}\n`);
   return count(departments);
 }

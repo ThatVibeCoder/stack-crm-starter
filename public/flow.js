@@ -6,7 +6,7 @@ import { icon, icons } from './icons.js';
 const [WIDE, PAD, HEAD, STEP, SIDE, DOWN, EDGE] = [250, 14, 46, 68, 84, 76, 20];
 const COLORS = ['blue', 'purple', 'amber', 'pink', 'teal', 'green', 'red', 'gray'];
 const ALSO = { sky: 'blue', violet: 'purple', rose: 'pink', lime: 'green', slate: 'gray' };
-const colorOf = (color, i) => (/^#[0-9a-f]{6}$/i.test(color) ? color : `var(--${COLORS.includes(ALSO[color] ?? color) ? ALSO[color] ?? color : COLORS[i % COLORS.length]})`);
+export const colorOf = (color, i) => (/^#[0-9a-f]{6}$/i.test(color) ? color : `var(--${COLORS.includes(ALSO[color] ?? color) ? ALSO[color] ?? color : COLORS[i % COLORS.length]})`);
 const between = (low, value, high) => Math.min(high, Math.max(low, value));
 const svg = (tag, props, ...children) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
