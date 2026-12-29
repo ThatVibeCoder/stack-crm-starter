@@ -1,7 +1,7 @@
 # Putting it online
 
-**Going online isn't ready yet. Use this on your own computer, with made-up people.** Do step 1, then stop. Nobody has tried the
-other steps, and the database they set up is about to be replaced.
+**Use made-up people only for now.** Steps 1 to 7 set up a practice copy online, with your own database. Nobody has tried them on
+real accounts yet, so stop before step 8 and don't put real clients in.
 
 Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first.
 
