@@ -7,13 +7,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CloudflareError, ROOT, WRANGLER, cleanEnv } from './lib.mjs';
+import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord } from './lib.mjs';
 import { openDoor, stillRunning } from './one-at-a-time.mjs';
 
 const PREFIX = 'client-board-sign-in-';
 const OWN_FOLDER = new URL('own-folder.mjs', import.meta.url).href;
 let folder;
 let account;
+let accountId;
 
 function run(args, options = {}, home = folder) {
   const { CLOUDFLARE_AUTH_PROFILE: _, ...env } = cleanEnv({
@@ -30,6 +31,22 @@ export function cloudflare(args, options) {
   const result = run(args, options);
   if (result.status !== 0) throw new CloudflareError(`${result.stdout ?? ''}\n${result.stderr ?? ''}\n${result.error?.message ?? ''}`);
   return result.stdout;
+}
+
+// Asks Cloudflare itself, for the steps its tool has no safe command for. The sign-in is read for each question and never kept.
+export async function askCloudflare(path, method = 'GET', body = undefined) {
+  const { token } = JSON.parse(cloudflare(['auth', 'token', '--json']));
+  neverShowWord(token);
+  let answer;
+  try {
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}${path}`, {
+      method, redirect: 'error', signal: AbortSignal.timeout(60_000),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    answer = await response.json();
+  } catch { throw new CloudflareError('fetch failed'); }
+  if (!answer.success) throw new CloudflareError(`[ERROR] ${answer.errors?.map(({ code, message }) => `${message} (${code})`).join(' ') || 'No reason given.'}`);
+  return answer;
 }
 
 // Cancels a sign-in and deletes its folder, and says only what really happened.
@@ -83,6 +100,7 @@ export async function signIn(choose) {
   if (login.status !== 0) return 'The Cloudflare sign-in did not finish. Run the same command again.';
   const { accounts = [] } = JSON.parse(cloudflare(['whoami', '--json']));
   if (accounts.length > 1 && !process.env.CLOUDFLARE_ACCOUNT_ID) account = await choose(accounts);
+  accountId = account ?? process.env.CLOUDFLARE_ACCOUNT_ID ?? accounts[0]?.id;
   return undefined;
 }
 

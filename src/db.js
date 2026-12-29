@@ -12,9 +12,15 @@ const AT_SUPABASE = /\.supabase\.(co|com)$/i;
 const NUMBERS = [pg.types.builtins.INT8, pg.types.builtins.NUMERIC];
 const types = { getTypeParser: (id, format) => (NUMBERS.includes(id) && format !== 'binary' ? Number : pg.types.getTypeParser(id, format)) };
 
+export const atSupabase = (address) => { try { return AT_SUPABASE.test(new URL(address).hostname); } catch { return false; } };
+
+// `address` is DATABASE_URL, or the published app's Hyperdrive (scripts/hyperdrive.mjs): Cloudflare's own door to a Supabase
+// database. Only Cloudflare can hand the app one of those. The step from the app to that door stays inside Cloudflare, which
+// takes no lock there, and the door does the locking and the full check on the way to the database.
 export function connectionSettings(address) {
+  const door = typeof address === 'object' ? address?.connectionString : undefined;
   let url;
-  try { url = new URL(address); } catch { /* handled below */ }
+  try { url = new URL(door ?? address); } catch { /* handled below */ }
   const { protocol, hostname, port, username, password, pathname } = url ?? {};
   if (!/^postgres(ql)?:$/.test(protocol ?? '') || !hostname || !username) throw new Refusal(503, 'The database for this app is not set up yet.');
   return {
@@ -22,7 +28,7 @@ export function connectionSettings(address) {
     database: decodeURIComponent(pathname.slice(1)) || 'postgres',
     // Across the internet the connection is always locked and the server's certificate checked, whatever the address says.
     // rejectUnauthorized is said out loud because a setting on the computer (NODE_TLS_REJECT_UNAUTHORIZED) could turn the check off.
-    ssl: !ON_THIS_COMPUTER.includes(hostname) && { rejectUnauthorized: true, ...(AT_SUPABASE.test(hostname) && { ca: SUPABASE_CERTIFICATES }) },
+    ssl: !door && !ON_THIS_COMPUTER.includes(hostname) && { rejectUnauthorized: true, ...(AT_SUPABASE.test(hostname) && { ca: SUPABASE_CERTIFICATES }) },
     connectionTimeoutMillis: 10_000,
     types,
   };

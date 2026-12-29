@@ -12,8 +12,9 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
-import { openDatabase } from '../src/db.js';
+import { atSupabase, openDatabase } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
+import { setUpHyperdrive, settingsWith } from './hyperdrive.mjs';
 import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkStages, copyOf, migrate, pending } from './migrate.mjs';
@@ -174,8 +175,10 @@ if (job === 'deploy') {
     return picked.id;
   });
   if (problem) stop(problem);
-  cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
-  const output = cloudflare(['deploy', '--env', copy]);
+  // Cloudflare keeps the address locked, and only the app can use it. A Supabase one goes in a Hyperdrive instead of a secret.
+  const hyperdrive = atSupabase(address) && await setUpHyperdrive(copy, address);
+  if (!hyperdrive) cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address });
+  const output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive)] : [])]);
   signOut();
   console.log(hideAddresses(output));
   if (otherSignIn()) {

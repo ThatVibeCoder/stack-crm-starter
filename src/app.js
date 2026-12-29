@@ -23,7 +23,7 @@ export function createApp(login) {
         const loginPage = await login.pages?.(request, env);
         if (loginPage) return loginPage;
         const email = await login.who(request, env);
-        db = openDatabase(env.DATABASE_URL);
+        db = openDatabase(env.HYPERDRIVE ?? env.DATABASE_URL);
         const data = await openData(db, email, env.COPY);
         if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
         response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }) : await env.ASSETS.fetch(request);

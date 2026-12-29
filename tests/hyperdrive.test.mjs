@@ -1,0 +1,158 @@
+// The published app with a Supabase database: reached through Cloudflare's Hyperdrive. Cloudflare is a stand-in here, so this
+// shows what we ask it for, not what it does. Nothing goes online.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, beforeEach, test } from 'node:test';
+import { settingsWith } from '../scripts/hyperdrive.mjs';
+import { ROOT, WRANGLER, cleanEnv } from '../scripts/lib.mjs';
+import { atSupabase, connectionSettings } from '../src/db.js';
+import { newDatabase, openApp } from './helpers.mjs';
+import { certificate, lockedDatabase } from './locked-database.mjs';
+
+const HOST = 'aws-0-made-up.pooler.supabase.com';
+const CERTIFICATE = '2458ce5a-0c35-4c7f-82c7-8e9487d3ff60';
+const folder = mkdtempSync(join(tmpdir(), 'client-board-hyperdrive-'));
+const temporary = join(folder, 'temporary');
+const [asked, commands] = [join(folder, 'asked.txt'), join(folder, 'commands.txt')];
+const older = certificate({ of: 'Made-up Older Signer' });
+const signer = certificate({ of: 'Made-up Signer' });
+let database, server;
+
+before(async () => {
+  database = await newDatabase('practice', true);
+  server = await lockedDatabase({ url: database.url, by: signer, host: HOST });
+  for (const name of ['scripts', 'src', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
+  // Two made-up signers in place of Supabase's two. This database uses the second.
+  writeFileSync(join(folder, 'src', 'supabase-certificates.js'), `export const SUPABASE_CERTIFICATES = ${JSON.stringify([older.text, signer.text])};`);
+  mkdirSync(temporary);
+  mkdirSync(join(folder, 'node_modules', 'wrangler', 'bin'), { recursive: true });
+  for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => one.startsWith('pg') || ['postgres-array', 'postgres-bytea', 'postgres-date', 'postgres-interval', 'xtend', 'split2'].includes(one))) {
+    symlinkSync(`${ROOT}node_modules/${name}`, join(folder, 'node_modules', name), 'junction');
+  }
+  // Cloudflare's tool: writes down each command, and is signed in once it has been asked to.
+  writeFileSync(join(folder, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), `
+    const fs = require('node:fs');
+    const [, , ...args] = process.argv;
+    const state = process.env.CLIENT_BOARD_SIGN_IN + '/.wrangler/config/default.toml';
+    fs.appendFileSync(${JSON.stringify(commands)}, args.join(' ') + '\\n');
+    if (args[0] === 'login') { fs.mkdirSync(require('node:path').dirname(state), { recursive: true }); fs.writeFileSync(state, ''); }
+    if (args[0] === 'whoami') { if (!fs.existsSync(state)) process.exit(1); console.log('{"accounts":[{"id":"account-one","name":"One"}]}'); }
+    if (args[0] === 'auth') console.log('{"type":"oauth","token":"publish-only"}');
+    if (args[0] === 'logout') fs.rmSync(state, { force: true });
+    if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
+  // Cloudflare itself: writes down each question, and answers in the shape its own API pages show.
+  writeFileSync(join(folder, 'cloudflare.mjs'), `
+    import dns from 'node:dns';
+    import { appendFileSync } from 'node:fs';
+    dns.lookup = (host, options, done) => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4));
+    const START = 'https://api.cloudflare.com/client/v4/accounts/account-one';
+    const { HAS, REFUSE, CHANGE } = process.env;
+    let binds = 0;
+    globalThis.fetch = async (url, { method, headers, body } = {}) => {
+      if (!String(url).startsWith(START)) return new Response('', { status: 401 });
+      const path = String(url).slice(START.length);
+      const said = body && JSON.parse(body);
+      appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ method, path, said, signedIn: headers.authorization === 'Bearer publish-only' }) + '\\n');
+      const answer = (result) => Response.json({ success: true, errors: [], messages: [], result, ...(Array.isArray(result) && { result_info: { total_count: result.length } }) });
+      if (REFUSE && path.startsWith(REFUSE)) return Response.json({ success: false, errors: [{ code: 2008, message: 'No luck with secret-word at ${HOST} for publish-only' }], messages: [], result: null }, { status: 400 });
+      if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
+      if (path === '/hyperdrive/mtls/bind') return answer({ mtls_certificate_id: said.mtls_certificate_id, binding_status: ++binds < 3 ? 'pending_deployment' : 'active' });
+      if (method === 'GET') return answer(HAS ? [{ id: 'not-ours', name: 'something-else' }, { id: 'the-same-one', name: 'client-board-practice' }] : []);
+      const { password, ...origin } = said.origin;
+      return answer({ ...said, id: HAS ? 'the-same-one' : 'a-new-one', origin, ...(CHANGE && JSON.parse(CHANGE)) });
+    };`);
+});
+after(async () => { server.close(); await database.close(); rmSync(folder, { recursive: true, force: true }); });
+beforeEach(() => { for (const file of [asked, commands]) rmSync(file, { force: true }); });
+
+const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []);
+async function publish(env = {}, address = `postgresql://postgres.ref:secret-word@${HOST}:${server.port}/postgres`) {
+  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLOUDFLARE_ACCOUNT_ID: _c, ...clean } = cleanEnv();
+  const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'cloudflare.mjs')).href, 'scripts/online.mjs', 'practice', 'deploy'], {
+    cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, PRACTICE_DATABASE_URL: address, WAIT_MS: '1', NO_OPEN: '1', TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env } });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; });
+  const status = await new Promise((resolve) => child.once('close', resolve));
+  assert.deepEqual(readdirSync(temporary), [], 'no sign-in is left behind');
+  return { status, output, questions: lines(asked).map((line) => JSON.parse(line)), commands: lines(commands) };
+}
+
+test('publishing with a Supabase address: the full check on, no remembered answers, and the password in no command', async () => {
+  const { status, output, questions, commands: ran } = await publish();
+  assert.equal(status, 0, output);
+  assert.ok(questions.every((one) => one.signedIn), "with this publish's own sign-in");
+  const upload = questions.find((one) => one.method === 'POST' && one.path === '/mtls_certificates').said;
+  assert.deepEqual([upload.ca, upload.certificates], [true, signer.text], 'the one this database is signed with, not the first on the list');
+  assert.equal(questions.filter((one) => one.path === '/hyperdrive/mtls/bind').length, 3, 'it waits until the certificate is ready');
+  const made = questions.at(-1);
+  assert.deepEqual([made.method, made.path], ['POST', '/hyperdrive/configs']);
+  assert.deepEqual(made.said, {
+    name: 'client-board-practice', caching: { disabled: true }, mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'verify-full' }, origin_connection_limit: 10,
+    origin: { scheme: 'postgresql', host: HOST, port: server.port, database: 'postgres', user: 'postgres.ref', password: 'secret-word' },
+  });
+  assert.ok(ran.includes('deploy --env practice --config .tmp/publish-practice.json'), ran.join('\n'));
+  assert.ok(!ran.some((line) => line.startsWith('secret')), 'the address is in the Hyperdrive, so there is no secret');
+  const settings = readFileSync(join(folder, '.tmp', 'publish-practice.json'), 'utf8');
+  assert.deepEqual(JSON.parse(settings).env.practice.hyperdrive, [{ binding: 'HYPERDRIVE', id: 'a-new-one' }]);
+  for (const text of [output, ran.join('\n'), settings]) assert.doesNotMatch(text, /secret-word|publish-only|pooler\.supabase/);
+});
+
+test('publishing again uses the same certificate and the same Hyperdrive', async () => {
+  const { status, output, questions } = await publish({ HAS: '1' });
+  assert.equal(status, 0, output);
+  assert.ok(!questions.some((one) => one.method === 'POST' && one.path === '/mtls_certificates'));
+  assert.deepEqual([questions.at(-1).method, questions.at(-1).path], ['PUT', '/hyperdrive/configs/the-same-one']);
+});
+
+test('if Cloudflare refuses, or saves something weaker, nothing is published and nothing secret is shown', async () => {
+  const weaker = [{ caching: { disabled: false } }, { caching: {} }, { mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'require' } }, { mtls: {} }];
+  for (const env of [{ REFUSE: '/mtls_certificates' }, { REFUSE: '/hyperdrive/mtls' }, { REFUSE: '/hyperdrive/configs' }, ...weaker.map((one) => ({ CHANGE: JSON.stringify(one) }))]) {
+    rmSync(commands, { force: true });
+    const { status, output, commands: ran } = await publish(env);
+    assert.equal(status, 1, JSON.stringify(env));
+    assert.match(output, env.REFUSE ? /It said: No luck/ : /didn't save the Hyperdrive the way it was asked to/);
+    assert.ok(!ran.some((line) => line.startsWith('deploy')), 'not published');
+    for (const text of [output, readFileSync(join(folder, '.tmp', 'last-error.txt'), 'utf8')]) assert.doesNotMatch(text, /secret-word|publish-only|pooler\.supabase/);
+  }
+});
+
+test('any other address still connects directly, and Hyperdrive is never asked', async () => {
+  const { status, output, questions, commands: ran } = await publish({}, database.url);
+  assert.equal(status, 0, output);
+  assert.deepEqual(questions, []);
+  assert.ok(ran.includes('secret put DATABASE_URL --env practice') && ran.includes('deploy --env practice'), ran.join('\n'));
+  assert.deepEqual(['postgresql://a:b@ep-made-up.neon.tech/x', 'postgresql://a:b@supabase.co.example.com/x', 'nonsense', undefined].filter(atSupabase), []);
+});
+
+test('the app works through a Hyperdrive: it reads, saves, and sees its own saves at once', async () => {
+  const app = await openApp({ hyperdrive: true });
+  try {
+    const lead = (await app.owner.post('/leads', { name: 'Through the door', value: 12.34 })).body;
+    assert.strictEqual((await app.owner.get('/leads')).body.find((one) => one.id === lead.id).value, 12.34);
+    assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } })).status, 200);
+    assert.equal((await app.owner.patch(`/leads/${lead.id}`, { version: 1, changes: { name: 'Too late' } })).status, 409, 'an old copy is still refused');
+  } finally { await app.close(); }
+});
+
+test("only Cloudflare's own door skips our lock, never an address that looks like one", () => {
+  const door = 'postgresql://a:b@made-up.hyperdrive.local:5432/x?sslmode=disable';
+  assert.equal(connectionSettings({ connectionString: door }).ssl, false);
+  assert.deepEqual(connectionSettings(door).ssl, { rejectUnauthorized: true });
+  for (const bad of [{}, null, { connectionString: '' }]) assert.throws(() => connectionSettings(bad), /not set up/);
+});
+
+test("Cloudflare's real tool accepts the settings we publish with", () => {
+  const own = readFileSync(`${ROOT}wrangler.jsonc`, 'utf8');
+  const id = 'a'.repeat(32);
+  const { status, stdout, stderr } = spawnSync(process.execPath, [WRANGLER, 'deploy', '--env', 'practice', '--config', settingsWith('practice', id), '--dry-run', '--outdir', '.tmp/through-hyperdrive'],
+    { cwd: ROOT, env: cleanEnv(), encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, new RegExp(`HYPERDRIVE[^\\n]*${id}`));
+  assert.match(stdout, /practice/);
+  assert.ok(readdirSync(`${ROOT}.tmp/through-hyperdrive`).includes('index.js'));
+  assert.equal(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8'), own, "the owner's own file is untouched");
+});

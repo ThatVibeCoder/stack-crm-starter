@@ -64,6 +64,7 @@ export function neverShow(address) {
     for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
   }
 }
+export const neverShowWord = (word) => { if (word) pieces.add(word); };
 export function hideAddresses(text) {
   let safe = String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
   for (const piece of [...pieces].sort((a, b) => b.length - a.length)) safe = safe.replaceAll(piece, '(hidden)');
