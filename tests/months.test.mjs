@@ -73,6 +73,39 @@ test('the end date: the last month says so, one cut short is never behind, and c
   assert.deepEqual([about('2027-06-30').month.is_last, about('').month.ends_on], [false, '2027-01-31']);
 });
 
+test('with an end date it says which month of how many, and only while that adds up', () => {
+  const on = (extra, { number = 1, starts_on = '2027-01-01', ends_on = '2027-01-31' } = {}) => summary({ ...client, ...extra }, [month({ number, starts_on, ends_on })], [], starts_on).month.of;
+  const april = { number: 4, starts_on: '2027-04-01', ends_on: '2027-04-30' };
+  assert.deepEqual([on({ end_date: '2027-06-30' }), on({ end_date: '2027-06-30' }, april), on({ end_date: '2027-04-10' }, april), on({ end_date: '2027-01-31' })], [6, 6, 4, 1]);
+  assert.equal(on({ end_date: '2027-07-01' }, april), 7, 'one day into a month is one more month');
+  assert.equal(on({}), null, 'no end date');
+  // The start date was changed after this month was made, so its number counts from another day.
+  assert.equal(on({ start_date: '2027-03-01', end_date: '2027-06-30' }, april), null);
+  assert.equal(on({ start_date: '2027-04-15', end_date: '2027-06-30' }, april), null);
+  assert.equal(summary({ ...client, start_date: '2027-01-31', end_date: '2027-04-29' }, [month({ number: 2, starts_on: '2027-02-28', ends_on: '2027-03-30' })], [], '2027-03-01').month.of, 3, 'a short month');
+  // The start date moved from the 15th to the 1st: April has the same number both ways, but not the same days.
+  const moved = (row, today, end = '2027-05-10') => { const { is_last, of, number } = summary({ ...client, start_date: '2027-01-01', end_date: end }, [month(row)], [], today).month; return [number, of, is_last]; };
+  assert.deepEqual(moved({ number: 4, starts_on: '2027-04-15', ends_on: '2027-05-14' }, '2027-04-20'), [4, null, true]);
+  assert.deepEqual(moved({ number: 4, starts_on: '2027-04-15', ends_on: '2027-05-14' }, '2027-04-20', '2027-06-10'), [4, null, false]);
+  // The one after it only fills the days left, and ends where the new dates say, so it counts again.
+  const rest = { number: 5, starts_on: '2027-05-15', ends_on: '2027-05-31', kind: 'part' };
+  assert.deepEqual([moved(rest, '2027-05-20', '2027-05-25'), moved(rest, '2027-05-20', '2027-07-25')], [[5, 5, true], [5, 7, false]]);
+});
+
+test('"of how many" never disagrees with "Final month", whatever the dates were changed to', () => {
+  const days = ['2027-01-01', '2027-01-15', '2027-01-31', '2027-02-10'];
+  let shown = 0;
+  for (const was of days) for (const start of days) for (const ahead of [1, 40, 75, 100]) for (let on = 0; on < 120; on += 3) {
+    const today = addDays('2027-02-10', on);
+    const now = summary({ ...client, start_date: start, end_date: addDays(today, ahead) }, [month(monthOn(was, today))], [], today).month;
+    if (now.of === null) { assert.notEqual(was, start, 'the dates never changed, so it always counts'); continue; }
+    shown++;
+    assert.equal(now.is_last, now.of === now.number, `${was} to ${start}, on ${today}, ${ahead} days left`);
+    assert.ok(now.of >= now.number);
+  }
+  assert.ok(shown > 600);
+});
+
 test('"not recorded" is said until a later month has been recorded in full', () => {
   const months = [month({ kind: 'not recorded' }), month({ id: 'n', starts_on: '2027-02-01', ends_on: '2027-02-28' }), month({ id: 'o', starts_on: '2027-03-01', ends_on: '2027-03-31' })];
   assert.equal(summary(client, months, [], '2027-02-10').not_recorded, 1);
@@ -379,6 +412,25 @@ test('delete forever takes the months, the tasks and their words in the history,
   await data.moveToTrash('clients', other, { version: 1 });
   assert.deepEqual(await data.emptyTrash({ items: [{ type: 'clients', id: other, version: 2 }] }), { erased: 1, left: 0 });
   assert.deepEqual([(await rows('SELECT id FROM months')).length, (await rows('SELECT id FROM tasks')).length], [0, 0]);
+});
+
+test('a date that is cleared while a month is running never stops the page from opening', async () => {
+  const { id } = await newClient('2027-01-15', { end_date: '2027-06-14' });
+  assert.deepEqual([(await see('2027-01-20', id)).month.number, (await see('2027-01-20', id)).month.of], [1, 5]);
+  await save('2027-01-20', id, { start_date: '' });
+  const one = await see('2027-01-20', id);
+  assert.deepEqual([one.month.number, one.month.of, one.month.owed], [1, null, 3], 'the month stays, without "of how many"');
+  // Every mix of missing dates and plan, on days in the month, after it and after the end.
+  const [{ plan_id: planId }] = await rows('SELECT plan_id FROM clients WHERE id = $1', id);
+  for (const start of ['', '2027-01-15']) for (const end of ['', '2027-01-25', '2027-06-14']) for (const plan_id of ['', planId]) for (const status of ['Active', 'Paused']) {
+    await save('2027-01-21', id, { start_date: start, end_date: end, plan_id, status });
+    for (const day of ['2027-01-21', '2027-02-20', '2027-07-01']) {
+      const mine = await see(day, id);
+      assert.ok(mine.state, `${start} ${end} ${plan_id} ${status} ${day}`);
+      if (!start && mine.month) assert.equal(mine.month.of, null);
+    }
+    await open('2027-01-21');
+  }
 });
 
 test('the start date changed later: opened months stay, and the next one ends where the new dates say', async () => {

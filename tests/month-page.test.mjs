@@ -252,7 +252,7 @@ test('the owner makes a plan, puts a client on it, and changes it. A member can\
   await page.locator('#field-looked_after_by').selectOption('Sam Staff');
   await page.getByRole('button', { name: 'Save' }).click();
   await box(page, 'Site check').waitFor();
-  assert.deepEqual([await state(page, 'Ben Moss'), await row(page, 'Ben Moss').locator('.who-looks').textContent()], ['Part month', 'Sam Staff']);
+  assert.deepEqual([await state(page, 'Ben Moss'), await row(page, 'Ben Moss').locator('.who-looks').innerText()], ['Part month', 'Sam Staff']);
   await box(page, 'Site check').check();
   await row(page, 'Ben Moss').getByText('1 of 3 done').waitFor();
 
@@ -339,6 +339,7 @@ test('on a phone everything fits, opens and ticks', { skip }, async () => {
   await tall(page.getByRole('button', { name: 'Add tasks' }));
   await page.getByRole('button', { name: 'Plan and dates' }).tap();
   for (const name of ['Save', 'Close']) await tall(page.locator('dialog').getByRole('button', { name }));
+  assert.equal(await row(page, 'Late Larry').getByText('Looked after by Olive Owner').isVisible(), true);
   const owner = await open('owner', 'month', PHONE);
   await tall(owner.getByRole('button', { name: 'Plans', exact: true }));
   assert.deepEqual(page.errors, []);
@@ -359,4 +360,33 @@ test('marking someone as past asks first, but only with work left this month', {
   await page.locator('dialog').waitFor({ state: 'hidden' }); // everything is done, so there is nothing to ask
   assert.equal((await api(page, 'GET', '/clients')).find((one) => one.id === 'late').status, 'Past');
   assert.deepEqual(page.errors, []);
+});
+
+test('someone turned off under Team no longer looks after anyone: the page says to pick someone new', { skip }, async () => {
+  const owner = await open('owner', 'month');
+  const turn = async (active) => api(owner, 'PATCH', '/team/team-sam', { version: (await api(owner, 'GET', '/team')).find((one) => one.id === 'team-sam').version, changes: { active } });
+  await turn(false);
+  try {
+    for (const page of [await open('owner', 'month'), await open('owner', 'month', PHONE)]) {
+      const line = row(page, 'Owing Olga').locator('.who-looks');
+      await line.waitFor();
+      assert.match((await line.innerText()).replace(/\s+/g, ' '), /^Pick someone new Sam Staff is off the team$/);
+      const olives = await page.locator('.who-looks', { hasText: 'Olive Owner' }).allTextContents();
+      assert.ok(olives.length > 0 && olives.every((words) => !words.includes('Pick someone')), 'still on the team');
+    }
+  } finally { await turn(true); }
+});
+
+test('with the menu open on a small computer, nothing in a row runs into the next column', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await page.locator('.when-in .day').first().waitFor();
+  for (const width of [761, 800, 900, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const over = await page.evaluate(() => [...document.querySelectorAll('.their-month')].flatMap((one) => {
+      const words = (part) => { const range = document.createRange(); range.selectNodeContents(one.querySelector(part)); return range.getBoundingClientRect(); };
+      const [when, work] = [words('.when-in'), words('.work')];
+      return when.width && work.width && when.right > work.left && when.bottom > work.top + 1 ? [one.textContent] : [];
+    }));
+    assert.deepEqual(over, [], `${width} wide`);
+  }
 });
