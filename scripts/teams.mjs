@@ -1,6 +1,6 @@
 // `npm run teams -- ../my-company/departments`: reads your agent teams from their folder and writes what the Agent teams page shows.
-// It reads names and descriptions, and a team's flow.json if it has one: the picture of how that team works. It never shows
-// the rest of a file, and changes nothing in that folder.
+// It shows names and descriptions, and a team's flow.json if it has one: the picture of how that team works. A member with no
+// description gets the first plain sentence on its page. It never shows the rest of a file, and changes nothing in that folder.
 // The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -18,6 +18,21 @@ const titled = (folder, read) => (read?.title && read.title.length <= 40 && /^[\
 
 // A description says what it does, and then when Claude should use it. People only need the first part.
 const whatItDoes = (text) => (text.split(/(?<=[.!?]["')]?) (?=(?:Use|Do not use|Don't use|Not for|NOT for|Trigger)\b)/)[0]).slice(0, 400);
+// The first plain sentence on a page, for a member with no description. Never from code, a table, a list, a quote or a heading.
+function firstSentence(body) {
+  const text = body.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gm, '\n').replace(/^ {0,3}#{1,6} .*$/gm, '\n');
+  for (const block of text.split(/\n[ \t]*\n/)) {
+    const lines = block.split('\n').filter((line) => line.trim());
+    if (!lines.length || /^(\t| {2,}|\s*([-*+>|<=]( |$)|[>|<]|\d+[.)] |[-*_=]{3,}\s*$))/.test(lines[0])) continue;
+    const list = lines.findIndex((line) => /^\s*([-*+] |\d+[.)] )/.test(line)); // a list can start right under a sentence
+    const words = (list < 0 ? lines : lines.slice(0, list)).join(' ');
+    if (/\|.*\|/.test(words.replace(/\[\[.*?\]\]/g, '')) || lines.some((line) => /^[\s|:-]*-[\s|:-]*$/.test(line))) continue;
+    const plain = words.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/(^|\s)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2').replace(/\s+/g, ' ').trim();
+    const sentence = /^.*?(?<!\b(?:e\.g|i\.e|etc|vs))[.!?]["')]?(?= |$)/.exec(plain)?.[0];
+    if (sentence && /\p{L}/u.test(sentence)) return sentence.slice(0, 400);
+  }
+  return '';
+}
 // The name and description at the top of a page, between the two --- lines, and its title if that comes first after them.
 export function about(text) {
   const [settings, top = ''] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text) ?? ['\uFEFF'.repeat(text.startsWith('\uFEFF'))];
@@ -26,7 +41,9 @@ export function about(text) {
     if (/^".*"$/.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
     return /^'.*'$/.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
   };
-  return { title: /^\s*# +(.+?)\s*$/m.exec(text.slice(settings.length).trimStart().split(/\r?\n/, 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')) };
+  const body = text.slice(settings.length).replaceAll('\r\n', '\n').trimStart();
+  const closed = !body.startsWith('---'); // settings that never end aren't words for people
+  return { title: /^# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')), first: closed ? firstSentence(body) : '' };
 }
 
 // Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
@@ -119,7 +136,7 @@ export function readTeams(folder, say = console.log) {
     const one = join(path, name);
     const read = from.page(one);
     const skills = from.skillsIn(one);
-    if (read && (read.file !== 'README.md' || skills.length)) return [{ name: titled(name, read), about: read.description, skills }];
+    if (read && (read.file !== 'README.md' || skills.length)) return [{ name: titled(name, read), about: read.description || read.first, skills }];
     if (skills.length) return [{ name: inWords(name), about: '', skills }];
     if (read) from.skip(one, `It only has a README. If it's a member, give it a page called ${name}.md.`);
     return [];

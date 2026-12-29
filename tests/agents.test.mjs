@@ -81,6 +81,18 @@ test('a title only counts at the top of the page, and descriptions are read the 
   assert.equal(description('>\n\n  Starts late.\n\n  Goes on.'), 'Starts late. Goes on.');
 });
 
+test('a member with no description gets the first plain sentence on its page, never code, a table or a list', () => {
+  const first = (body) => {
+    put('plain/care/desk/helper/helper.md', `---\nname: helper\n---\n\n# Helper\n${body}`);
+    return readTeams(join(folder, 'plain'))[0].teams[0].members[0].about;
+  };
+  assert.equal(first('\nWrites **every** [reply](https://x.example), e.g. a\nthank you. Then rests.\n'), 'Writes every reply, e.g. a thank you.');
+  assert.equal(first('## Job\n```sh\nRun this now.\n\nAnd this.\n```\n\n| Who | What |\n|---|---|\n| Me. | All. |\n\n- One thing.\n  More of it.\n\n1. First.\n\n    Indented code.\n\n> A quote.\n\nAnswers the phone.'), 'Answers the phone.');
+  for (const none of ['', '\n- Only a list.', '\n* Stars. All.', '\n```\nNever closed.\n\nStill code.', '\nWho | What\n--- | ---\nMe. | All.', '\nIt does these:\n- One.', '\n<!-- A note. -->', '\nNo end to it']) assert.equal(first(none), '', none);
+  put('plain/care/desk/helper/helper.md', '---\nname: helper\ndescription: Helps out.\n---\n# Helper\nSomething else.');
+  assert.equal(readTeams(join(folder, 'plain'))[0].teams[0].members[0].about, 'Helps out.');
+});
+
 test('nothing goes missing without a word: links, README-only folders and pages that cannot be read', () => {
   put('odd/care/desk/README.md', '# Desk\n\nNo settings here.');
   put('odd/care/desk/helper/README.md', '# Helper');
