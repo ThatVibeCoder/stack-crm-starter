@@ -6,9 +6,10 @@
 import { readFileSync } from 'node:fs';
 import { checkTables } from '../src/data.js';
 import { TABLES, startingStages } from '../src/fields.js';
+import { OWN_CHANGES } from '../src/own-changes.js';
 import { differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
-import { checkStages, migrate } from './migrate.mjs';
+import { checkStages, migrate, ownFields } from './migrate.mjs';
 import { keepPrivate } from './private-folder.mjs';
 
 const file = process.argv[2];
@@ -26,9 +27,12 @@ if (unknown.length) stop(`This file has a table this version of the app doesn't 
 if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing.join(', ')}.`);
 if (!copy.tables.accounts.length || !copy.tables.team.length) stop('This file is incomplete. It has no business or no team in it.');
 if (Number.isNaN(Date.parse(copy.exported_at))) stop('This file is incomplete. It doesn\'t say when it was made.');
+// The database changes its rows had. A copy from before these were written down doesn't say, so then anything could be newer.
+const had = copy.changes ?? [];
+if (!Array.isArray(had) || !had.every((name) => typeof name === 'string')) stop('This file is damaged. Its list of database changes can\'t be read.');
 if (isOld) bringUpToDate();
 // A copy from before these existed. If only some rows lack them, the file is damaged, and the check below says so.
-for (const [table, later] of Object.entries({ clients: { next_step: '', next_step_date: '' }, leads: { phone: '' } })) {
+if (!had.includes('0002_next_steps_and_phone.sql')) for (const [table, later] of Object.entries({ clients: { next_step: '', next_step_date: '' }, leads: { phone: '' } })) {
   const rows = copy.tables[table];
   if (!rows.some((row) => Object.keys(later).some((key) => key in row))) copy.tables[table] = rows.map((row) => ({ ...row, ...later }));
 }
@@ -60,6 +64,7 @@ const sql = `${lines.join('\n')}\n`;
 
 const database = await startDatabase();
 let failed = false;
+const newFields = ownFields(OWN_CHANGES.filter((name) => !had.includes(name)));
 try {
   const { db } = database;
   await migrate(db, 'local');
@@ -69,7 +74,14 @@ try {
   await checkStages(db).catch((error) => stop(error.message));
   for (const table of TABLES) {
     const { rows: results } = await db.query(`SELECT * FROM ${table} ORDER BY id`);
-    const wrong = differences(copy.tables[table], results);
+    // An owner's own field that is newer than this file. If only some rows lack it, the file is damaged, and that shows below.
+    const newer = copy.tables[table].length ? newFields.filter((name) => name.startsWith(`${table}.`)).map((name) => name.split('.')[1])
+      .filter((field) => !copy.tables[table].some((row) => field in row)) : [];
+    for (const field of newer) {
+      const start = results[0]?.[field] ?? '';
+      console.log(`     ${table}: this copy is from before ${field}, so that starts out ${start === '' ? 'empty' : `as ${start}`} for everyone`);
+    }
+    const wrong = differences(copy.tables[table], results.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => !newer.includes(key)))));
     if (results.length !== copy.counts[table]) wrong.push('the number of rows is different');
     const same = !wrong.length;
     failed ||= !same;

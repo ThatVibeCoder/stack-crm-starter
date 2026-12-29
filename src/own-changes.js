@@ -1,0 +1,12 @@
+// Your own changes to the database, in order. An update never touches this file, so yours stay when a newer version arrives.
+//
+// Each one is a file in migrations/ numbered from 9001, and its name goes in this list too, like '9001_own_last_call.sql'.
+// Start the name of a table or field of your own with own_, so a newer version never brings one with the same name.
+export const OWN_CHANGES = [
+];
+
+// Only for a change of yours that does more than add, which the scripts refuse. The whole statement, word for word, and why
+// nobody loses anything by it. The app that is online now has to keep working after it, so this is hardly ever right.
+//   '9002_own_example.sql': [{ statement: "UPDATE ...", why: '...' }],
+export const OWN_ALSO_ALLOWED = {
+};

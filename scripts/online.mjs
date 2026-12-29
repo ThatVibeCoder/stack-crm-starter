@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
-import { everyRow } from '../src/data.js';
+import { changesHad, everyRow } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
 import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
@@ -183,10 +183,13 @@ if (job === 'db') {
 
 // Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
 async function backUp() {
-  const tables = await db.transaction((tx) => everyRow(async (text) => (await tx.query(text)).rows));
+  const [tables, changes] = await db.transaction(async (tx) => {
+    const sql = async (text) => (await tx.query(text)).rows;
+    return [await everyRow(sql), await changesHad(sql)];
+  });
   const now = new Date().toISOString();
   const counts = Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
-  return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify({ format: 'client-board-export-2', exported_at: now, counts, tables }));
+  return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify({ format: 'client-board-export-2', exported_at: now, changes, counts, tables }));
 }
 
 if (job === 'owner') {

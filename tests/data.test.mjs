@@ -372,6 +372,8 @@ test('a full copy keeps the new fields, and one from before they existed still l
     copy.tables.clients = [first, ...strip(rest)];
     assert.equal(check().status, 1, 'missing from only some of them is damage, not age');
     copy.tables.clients = strip([first, ...rest]);
+    assert.equal(check().status, 1, 'this copy says it had that change, so missing from all of them is damage too');
+    delete copy.changes; // a copy from before
     const [lead1, ...leads] = copy.tables.leads.map(({ phone: _, ...row }) => row);
     copy.tables.leads = [{ ...lead1, phone: '555-0301' }, ...leads];
     assert.equal(check().status, 1, 'the same for a lead\'s phone');
@@ -454,9 +456,9 @@ test('the restore check stops when this app has a table that a full copy leaves 
     for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
     mkdirSync(join(folder, 'node_modules'));
     for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => !one.startsWith('.'))) symlinkSync(`${ROOT}node_modules/${name}`, join(folder, 'node_modules', name), 'junction');
-    writeFileSync(join(folder, 'migrations', '0999_visits.sql'), 'CREATE TABLE own_visits (id TEXT PRIMARY KEY); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;');
-    const list = join(folder, 'src', 'changes.js');
-    writeFileSync(list, readFileSync(list, 'utf8').replace('];', "  '0999_visits.sql',\n];"));
+    writeFileSync(join(folder, 'migrations', '9999_own_visits.sql'), 'CREATE TABLE own_visits (id TEXT PRIMARY KEY); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;');
+    const list = join(folder, 'src', 'own-changes.js');
+    writeFileSync(list, readFileSync(list, 'utf8').replace('];', "  '9999_own_visits.sql',\n];"));
     writeFileSync(join(folder, 'copy.json'), JSON.stringify((await owner.post('/export', {})).body));
     const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', 'copy.json'], { cwd: folder, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: mkdtempSync(join(tmpdir(), 'client-board-kept-')) } });
     assert.equal(run.status, 1, run.stdout);

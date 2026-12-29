@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
-import { checkList, migrate, migrationFiles, takesAway } from '../scripts/migrate.mjs';
+import { checkList, migrate, migrationFiles, ownFields, takesAway } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
 import { TABLES } from '../src/fields.js';
@@ -175,6 +175,27 @@ test('a change that is missing from the app\'s list, or only on the list, stops 
   checkList();
   assert.throws(() => checkList([FIRST, '0002_new.sql'], [FIRST]), /0002_new\.sql is in migrations\/ but not in src\/changes\.js/);
   assert.throws(() => checkList([FIRST], [FIRST, '0002_gone.sql']), /0002_gone\.sql is in src\/changes\.js but not in migrations\//);
+  assert.throws(() => checkList([FIRST, '9001_own_a.sql'], [FIRST]), /9001_own_a\.sql is in migrations\/ but not in src\/own-changes\.js/);
+});
+
+test('an owner\'s first update: our 0002 arrives after their own 9001, runs once, and loses nothing', async () => {
+  const { db, close } = await filled();
+  try {
+    const own = "-- When we last called.\nALTER TABLE clients ADD COLUMN own_last_call TEXT NOT NULL DEFAULT '', ADD COLUMN own_calls INTEGER NOT NULL DEFAULT 0;";
+    const theirs = only('theirs', { '9001_own_last_call.sql': own });
+    await migrate(db, 'practice', theirs);
+    await db.query("UPDATE clients SET own_last_call = '2026-12-20'");
+    const was = await everything(db);
+    const updated = only('updated', { '9001_own_last_call.sql': own, '0002_ours.sql': "ALTER TABLE clients ADD COLUMN ours TEXT NOT NULL DEFAULT ''" });
+    await assert.rejects(openData(db, 'olive@example.com', 'practice', migrationFiles(updated)), /newer than its database/);
+    for (let run = 0; run < 2; run++) await migrate(db, 'practice', updated);
+    assert.deepEqual((await db.query('SELECT name FROM schema_changes ORDER BY applied_at, name')).rows.map((row) => row.name), [FIRST, '9001_own_last_call.sql', '0002_ours.sql']);
+    const now = await everything(db);
+    assert.deepEqual(lost(was, now), []);
+    assert.ok(now.clients.length && now.clients.every((client) => client.own_last_call === '2026-12-20' && client.ours === ''));
+    await openData(db, 'olive@example.com', 'practice', migrationFiles(updated));
+    assert.deepEqual(ownFields(['9001_own_last_call.sql'], theirs), ['clients.own_last_call', 'clients.own_calls']);
+  } finally { await close(); }
 });
 
 test('renaming one stage and adding another moves nobody', async () => {

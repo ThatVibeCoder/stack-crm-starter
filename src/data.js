@@ -25,6 +25,10 @@ export async function checkTables(sql) {
   return found;
 }
 
+// Which database changes these rows have had. A full copy says so, so that a field which is missing from it can be told apart from
+// one that didn't exist yet.
+export const changesHad = async (sql) => (await sql('SELECT name FROM schema_changes ORDER BY name')).map((row) => row.name);
+
 // Every row of every table, for the backup before a database change. A table that change is about to make isn't there yet,
 // so it has no rows.
 export async function everyRow(sql) {
@@ -375,6 +379,7 @@ function dataFor(db, user) {
     return {
       format: 'client-board-export-2',
       exported_at: now,
+      changes: await changesHad(sql),
       counts: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length])),
       tables,
     };
