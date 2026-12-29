@@ -8,6 +8,7 @@ import { monthScreen, reload as reloadMonth } from './month.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
+import { agentsScreen } from './agents.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
@@ -18,6 +19,7 @@ const SCREENS = {
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
+  agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
 };

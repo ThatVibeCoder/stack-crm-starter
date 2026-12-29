@@ -47,6 +47,10 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
   console.log('Added made-up clients, leads and monthly tasks.');
 }
 
+// The Agent teams page follows your departments folder, once `npm run teams` has been told where it is.
+const { updateTeams } = await import('./teams.mjs');
+try { updateTeams(); } catch (error) { console.log(`The Agent teams page wasn't updated. ${error.message}`); }
+
 let child;
 let stopping = false;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

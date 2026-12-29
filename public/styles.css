@@ -239,6 +239,28 @@ p.problem { color: var(--bad); }
 form h3 { margin-top: 18px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 16px 0 8px; cursor: pointer; }
 
+/* Agent teams */
+.made-up { padding: 10px 14px; border-radius: 8px; background: #fbf3e2; color: #6d4a13; }
+.totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 18px; }
+.totals div { padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.totals b { display: block; font-size: 28px; line-height: 1.2; color: var(--main); font-variant-numeric: tabular-nums; } .totals span { color: var(--quiet); font-size: 14px; }
+.departments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.departments [aria-pressed=true] { background: var(--main); border-color: var(--main); color: #fff; }
+.agent-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; }
+.agent-team { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-wrap: anywhere; }
+.agent-team[open] { grid-column: 1 / -1; }
+.agent-team summary { display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 16px 18px; border-radius: 12px; cursor: pointer; list-style: none; }
+.agent-team summary::-webkit-details-marker { display: none; } .agent-team[open] summary { height: auto; }
+.agent-team summary:hover { background: #f8fafc; }
+.agent-team h2 { font-size: 17px; } .agent-team h2::after { content: '\203a'; float: right; color: var(--quiet); } .agent-team[open] h2::after { transform: rotate(90deg); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--quiet); font-size: 14px; }
+.agent-team code { padding: 2px 7px; border-radius: 6px; background: #eef2f8; color: var(--main-dark); font: 13px ui-monospace, Menlo, Consolas, monospace; }
+.agent-team .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } .agent-team[open] .about { display: block; }
+.has { margin-top: auto; color: var(--quiet); font-size: 14px; }
+.members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 18px 28px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
+.members h3 { margin: 0 0 4px; font-size: 15px; } .members p { margin: 0 0 8px; color: var(--quiet); font-size: 14px; }
+.members ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; } .members li span { display: block; margin-top: 2px; color: var(--quiet); font-size: 14px; }
+
 details.past { margin-top: 12px; }
 details.past summary { cursor: pointer; color: var(--quiet); }
 .history { list-style: none; margin: 0; padding: 0; }
@@ -280,6 +302,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .row.still { flex-direction: column; align-items: stretch; gap: 10px; }
   .tasks { padding: 14px 16px 16px; } .tasks ul { grid-template-columns: 1fr; }
   .tasks li, .tasks label, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }
+  .totals { grid-template-columns: 1fr 1fr; } .departments button { min-height: 44px; }
   .grid, .halves { grid-template-columns: 1fr; }
   .halves { gap: 0; }
   .back { padding: 10px 0; margin-bottom: 0; }

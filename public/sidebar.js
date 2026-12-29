@@ -34,12 +34,14 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
     [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
   const add = el('button', { type: 'button', class: 'add', 'aria-label': 'Add someone', title: 'Add someone', popoverTargetElement: choices }, icon('add'));
-  choices.addEventListener('toggle', (event) => {
-    if (event.newState !== 'open') return;
+  // Beside the button, also when the menu scrolls a little under it, as a short phone does while it opens.
+  const place = () => {
     const box = add.getBoundingClientRect();
     choices.style.left = `${Math.min(box.left, innerWidth - choices.offsetWidth - 12)}px`;
     choices.style.top = `${box.bottom + 6}px`;
-  });
+    if (box.bottom < 0) choices.hidePopover();
+  };
+  choices.addEventListener('toggle', (event) => { if (event.newState === 'open') place(); });
 
   const fold = el('button', { type: 'button', class: 'fold', onclick: () => {
     if (phone.matches) { closeMenu(); return; }
@@ -62,7 +64,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'),
+    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
@@ -78,7 +80,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
   document.getElementById('shade').onclick = () => closeMenu();
   phone.addEventListener('change', () => { closeMenu(null); name(); });
-  side.addEventListener('scroll', () => choices.matches(':popover-open') && choices.hidePopover());
+  side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
   addEventListener('saved', refreshCounts);
   document.body.classList.add('ready');

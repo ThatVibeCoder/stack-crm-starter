@@ -1,0 +1,17 @@
+{
+ "example": true,
+ "departments": [
+  { "name": "Marketing", "teams": [
+   { "name": "Content Team", "command": "/content-team", "about": "Plans, writes and checks what goes out each week. Nothing is posted until a person says yes.", "skills": [], "members": [
+    { "name": "Writer", "about": "Turns one idea into a draft in the business's own voice.", "skills": [{ "name": "write-post", "about": "Writes one post from an idea or a note." }, { "name": "write-newsletter", "about": "Writes this week's newsletter." }] },
+    { "name": "Reviewer", "about": "Reads every draft fresh and says what to fix.", "skills": [{ "name": "check-draft", "about": "Checks facts, voice and links." }] } ] } ] },
+  { "name": "Sales", "teams": [
+   { "name": "Sales Team", "command": "/sales-team", "about": "Keeps every lead moving, from the first reply to the signed proposal.", "skills": [], "members": [
+    { "name": "Follow-up Writer", "about": "Drafts the next message for a lead who has gone quiet.", "skills": [{ "name": "follow-up", "about": "Writes one follow-up to send." }] },
+    { "name": "Proposal Writer", "about": "Turns call notes into a proposal.", "skills": [{ "name": "write-proposal", "about": "Writes the proposal, with the price left for a person." }] } ] } ] },
+  { "name": "Operations", "teams": [
+   { "name": "Build Team", "command": "/build-team", "about": "Changes this app. Every change goes through the checking line and the merging line.", "skills": [], "members": [
+    { "name": "Builder", "about": "Builds one piece on its own branch and tests it.", "skills": [{ "name": "build-piece", "about": "Builds and tests one small change." }] },
+    { "name": "Checker", "about": "Didn't build it. Tries to break it, then says PASS or FIX.", "skills": [{ "name": "check-piece", "about": "Checks one exact version." }] } ] } ] }
+ ]
+}

@@ -19,4 +19,8 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 5. Say what changed, who checked it and what wasn't checked. Going live, spending money, deleting, and changing who can see what need the owner's yes.
 ```
 
+**Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run `npm run teams -- ` and the path to the folder
+that holds the departments. It expects `department/team/member/skills/skill/SKILL.md`, and reads only names and descriptions. Everyone who can sign in sees them, so look through
+them first. After that, `npm start` keeps the page current on this computer, and the online copy catches up at the next publish.
+
 **Check it worked:** open a new chat in the company folder and ask "How do you change our CRM?" It should name both lines without being told.
