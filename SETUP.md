@@ -20,6 +20,9 @@ Run `npm start`, then `npm test` in a second window.
 Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,
 asks you to allow it, and deletes that sign-in when it ends.
 
+**Put only one copy of this app in a Cloudflare account.** Two copies have the same names there, so publishing a second one could
+replace the first. Setting it up for another business? Use a different Cloudflare account.
+
 ## 3. Choose your workers.dev name, then make two databases
 Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
 goes in every address you publish. To pick your own, select **Change** next to **Your subdomain**. If you already have a live
