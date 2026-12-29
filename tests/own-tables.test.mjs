@@ -85,6 +85,24 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
   assert.match(refused(table("name TEXT CHECK (name > 'It''s')")).found, /^name TEXT CHECK \(name > 'It''s'\)$/, 'it names the part that is wrong, word for word');
 });
 
+test('a new table without its own ENABLE ROW LEVEL SECURITY is refused, and the message has the line to add', async () => {
+  const [make, lock] = [(name) => `CREATE TABLE ${name} (${START});`, (name) => `ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY;`];
+  for (const [what, sql, open] of [
+    ['left out', make('own_zz_v'), 'own_zz_v'],
+    ['only in a comment', `${make('own_zz_v')} -- ${lock('own_zz_v')}`, 'own_zz_v'],
+    ['for a different table', make('own_zz_v') + lock('clients'), 'own_zz_v'],
+    ['two tables, one line', make('own_zz_v') + make('own_zz_w') + lock('own_zz_v'), 'own_zz_w'],
+  ]) for (const own of [true, false]) { // the owner's changes and the template's
+    const { found, instead } = refused(sql, [], own) ?? {};
+    assert.equal(found, `CREATE TABLE ${open}, without ENABLE ROW LEVEL SECURITY`, what);
+    assert.equal(instead, `Add this line to the same file: ${lock(open)}`, what);
+  }
+  assert.equal(takesAway(make('own_zz_v') + make('own_zz_w') + lock('own_zz_w') + lock('OWN_ZZ_V').toLowerCase()), undefined, 'each has its own');
+  const { status, output } = restoreCheck(appCopy({ '9998_own_zz_v.sql': make('own_zz_v') }), await fullCopyNow());
+  assert.equal(status, 1);
+  assert.match(output, /without ENABLE ROW LEVEL SECURITY" in it\. People outside the app might be able to read that table\. Add this line to the same file: ALTER TABLE own_zz_v ENABLE ROW LEVEL SECURITY;/);
+});
+
 test('ordinary tables and fields are allowed', () => {
   for (const sql of [table(''), table("kind TEXT NOT NULL DEFAULT 'a, (b' CHECK (kind IN ('a, (b', 'c')) UNIQUE, CONSTRAINT own_zz_one UNIQUE (kind, account_id)"),
     table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),
@@ -161,8 +179,8 @@ test('every kind of field on the list comes back exactly, and then it takes a ne
 });
 
 test('one table of theirs that points at another: listed in the order they are made, it comes back. The other way round is refused', async () => {
-  const plans = 'CREATE TABLE own_zz_plans (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL UNIQUE)';
-  const both = `${plans}; CREATE TABLE own_zz_jobs (${START}, plan_id TEXT NOT NULL REFERENCES own_zz_plans (id) ON DELETE CASCADE)`;
+  const plans = 'CREATE TABLE own_zz_plans (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL UNIQUE); ALTER TABLE own_zz_plans ENABLE ROW LEVEL SECURITY';
+  const both = `${plans}; CREATE TABLE own_zz_jobs (${START}, plan_id TEXT NOT NULL REFERENCES own_zz_plans (id) ON DELETE CASCADE); ALTER TABLE own_zz_jobs ENABLE ROW LEVEL SECURITY`;
   await thereAndBack(both, "INSERT INTO own_zz_plans VALUES ('b', 'acct-demo', 'Big'), ('a', 'acct-demo', 'Small'); INSERT INTO own_zz_jobs VALUES ('1', 'acct-demo', 'b'), ('2', 'acct-demo', 'a')", (db) => db.query("INSERT INTO own_zz_jobs VALUES ('3', 'acct-demo', 'a')"));
   const full = await fullCopyNow();
   const check = (tables) => restoreCheck(appCopy({ '9998_own_zz_v.sql': both }, { tables }), full);

@@ -17,8 +17,8 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/${isOwn(name) ? 'own-changes' : 'changes'}.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
-    const { found, instead } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name], isOwn(name)) ?? {};
-    if (instead) throw new Refusal(500, `${name} has "${found}" in it. A full copy with that in it might not load back in exactly, so it isn't allowed. ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
+    const { found, instead, why = 'A full copy with that in it might not load back in exactly, so it isn\'t allowed.' } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name], isOwn(name)) ?? {};
+    if (instead) throw new Refusal(500, `${name} has "${found}" in it. ${why} ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
     if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. docs/changing-the-app.md has an example that works. Nothing was changed.`);
   }
   // A full copy goes back in this order, and a table can only point at one that is there already.
@@ -128,6 +128,11 @@ export function refused(sql, also = [], own = true) {
     const part = badPart(table, brackets);
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
+  // Without this line, a database with its own web address, like Supabase, can show the table to people outside the app.
+  const tables = (pattern) => statements.map(({ plain }) => pattern.exec(plain)?.[1].toLowerCase()).filter(Boolean);
+  const locked = tables(whole(`ALTER TABLE (${NAME}) ENABLE ROW LEVEL SECURITY`));
+  const open = tables(NEW_TABLE).find((table) => !locked.includes(table));
+  if (open) return { found: `CREATE TABLE ${open}, without ENABLE ROW LEVEL SECURITY`, why: 'People outside the app might be able to read that table.', instead: `Add this line to the same file: ALTER TABLE ${open} ENABLE ROW LEVEL SECURITY;` };
   return undefined;
 }
 
