@@ -81,7 +81,7 @@ async function ask({ trusted = shipped, address = SUPABASE, host = SUPABASE, by 
     const { rows } = await db.query('SELECT 1 AS one');
     return { answer: rows[0].one, heard: server.seen.heard };
   } catch (error) {
-    return { refused: error.message, code: said.mock.calls[0]?.arguments[1], heard: server.seen.heard };
+    return { refused: error.message, code: String(said.mock.calls.find(({ arguments: [words] }) => /^Could not connect/.test(words))?.arguments[1]), heard: server.seen.heard };
   } finally {
     said.mock.restore();
     SUPABASE_CERTIFICATES.splice(0, Infinity, ...shipped);
