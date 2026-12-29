@@ -24,13 +24,14 @@
     const title = document.createElement('h1');
     title.textContent = 'Not open';
     const words = document.createElement('p');
-    words.textContent = navigator.onLine
+    const tell = () => { words.textContent = navigator.onLine
       ? "The app couldn't start. If it was just published, wait a minute, then try again."
-      : "You're offline, so the app couldn't start. Connect to the internet, then try again.";
+      : "You're offline, so the app couldn't start. Connect to the internet, then try again."; };
+    tell();
     const again = document.createElement('button');
     again.type = 'button';
     again.textContent = 'Try again';
-    again.addEventListener('click', () => location.reload());
+    again.addEventListener('click', () => { if (navigator.onLine) location.reload(); else tell(); });
     document.getElementById('main').replaceChildren(title, words, again);
   }
 

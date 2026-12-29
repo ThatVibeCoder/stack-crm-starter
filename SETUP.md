@@ -122,7 +122,7 @@ Use made-up people only.
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
-Only when every row in step 7 passed and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, and one owner has run them on real accounts, with made-up people only.
+Only when every row in step 7 passed (for TEST ZEBRA, that it's in practice) and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, and one owner has run them on real accounts, with made-up people only.
 **You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
 the real database's address, and to type the whole line `yes, change the real one`. Each publish runs every test first, which takes a few minutes. Red lines partway through are normal if it ends with `fail 0`. If `real:deploy` says this computer has another Cloudflare sign-in,
 run the command it shows you, then try again. You'll sign in again next time another project needs it. `real:db` also asks for the practice one, to check it had the changes first.
@@ -136,9 +136,9 @@ npm run real:deploy
 Then do steps 5 (parts 3 to 5) and 6 again for **client-board-real**. Choose **Cloudflare account** as its policy again and give it its own list of emails. Don't pick
 the practice policy from the menu: then anyone you add to practice later gets past the real login too. It gets its own, different AUD tag: in
 `wrangler.jsonc`, put it in place of `PASTE-REAL-AUD`. The team name is already filled in. Save to git, run
-`npm run real:deploy` again, and do the first five checks in step 7 on the real address.
+`npm run real:deploy` again, and do the first five checks in step 7 on the real address. Then check that TEST ZEBRA is **not** there.
 
-**Only now add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
+**Only when all of that passed, add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
 
 ## Looking after it
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then

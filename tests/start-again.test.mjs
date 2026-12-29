@@ -62,6 +62,15 @@ test('neither file arrives: there is still a link to try again', { skip }, async
   await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
 });
 
+test('the helper never answers: the page still shows, with the link', { skip }, async () => {
+  const page = await newWindow();
+  await page.goto(`${base}/made-up-login?as=owner`);
+  await page.locator('h1').waitFor();
+  await page.route('**/start-check.js', () => {}); // held forever
+  await page.goto(`${base}/?fresh=4#dashboard`, { waitUntil: 'commit' });
+  await page.getByRole('link', { name: 'Try again' }).waitFor();
+});
+
 test('nowhere to count the tries: it never reloads by itself', { skip }, async () => {
   const page = await newWindow();
   await page.goto(`${base}/made-up-login?as=owner`);
@@ -78,6 +87,8 @@ test('nowhere to count the tries: it never reloads by itself', { skip }, async (
 test('the internet drops while it waits: it says so, and stays on our page', { skip }, async () => {
   const { page } = await mixed('history.js', 1, OLD);
   await page.context().setOffline(true);
+  await page.getByText("You're offline").waitFor();
+  await page.getByRole('button', { name: 'Try again' }).click(); // still offline: our page stays
   await page.getByText("You're offline").waitFor();
   await page.context().setOffline(false);
   await page.getByRole('button', { name: 'Try again' }).click();
