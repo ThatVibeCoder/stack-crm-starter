@@ -241,7 +241,10 @@ function dataFor(db, user, today) {
   async function settleMonths(sql, now, client, before, { cameBack = false, planChanged = false } = {}) {
     const had = await sql('SELECT * FROM months WHERE account_id = $1 AND client_id = $2 ORDER BY starts_on COLLATE "C"', account, client.id);
     const matters = planChanged || cameBack || ['plan_id', 'status', 'start_date'].some((key) => before[key] !== client[key]);
-    const again = matters ? had.filter((month) => !month.touched && (month.starts_on >= today || month.set_up_on === today)) : [];
+    // Active again from a day still to come: the paused month they are in goes, so nothing is owed until then.
+    const startsLater = client.status === 'Active' && client.start_date > today;
+    const again = matters ? had.filter((month) => !month.touched && (month.starts_on >= today || month.set_up_on === today
+      || (startsLater && month.kind === 'paused' && month.ends_on >= today))) : [];
     if (again.length) {
       const ids = again.map((month) => month.id);
       await sql('DELETE FROM tasks WHERE account_id = $1 AND month_id = ANY ($2)', account, ids);
@@ -312,7 +315,7 @@ function dataFor(db, user, today) {
 
   // The client a month or a task belongs to. In Trash, nothing about them can change.
   async function clientOf(sql, clientId) {
-    const [client] = await sql('SELECT id, name FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL', clientId, account);
+    const [client] = await sql('SELECT id, name, end_date FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL', clientId, account);
     if (!client) throw new Refusal(409, 'This client was moved to Trash by someone else.', { gone: true });
     return client;
   }
@@ -330,6 +333,7 @@ function dataFor(db, user, today) {
       const client = await clientOf(sql, month.client_id);
       if (month.kind === 'paused' || month.kind === 'not recorded') throw new Refusal(400, `Nothing is owed for this month, because it is ${month.kind}.`);
       if (month.ends_on < today) throw new Refusal(400, 'That month is over. Add it to the month they are in now.');
+      if (client.end_date && client.end_date < today) throw new Refusal(400, `${client.name}'s last day has passed, so a new task wouldn't show. If they are staying, change their end date first.`);
       const [{ count, last }] = await sql('SELECT CAST(count(*) AS INTEGER) AS count, max(position) AS last FROM tasks WHERE month_id = $1 AND account_id = $2', month.id, account);
       const sent = await sql('SELECT name, removed FROM tasks WHERE month_id = $1 AND account_id = $2 AND starts_with(id, $3)', month.id, account, `${paste}-`);
       const here = sent.filter((task) => !task.removed).map((task) => task.name); // one taken off since then can be added again
@@ -372,6 +376,8 @@ function dataFor(db, user, today) {
   }
 
   const inWords = (items) => items.map(({ name, monthly }) => `${name} ${monthly}`).join(', ');
+  // A name can have a comma and a number in it, so two different lists can read the same in words.
+  const sameItems = (one, other) => one.length === other.length && one.every(({ name, monthly }, i) => name === other[i].name && monthly === other[i].monthly);
   const addItems = (sql, planId, items) => insert(sql, 'plan_items', items.map((item, i) => ({ id: crypto.randomUUID(), account_id: account, plan_id: planId, ...item, position: i + 1 })));
   async function nameIsFree(sql, name, id = '') {
     const [same] = await sql('SELECT id FROM plans WHERE account_id = $1 AND lower(name) = lower($2) AND id <> $3', account, name, id);
@@ -398,7 +404,7 @@ function dataFor(db, user, today) {
       const row = await findFresh(sql, 'plans', id, version);
       const had = (await itemsOf(sql, [id])).map(({ name, monthly }) => ({ name, monthly }));
       const changed = different(row, wanted) ?? {};
-      const newWork = items && inWords(items) !== inWords(had);
+      const newWork = items && !sameItems(items, had);
       if (!Object.keys(changed).length && !newWork) return { ...show(row), items: had };
       if (changed.name) await nameIsFree(sql, changed.name, id);
       const clients = await sql('SELECT * FROM clients WHERE account_id = $1 AND plan_id = $2 AND deleted_at IS NULL ORDER BY id', account, id);
