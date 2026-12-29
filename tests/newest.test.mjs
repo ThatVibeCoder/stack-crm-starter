@@ -169,6 +169,79 @@ test('a change by someone else, right after our own save, is still caught and sh
   assert.deepEqual(page.errors, []);
 });
 
+test('a save that got there but never answered: the warning shows, and nobody loses anything', { skip }, async () => {
+  const page = await open('owner', 'leads', WIDE);
+  const other = await open('staff', 'leads', WIDE);
+  const { id } = await clientWithLead(page, 'Gap Lost');
+  await page.route(`**/api/leads/${id}`, async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
+  const lists = await lateLists(page);
+  await drag(page, 'Gap Lost', 'Talking');
+  await page.getByText('Gap Lost went back to New.').waitFor();
+  await change(other, id, { next_step: 'Theirs' });
+  await card(page, 'Gap Lost').locator('.open').click();
+  await page.getByLabel('Where they came from').fill('Ours');
+  await save(page);
+  const warning = page.locator('dialog .warning');
+  await warning.getByText('Stage: Talking').waitFor();
+  await warning.getByText('Next step: Theirs').waitFor();
+  await warning.getByRole('button', { name: 'Keep mine and save' }).click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  lists.letGo();
+  const now = await lead(other, id);
+  assert.deepEqual([now.stage_id, now.next_step, now.source], ['stage-talking', 'Theirs', 'Ours']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('open a lead right after winning it, then its new client: both save, and nobody is blamed', { skip }, async () => {
+  const page = await open('owner', 'leads', WIDE);
+  const { id } = await api(page, 'POST', '/leads', { name: 'Gap Won', email: 'gapwon@example.com' });
+  await page.reload();
+  await card(page, 'Gap Won').locator('.open').click();
+  await page.getByLabel('Stage').selectOption({ label: 'Won' });
+  const lists = await lateLists(page);
+  await save(page);
+  await page.getByText('Gap Won is now a client too.').waitFor();
+  await card(page, 'Gap Won').locator('.open').click();
+  assert.equal(await page.getByLabel('Stage').inputValue(), 'stage-won');
+  await page.getByLabel('Where they came from').fill('After');
+  await save(page);
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  lists.letGo();
+  const now = await lead(page, id);
+  assert.deepEqual([now.stage_id, now.source], ['stage-won', 'After']);
+  await go(page, `client/${now.client_id}`);
+  await title(page, 'Gap Won');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Phone').fill('555-0101');
+  await save(page);
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(await blamed(page), 0);
+  assert.equal((await api(page, 'GET', '/clients')).find((one) => one.id === now.client_id).phone, '555-0101');
+  assert.deepEqual(page.errors, []);
+});
+
+test('Find was open while our own slow save ended: it opens what was saved', { skip }, async () => {
+  const page = await open('owner', 'leads', WIDE);
+  const { id } = await clientWithLead(page, 'Gap Find');
+  const slow = await late(page, `**/api/leads/${id}`, { method: 'PATCH', times: 1 });
+  await drag(page, 'Gap Find', 'Talking');
+  await slow.taken;
+  await page.keyboard.press('/');
+  await page.getByRole('combobox', { name: 'Find anyone' }).fill('gap find');
+  const found = page.getByRole('option', { name: /Lead/ });
+  await found.waitFor(); // it stopped waiting for the save, so this list is from before it
+  slow.letGo();
+  await page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
+  await found.click();
+  assert.equal(await page.getByLabel('Stage').inputValue(), 'stage-talking');
+  await page.getByLabel('Where they came from').fill('Found');
+  await save(page);
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(await blamed(page), 0);
+  assert.equal((await lead(page, id)).source, 'Found');
+  assert.deepEqual(page.errors, []);
+});
+
 async function trashed(page, ...names) {
   const ids = [];
   for (const name of names) {
@@ -227,5 +300,24 @@ test('pressing Restore again during our own slow one blames nobody', { skip }, a
   letGo();
   await row(page, 'Bin Twice').waitFor({ state: 'detached' });
   assert.equal(await blamed(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('trash a lead and restore it ourselves: it opens and saves like before', { skip }, async () => {
+  const page = await open('owner', 'leads', WIDE);
+  const { id } = await clientWithLead(page, 'Bin Back');
+  await card(page, 'Bin Back').locator('.open').click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
+  await card(page, 'Bin Back').waitFor({ state: 'detached' });
+  await go(page, 'trash');
+  await row(page, 'Bin Back').getByRole('button', { name: 'Restore' }).click();
+  await row(page, 'Bin Back').waitFor({ state: 'detached' });
+  await go(page, 'leads');
+  await card(page, 'Bin Back').locator('.open').click();
+  await page.getByLabel('Where they came from').fill('Back');
+  await save(page);
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(await blamed(page), 0);
+  assert.equal((await lead(page, id)).source, 'Back');
   assert.deepEqual(page.errors, []);
 });
