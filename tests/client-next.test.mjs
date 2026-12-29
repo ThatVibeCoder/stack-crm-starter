@@ -142,6 +142,26 @@ test('the history: a failed load can be tried again, quick saves all show, and o
   assert.ok(await past.locator('li').count() >= 63, 'the older lines stay open');
 });
 
+test('the history: pressing Show older while the page is catching up keeps your place', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  const { id } = await api(page, 'POST', '/clients', { name: 'Place Pat' });
+  for (let i = 0; i < 60; i++) await patch(page, 'clients', id, { phone: `555-${1000 + i}` });
+  await go(page, `client/${id}`);
+  const past = page.getByRole('region', { name: 'History' });
+  const older = past.getByRole('button', { name: 'Show older' });
+  await older.waitFor();
+  await patch(page, 'clients', id, { service: 'By someone else' });
+  await page.route('**/api/history*', async (route) => { await new Promise((done) => setTimeout(done, 600)); await route.continue(); });
+  const asked = page.waitForRequest('**/api/history*');
+  await comeBack(page);
+  await asked; // the new list is on its way, and the old one is still on screen
+  await older.click();
+  await past.locator('ins', { hasText: 'By someone else' }).waitFor(); // the new list is in
+  await page.unrouteAll({ behavior: 'wait' });
+  assert.ok(await past.locator('li').count() >= 61, 'the older lines are there');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'LI');
+});
+
 test('planning a step picks the lead still being worked on, not the finished one', { skip }, async () => {
   const page = await open('owner', 'clients');
   const email = 'two.jobs@example.com';

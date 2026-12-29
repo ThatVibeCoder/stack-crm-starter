@@ -77,9 +77,12 @@ export function keepFocus(box, redraw) {
   const on = box.contains(document.activeElement) ? document.activeElement : null;
   const id = on?.closest('[data-id]')?.dataset.id;
   const label = on?.textContent;
+  const line = on?.dataset.line; // a line of history, where "Show older" leaves the keyboard
   redraw();
   if (!on || document.activeElement === on) return;
   if (on.isConnected) { on.focus({ preventScroll: true }); return; }
+  const sameLine = line && box.querySelector(`[data-line="${line}"]`);
+  if (sameLine) { sameLine.tabIndex = -1; sameLine.focus({ preventScroll: true }); return; }
   const person = id && [...box.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id);
   const same = id ? (person?.matches('button, a') ? person : person?.querySelector('button, a')) : [...box.querySelectorAll('button, a')].find((node) => node.textContent === label);
   (same ?? document.getElementById('main')).focus({ preventScroll: true }); // what they were on is gone, so stay on this screen
