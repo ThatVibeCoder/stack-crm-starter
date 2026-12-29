@@ -100,6 +100,8 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
   Publishing asks for the address only the first time, or after you've run a database command. If you have a new database, or
   changed its password, or you're on another computer, run `npm run real:new-address` instead. When you paste an address, it shows
   the business, the number of clients and the last change in that database. Check they're yours before you type the yes.
+  This folder only remembers the last database it published with itself. If you moved the app from another computer since, an
+  old address would still be accepted here, so those details are what tells you.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
