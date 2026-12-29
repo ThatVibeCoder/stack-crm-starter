@@ -118,3 +118,10 @@ export async function portIsFree(port) {
   });
   return !(await Promise.all([knock('127.0.0.1'), knock('::1')])).includes(true);
 }
+
+// Many people type just "yes" when it asks for a whole line. Ask for the rest once, so they don't have to start over.
+export async function typedWhole(ask, line) {
+  let answer = (await ask(`To go ahead, type: ${line}\n> `)).trim().toLowerCase();
+  if (/^y(es)?[.!]?$/.test(answer)) answer = (await ask(`Almost. Type the whole line: ${line}\n> `)).trim().toLowerCase();
+  return answer === line;
+}
