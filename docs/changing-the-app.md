@@ -32,23 +32,23 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - Something the owner decided goes in NOTES.md, with the reason.
 
 ## A table of your own that works
-Put it in a file like `migrations/9001_own_months.sql`, and add that name to `OWN_CHANGES` in `src/own-changes.js`. The table's name goes in `OWN_TABLES` there. This one keeps what each client is owed each month.
+Put it in a file like `migrations/9001_own_calls.sql`, and add that name to `OWN_CHANGES` in `src/own-changes.js`. The table's name goes in `OWN_TABLES` there. This one keeps the calls you have with each client, one row for each client and day.
 
 ```sql
-CREATE TABLE own_months (
+CREATE TABLE own_calls (
   id TEXT PRIMARY KEY, -- the app fills it in with crypto.randomUUID(), as it does for clients
   account_id TEXT NOT NULL REFERENCES accounts (id),
   client_id TEXT NOT NULL,
-  month TEXT NOT NULL, -- like 2027-03
-  owed INTEGER NOT NULL DEFAULT 0 CHECK (owed >= 0),
-  done INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
-  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+  day TEXT NOT NULL, -- like 2027-03-15
+  minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0),
+  about TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned', 'done')),
   made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (client_id, month),
+  UNIQUE (client_id, day),
   -- Only a client of the same business. Deleting the client forever deletes these too.
   FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE CASCADE
 );
-ALTER TABLE own_months ENABLE ROW LEVEL SECURITY;
+ALTER TABLE own_calls ENABLE ROW LEVEL SECURITY;
 ```
 
 A full copy has to load back in exactly, so the scripts allow only what is known to do that, and refuse the rest before anything changes:

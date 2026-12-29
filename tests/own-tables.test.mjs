@@ -171,12 +171,12 @@ async function thereAndBack(sql, fill, work) {
 
 test('the example in the guide: allowed, copied, restored, and then it takes a new row', async () => {
   const [, example] = /```sql\n(.*?)```/s.exec(readFileSync(`${ROOT}docs/changing-the-app.md`, 'utf8').replaceAll('\r', ''));
-  await thereAndBack(example.replaceAll('own_months', 'own_zz_months'), "INSERT INTO own_zz_months (id, account_id, client_id, month, owed, done, made_at) VALUES ('b', 'acct-demo', 'client-1', '2027-03', 8, 5, '2026-12-28 19:00:00.123456-05'), ('a', 'acct-demo', 'client-2', '2027-03', 4, 4, now())", async (db) => {
-    const add = (id, month) => db.query("INSERT INTO own_zz_months (id, account_id, client_id, month) VALUES ($1, 'acct-demo', 'client-1', $2)", [id, month]);
-    await add(crypto.randomUUID(), '2027-04');
-    await assert.rejects(add(crypto.randomUUID(), '2027-03'), { code: '23505' }, 'its rules came along too');
+  await thereAndBack(example.replaceAll('own_calls', 'own_zz_calls'), "INSERT INTO own_zz_calls (id, account_id, client_id, day, minutes, about, state, made_at) VALUES ('b', 'acct-demo', 'client-1', '2027-03-15', 30, 'It''s about spring', 'done', '2026-12-28 19:00:00.123456-05'), ('a', 'acct-demo', 'client-2', '2027-03-15', 0, '', 'planned', now())", async (db) => {
+    const add = (id, day) => db.query("INSERT INTO own_zz_calls (id, account_id, client_id, day) VALUES ($1, 'acct-demo', 'client-1', $2)", [id, day]);
+    await add(crypto.randomUUID(), '2027-03-16');
+    await assert.rejects(add(crypto.randomUUID(), '2027-03-15'), { code: '23505' }, 'its rules came along too');
     await db.query("UPDATE leads SET client_id = NULL; DELETE FROM clients WHERE id = 'client-1'");
-    assert.equal((await db.query('SELECT * FROM own_zz_months')).rows.length, 1, 'deleting a client takes theirs along');
+    assert.equal((await db.query('SELECT * FROM own_zz_calls')).rows.length, 1, 'deleting a client takes theirs along');
   });
 });
 

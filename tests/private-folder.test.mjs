@@ -100,7 +100,7 @@ test('it is never saved inside the app\'s folder, not even through a shortcut', 
 test('nothing else in the scripts writes real clients anywhere', () => {
   const online = readFileSync(`${ROOT}scripts/online.mjs`, 'utf8');
   const restore = readFileSync(`${ROOT}scripts/restore-check.mjs`, 'utf8');
-  assert.deepEqual(online.match(/writeFileSync\(.*/g), ["writeFileSync(`${NOTES}${note}`, '');", 'writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, seen }));']);
+  assert.deepEqual(online.match(/writeFileSync\(.*/g), ["writeFileSync(`${NOTES}${note}`, '');", 'writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, hyperdrive: hyperdrive?.id, seen }));']);
   assert.doesNotMatch(restore, /writeFileSync/);
   for (const text of [online, restore]) assert.match(text, /keepPrivate\(/);
 });
