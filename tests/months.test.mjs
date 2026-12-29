@@ -414,6 +414,25 @@ test('delete forever takes the months, the tasks and their words in the history,
   assert.deepEqual([(await rows('SELECT id FROM months')).length, (await rows('SELECT id FROM tasks')).length], [0, 0]);
 });
 
+test('a date that is cleared while a month is running never stops the page from opening', async () => {
+  const { id } = await newClient('2027-01-15', { end_date: '2027-06-14' });
+  assert.deepEqual([(await see('2027-01-20', id)).month.number, (await see('2027-01-20', id)).month.of], [1, 5]);
+  await save('2027-01-20', id, { start_date: '' });
+  const one = await see('2027-01-20', id);
+  assert.deepEqual([one.month.number, one.month.of, one.month.owed], [1, null, 3], 'the month stays, without "of how many"');
+  // Every mix of missing dates and plan, on days in the month, after it and after the end.
+  const [{ plan_id: planId }] = await rows('SELECT plan_id FROM clients WHERE id = $1', id);
+  for (const start of ['', '2027-01-15']) for (const end of ['', '2027-01-25', '2027-06-14']) for (const plan_id of ['', planId]) for (const status of ['Active', 'Paused']) {
+    await save('2027-01-21', id, { start_date: start, end_date: end, plan_id, status });
+    for (const day of ['2027-01-21', '2027-02-20', '2027-07-01']) {
+      const mine = await see(day, id);
+      assert.ok(mine.state, `${start} ${end} ${plan_id} ${status} ${day}`);
+      if (!start && mine.month) assert.equal(mine.month.of, null);
+    }
+    await open('2027-01-21');
+  }
+});
+
 test('the start date changed later: opened months stay, and the next one ends where the new dates say', async () => {
   const { id } = await newClient('2027-01-15');
   await save('2027-01-20', id, { start_date: '2027-01-01' });

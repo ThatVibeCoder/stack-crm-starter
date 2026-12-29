@@ -96,7 +96,7 @@ export function summary(client, months, tasks, today) {
           : under ? 'under pace' : 'on pace';
   // Which month of how many. If the start date changed since this month was made, it may count from another day, so only when its
   // number and its last day are still what the dates say. A part month can begin later than they say, and that is fine.
-  const says = client.end_date && client.start_date <= now.starts_on && monthOn(client.start_date, now.starts_on);
+  const says = client.end_date && client.start_date && client.start_date <= now.starts_on && monthOn(client.start_date, now.starts_on);
   const sameCount = says && says.number === now.number && says.ends_on === addDays(now.starts_on, length - 1); // `length` is from before an end date cut it
   const kinds = [...new Set(list.map((task) => task.item))];
   return {
