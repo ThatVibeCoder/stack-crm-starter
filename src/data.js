@@ -291,7 +291,7 @@ function dataFor(db, user, today) {
     const [lists] = await read(`SELECT
       ${all(`SELECT * FROM clients WHERE account_id = $1 AND id IN (${theirs})`)} AS clients,
       ${all('SELECT id, name FROM plans WHERE account_id = $1')} AS plans,
-      ${all('SELECT id, name FROM team WHERE account_id = $1')} AS team,
+      ${all('SELECT id, name, active FROM team WHERE account_id = $1')} AS team,
       ${all(`SELECT * FROM months WHERE account_id = $1 AND client_id IN (${theirs})`)} AS months,
       ${all(`SELECT tasks.id, tasks.client_id, tasks.month_id, tasks.item, tasks.name, tasks.position, tasks.done_on, tasks.done_by, tasks.version FROM tasks
         JOIN months ON months.id = tasks.month_id WHERE tasks.account_id = $1 AND tasks.client_id IN (${theirs}) AND tasks.removed = 0
@@ -308,6 +308,7 @@ function dataFor(db, user, today) {
       clients: inOrder(found.clients.map((client) => ({
         id: client.id, name: client.name, business: client.business, status: client.status, start_date: client.start_date, end_date: client.end_date,
         plan: nameOf(found.plans, client.plan_id), looked_after_by: nameOf(found.team, client.looked_after_by), is_mine: client.looked_after_by === user.id,
+        needs_someone: found.team.some((one) => one.id === client.looked_after_by && !one.active), // turned off under Team
         ...summary(client, months.get(client.id) ?? [], tasks.get(client.id) ?? [], today),
       }))),
     };
