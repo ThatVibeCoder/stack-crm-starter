@@ -19,6 +19,13 @@ test('the mark moves with every change to this business, even one made straight 
     await moved('a change straight in the database');
     await app.db.query('DELETE FROM leads WHERE id = $1', [lead.id]);
     await moved('a row that is gone');
+    const older = (await app.owner.post('/leads', { name: 'Written First' })).body;
+    await app.owner.post('/leads', { name: 'Written Last' });
+    was = await mark();
+    await app.db.query('UPDATE leads SET name = name WHERE id = $1', [older.id]);
+    await moved('a row that is not the newest');
+    await app.db.query("UPDATE team SET name = name WHERE role = 'owner'");
+    await same('the team list, which staff may not see');
     await app.db.query(OTHER_BUSINESS);
     await same('another business');
     assert.equal((await app.raw('/api/latest')).status, 401, 'signed out');

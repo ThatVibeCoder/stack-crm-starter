@@ -8,20 +8,22 @@ const FIVE_MINUTES = 300_000;
 
 export function watch(onChange) {
   let seen;
+  let missed = false; // an answer never came, so something may have changed without us knowing
   let touched = Date.now();
   for (const kind of ['pointermove', 'keydown', 'focus']) addEventListener(kind, () => { touched = Date.now(); }, { passive: true });
   const look = async () => {
     try {
       if (!document.hidden) {
         const { mark } = await get('/latest');
-        const moved = seen !== undefined && mark !== seen;
-        if (moved) await onChange();
+        if (missed || (seen !== undefined && mark !== seen)) await onChange();
         seen = mark; // after the refresh, so one that failed is tried again
+        missed = false;
       }
     } catch (error) {
-      if (error.status === 401) return; // signed out: the next thing they press says so
+      if (error.status === 401 || error.status === 403) return; // signed out, or off the team: the next thing they press says so
+      missed = true;
     }
-    setTimeout(look, Date.now() - touched > FIVE_MINUTES ? RESTING : OFTEN);
+    setTimeout(look, missed || Date.now() - touched > FIVE_MINUTES ? RESTING : OFTEN);
   };
   look();
 }

@@ -655,10 +655,11 @@ function dataFor(db, user, today) {
 
   // For Settings, which is the owner's. Only copies made in the app are here, not backups made in a Terminal.
   // One short mark that is different after any change to this business's rows, even one made straight in the database. The screens ask
-  // for it every few seconds, and fetch their lists again only when it moves. Postgres stamps each row it writes (xmin), and the
-  // count catches a row that is gone. It's scrambled, so it says nothing about what changed.
+  // for it every few seconds, and fetch their lists again only when it moves. Postgres stamps each row it writes (xmin). The sum
+  // moves whichever row that was, and the count catches a row that is gone. It's scrambled, and leaves the team list out, so it
+  // tells staff nothing.
   async function latest() {
-    const marks = TABLES.filter((name) => name !== 'activity').map((name) => `(SELECT count(*) || '-' || coalesce(max(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1)`);
+    const marks = TABLES.filter((name) => !['activity', 'team'].includes(name)).map((name) => `(SELECT count(*) || '-' || coalesce(sum(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1)`);
     const [row] = await read(`SELECT md5(concat_ws(' ', ${marks.join(', ')})) AS mark`, account);
     return row;
   }
