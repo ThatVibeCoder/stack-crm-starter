@@ -8,5 +8,6 @@ import { OWN_CHANGES } from './own-changes.js';
 export const CHANGES = [
   '0001_start.sql',
   '0002_next_steps_and_phone.sql',
+  '0003_monthly_tasks.sql',
   ...OWN_CHANGES,
 ];

@@ -16,6 +16,15 @@ const ROUTES = [
   ['PATCH', '/api/leads/:id', ({ data, id, body }) => data.saveLead(id, body)],
   ['POST', '/api/leads/:id/finish-step', ({ data, id, body }) => data.finishStep('leads', id, body)],
 
+  ['GET', '/api/months', ({ data }) => data.listMonths()],
+  ['POST', '/api/months/open', ({ data }) => data.openMonths()],
+  ['POST', '/api/months/:id/tasks', ({ data, id, body }) => data.addTasks(id, body)],
+  ['PATCH', '/api/tasks/:id', ({ data, id, body }) => data.saveTask(id, body)],
+  ['GET', '/api/plans', ({ data }) => data.listPlans()],
+  ['POST', '/api/plans', ({ data, body }) => data.addPlan(body)],
+  ['PATCH', '/api/plans/:id', ({ data, id, body }) => data.savePlan(id, body)],
+  ['GET', '/api/people', ({ data }) => data.listPeople()],
+
   ['GET', '/api/trash', ({ data }) => data.listTrash()],
   ['POST', '/api/trash/empty', ({ data, body }) => data.emptyTrash(body)],
   ['POST', '/api/clients/:id/trash', ({ data, id, body }) => data.moveToTrash('clients', id, body)],

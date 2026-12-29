@@ -1,5 +1,5 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, el, keepKeyboard, leaveDialog, openDialog, toast } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
@@ -11,8 +11,24 @@ const CLIENT_FIELDS = [
   ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'],
   ['website', 'Website'], ['service', 'Service'],
   ['status', 'Status', 'select', { options: ['Active', 'Paused', 'Past'] }], ['start_date', 'Start date', 'date'],
-  ['renewal_date', 'Renewal date', 'date'], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
+  ['renewal_date', 'Renewal date', 'date'], ['end_date', 'End date', 'date'],
+  ['plan_id', 'Plan', 'select', { options: [], none: 'No plan', from: '/plans' }], ['looked_after_by', 'Who looks after them', 'select', { options: [], none: 'Nobody yet', from: '/people' }],
+  ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
+
+// Choices that live on the server. The form opens at once, and these fill in a moment later.
+async function fillChoices(select, { none, from }, now) {
+  const put = (rows, words) => select.replaceChildren(el('option', { value: '' }, none), ...rows.map(({ id, name }) => el('option', { value: id }, name)),
+    ...now && !rows.some(({ id }) => id === now) ? [el('option', { value: now }, words)] : []);
+  const keep = (redraw) => { const { value } = select; redraw(); select.value = value; };
+  put([], 'Opening...');
+  select.value = now;
+  try {
+    const rows = await get(from);
+    // A plan that isn't offered any more, or someone who left, stays only for whoever has it now.
+    keep(() => put(rows.filter((row) => row.active !== 0 || row.id === now), 'Not on the team any more'));
+  } catch { keep(() => put([], "Couldn't load the list")); }
+}
 const LEAD_FIELDS = (stages, isNew) => [
   ['name', 'Name', 'text', { required: true }], ['email', 'Email', 'email'],
   // A new lead can't start as won: winning it is what makes the client.
@@ -67,6 +83,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     if (type === 'select') inputs[key] = el('select', props, options.options.map((choice) => { const [value, words] = [choice].flat(); return el('option', { value }, words ?? value); }));
     else if (type === 'textarea') inputs[key] = el('textarea', { ...props, rows: 4 });
     else inputs[key] = el('input', { ...props, type, min: type === 'number' ? 0 : null, step: type === 'number' ? '0.01' : null });
+    if (options.from) { fillChoices(inputs[key], options, record[key] ?? ''); return el('label', {}, el('span', {}, label), inputs[key]); }
     inputs[key].value = record[key] ?? (key === 'value' ? 0 : key === 'status' ? 'Active' : key === 'stage_id' ? stages.find((stage) => stage.kind === 'open').id : '');
     return el('label', { class: options.wide ? 'wide' : '' }, el('span', {}, label), inputs[key]);
   }));
@@ -78,8 +95,51 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   // If they closed this form and opened another while it was saving, leave the other one alone.
   const close = () => { if (form.isConnected) closeDialog(); };
 
+  // These take a month out of the count, and changing it back doesn't bring that month back. So each one asks first.
+  let sure = false;
+  const STOPS = "This month will stop counting, so it can't show as behind, even if you change this back.";
+  // The month they are in, if it still counts and has work left.
+  const unfinished = async () => {
+    const month = (await get('/months')).clients.find((client) => client.id === record.id)?.month;
+    return month?.kind === 'full' && month.done < month.owed && month;
+  };
+  const left = (month) => `They have ${month.owed - month.done} of ${month.owed} tasks left this month.`;
+  async function question() {
+    if (table !== 'clients' || isNew || !record.plan_id || base.status === 'Past' || sure) return undefined;
+    const { status, end_date: end } = changes();
+    const back = (key) => () => { inputs[key].value = base[key]; inputs[key].focus(); };
+    if (end && end < today()) return [`Did ${record.name} end on ${day(end)}?`, `That day has already passed. ${STOPS.replace('This month', 'The month it falls in')}`, 'Yes, save it', 'Change the date', back('end_date')];
+    if (status === 'Paused' && base.status === 'Active') return [`Pause ${record.name}?`, `${STOPS} Months after it owe nothing until they are active again.`, 'Pause them', 'Keep them active', back('status')];
+    const month = status === 'Past' && await unfinished();
+    if (month) return [`Mark ${record.name} as past?`, `${left(month)} ${STOPS}`, 'Mark them as past', `Keep them ${base.status.toLowerCase()}`, back('status')];
+    return undefined;
+  }
+  function askFirst([title, words, yes, no, onNo], onYes) {
+    warning.replaceChildren(el('strong', {}, title), el('p', {}, words), el('div', { class: 'actions' },
+      button(yes, async () => { sure = true; try { await onYes(); } finally { sure = false; } }), button(no, () => { warning.hidden = true; onNo(); })));
+    warning.hidden = false;
+    warning.scrollIntoView({ block: 'nearest' });
+    warning.querySelector('button').focus({ preventScroll: true });
+  }
+  async function toTrash() {
+    if (table === 'clients' && record.plan_id && !sure) {
+      const month = await unfinished();
+      if (month) {
+        askFirst([`Move ${record.name} to Trash?`, `${left(month)} ${STOPS.replace('change this back', 'restore them')}`, 'Move them to Trash', 'Keep them', () => submit.focus()], toTrash);
+        return;
+      }
+    }
+    await post(`/${table}/${record.id}/trash`, { version: base.version });
+    close();
+    toast(`${record.name} is in Trash. You can restore it there.`);
+    await catchUpAfterSave(() => onSaved(null));
+    keepKeyboard();
+  }
+
   async function save(retry = true) {
     warning.hidden = true;
+    const asks = await question();
+    if (asks) { askFirst(asks, save); return; }
     const before = base;
     try {
       const saved = isNew
@@ -97,11 +157,12 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     }
   }
 
+  const nameOf = (key, now) => (key === 'stage_id' ? stageOf(now).name : inputs[key].tagName === 'SELECT' ? [...inputs[key].options].find((option) => option.value === now[key])?.text ?? 'Someone or something new' : now[key]);
   function showConflict(error, differences) {
     warning.replaceChildren(
       el('strong', {}, error.message),
       el('p', {}, 'What is saved now:'),
-      el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${(key === 'stage_id' ? stageOf(error.current).name : error.current[key]) || 'empty'}`))),
+      el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${nameOf(key, error.current) || 'empty'}`))),
       el('div', { class: 'actions' },
         button('Use the saved version', () => openForm(table, error.current, { stages, onSaved, just, title, say })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
@@ -120,13 +181,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
-    !isNew && !just && button('Move to Trash', async () => {
-      await post(`/${table}/${record.id}/trash`, { version: base.version });
-      close();
-      toast(`${record.name} is in Trash. You can restore it there.`);
-      await catchUpAfterSave(() => onSaved(null));
-      keepKeyboard();
-    }, 'danger-text'),
+    !isNew && !just && button('Move to Trash', toTrash, 'danger-text'),
     el('span', { class: 'push' }), submit));
 
   const past = !isNew && !just && el('details', { class: 'past', ontoggle: (event) => {

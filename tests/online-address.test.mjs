@@ -18,14 +18,13 @@ test('publishing again needs no address, and asks for it whenever the database c
   await checked();
   const again = await publish();
   assert.equal(again.status, 0, again.output);
-  assert.deepEqual(again.commands, ['whoami', 'login', 'whoami', 'secret', 'deploy', 'logout']);
-  assert.match(readFileSync(log, 'utf8'), /^secret list --env practice$/m);
+  assert.deepEqual(again.commands, ['whoami', 'login', 'whoami', 'auth', 'auth', 'deploy', 'logout']);
   assert.doesNotMatch(readFileSync(log, 'utf8'), /secret put/);
   assert.match(again.output, /Nothing to paste/);
 
   await asks('Cloudflare has no address', { NO_ADDRESS: '1' });
   await asks('another Cloudflare account', { NO_APP: '1' });
-  const broken = await publish({ FAIL: 'secret list' });
+  const broken = await publish({ FAIL: 'auth' });
   assert.equal(broken.status, 1);
   assert.doesNotMatch(broken.output, /Paste/, 'any other trouble at Cloudflare just stops');
   assert.ok(!broken.commands.includes('deploy'));
@@ -110,7 +109,7 @@ test('two windows: one that started earlier can\'t undo what the later one said'
     return { later, earlier: await earlier };
   };
   assert.equal((await online(['practice', 'deploy'])).status, 0);
-  const plain = await meanwhile('secret', noAddress, { FAIL: 'login' });
+  const plain = await meanwhile('auth', noAddress, { FAIL: 'login' });
   assert.deepEqual([plain.earlier.status, plain.later.status], [0, 1], plain.earlier.output);
   assert.match((await online(['practice', 'deploy'], noAddress)).output, /Paste the practice database's address/);
 

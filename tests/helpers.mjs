@@ -41,13 +41,15 @@ export async function newDatabase(copy, madeUpData) {
   return startDatabase({ from });
 }
 
-export async function openApp({ folder = 'practice', entry = 'index.js', vars = {}, madeUpData = true, certs = () => Response.json({ keys: [publicKey] }) } = {}) {
+// `hyperdrive`: it reaches the database through Cloudflare's Hyperdrive, as a published app with a Supabase address does.
+export async function openApp({ hyperdrive = false, folder = 'practice', entry = 'index.js', vars = {}, madeUpData = true, certs = () => Response.json({ keys: [publicKey] }) } = {}) {
   const database = await newDatabase(vars.COPY ?? 'practice', madeUpData);
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: [{ type: 'ESModule', path: 'app.js', contents: readFileSync(`${ROOT}.tmp/${folder}/${entry}`, 'utf8') }],
     compatibilityDate: '2026-12-01',
     compatibilityFlags: ['nodejs_compat'],
-    bindings: { COPY: 'practice', TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, DATABASE_URL: database.url, ...vars },
+    bindings: { COPY: 'practice', TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, ...(!hyperdrive && { DATABASE_URL: database.url }), ...vars },
+    ...(hyperdrive && { hyperdrives: { HYPERDRIVE: database.url.replace('//postgres@', '//postgres:made-up@') } }),
     serviceBindings: { ASSETS: () => new Response('a page') },
     outboundService: (request) => (request.url === `${TEAM}/cdn-cgi/access/certs` ? certs() : new Response('no', { status: 500 })),
   }));

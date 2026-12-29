@@ -154,7 +154,7 @@ dialog::backdrop { background: rgb(28 37 54 / .4); }
 .form-end.stay { position: sticky; bottom: 0; margin: 14px -22px 0; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--line); }
 .push { flex: 1; }
 .warning { background: var(--bad-pale); border: 1px solid #ecc9c6; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; overflow-wrap: anywhere; }
-.warning p { margin: 6px 0 0; } .warning ul { margin: 2px 0 10px; padding-left: 20px; }
+.warning p { margin: 6px 0 0; } .warning p + .actions { margin-top: 10px; } .warning ul { margin: 2px 0 10px; padding-left: 20px; }
 .preview { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 input[type=file] { margin-bottom: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -190,6 +190,55 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .worth { font-size: 14px; font-variant-numeric: tabular-nums; }
 .panel .history li { padding-inline: 0; } .panel .history li:first-child { padding-top: 0; } .panel .history li:last-child { padding-bottom: 0; border-bottom: 0; }
 
+/* This month */
+.whose { margin: 22px 0 10px; }
+.month h3, dialog h3 { font-size: 14px; margin: 0; }
+.their-month { position: relative; display: grid; grid-template-columns: 1.2fr 1.5fr 1.8fr .9fr 128px; gap: 18px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #e9edf3; }
+.their-month:last-child { border-bottom: 0; }
+.their-month:hover { background: #f8fafc; }
+.their-month > div { min-width: 0; overflow-wrap: anywhere; }
+.their-month > div > span { display: block; color: var(--quiet); font-size: 14px; }
+.name button { min-height: 0; padding: 0; border: 0; background: none; font-weight: 600; text-align: left; white-space: normal; }
+.name button::after { content: ""; position: absolute; inset: 0; } /* the whole row opens it */
+.name button:focus-visible { outline: none; } .name button:focus-visible::after { outline: 2px solid var(--main); outline-offset: -3px; }
+.dates, .day { white-space: nowrap; } .their-month .day { display: inline; color: inherit; font-size: inherit; }
+.last { font-weight: 400; color: #8a5d18; white-space: nowrap; }
+.count { display: flex; justify-content: space-between; gap: 8px; }
+.count em { font-style: normal; font-size: 14px; }
+.work b { font-weight: 400; color: var(--bad); }
+.track { position: relative; height: 8px; margin: 5px 0 4px; border-radius: 4px; background: #e3e8f0; }
+.fill { height: 8px; border-radius: 4px; background: var(--main); } .their-month.good .fill { background: var(--green); }
+.track i { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
+.state { justify-self: start; padding: 3px 9px; border-radius: 6px; background: #eef2f8; color: var(--quiet); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.state.late { background: var(--bad-pale); color: var(--bad); } .state.good { background: #e9f4ec; color: #2c6440; }
+.who-looks i { display: none; } .who-looks .last { white-space: normal; }
+/* Five columns only where they fit: on a phone, or beside an open menu, each client is a small stack. */
+.month .list { container-type: inline-size; }
+@container (max-width: 730px) {
+  .their-month { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 14px 16px; }
+  .their-month > :is(.when-in, .work, .who-looks) { grid-column: 1 / -1; } .their-month > div:empty { display: none; }
+  .who-looks { color: var(--quiet); font-size: 14px; } .who-looks i { display: inline; font-style: normal; } .their-month > .who-looks > span { display: inline; } .who-looks > span::before { content: '· '; }
+  .their-month > .state { grid-row: 1; grid-column: 2; align-self: start; }
+}
+.key { margin: 12px 2px 0; font-size: 14px; }
+.tasks { padding: 14px 18px 16px; border-bottom: 1px solid #e9edf3; background: #f8fafc; }
+.tasks:last-child { border-bottom: 0; }
+.tasks ul { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; margin: 4px 0 12px; padding: 0; }
+.tasks li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 38px; }
+.tasks label { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 38px; overflow-wrap: anywhere; cursor: pointer; }
+input[type=checkbox] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--main); }
+.tasks li button { padding: 4px 8px; font-size: 14px; }
+.gone { color: var(--quiet); }
+.tasks .actions { flex-wrap: wrap; gap: 8px 14px; }
+.start p { margin-bottom: 12px; }
+p.problem { color: var(--bad); }
+.will-add { margin: 0 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
+#new-tasks { margin: 6px 0 12px; }
+.plan-items { display: grid; gap: 8px; margin: 8px 0 10px; }
+.plan-items > div { display: grid; grid-template-columns: 1fr 90px auto; gap: 8px; }
+form h3 { margin-top: 18px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 16px 0 8px; cursor: pointer; }
+
 details.past { margin-top: 12px; }
 details.past summary { cursor: pointer; color: var(--quiet); }
 .history { list-style: none; margin: 0; padding: 0; }
@@ -216,7 +265,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #top .names { padding-right: 48px; } /* as wide as the menu button, so the name is in the middle */
   #top button { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; }
   #top :focus-visible { outline-color: #fff; outline-offset: -4px; }
-  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr); height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
+  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
   #bar > * { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0; padding: 0; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; color: var(--quiet); font-size: 13px; line-height: 1.3; text-decoration: none; }
   #bar [aria-current] { border-top-color: var(--main); color: var(--main); font-weight: 600; }
   #bar :focus-visible { outline-offset: -4px; }
@@ -229,6 +278,8 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .row { grid-template-columns: 1fr auto; gap: 4px 12px; padding: 13px 16px; }
   .row .service { display: none; } .row .renews { grid-row: 2; grid-column: 1; } .row .renews:empty { display: none; } .row .status { grid-row: 1; grid-column: 2; }
   .row.still { flex-direction: column; align-items: stretch; gap: 10px; }
+  .tasks { padding: 14px 16px 16px; } .tasks ul { grid-template-columns: 1fr; }
+  .tasks li, .tasks label, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }
   .grid, .halves { grid-template-columns: 1fr; }
   .halves { gap: 0; }
   .back { padding: 10px 0; margin-bottom: 0; }
