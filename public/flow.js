@@ -3,7 +3,7 @@
 import { el } from './ui.js';
 import { icon, icons } from './icons.js';
 
-const [WIDE, PAD, HEAD, STEP, SIDE, DOWN, EDGE] = [250, 14, 46, 68, 84, 76, 20];
+const [WIDE, PAD, HEAD, STEP, SIDE, DOWN, EDGE] = [250, 14, 46, 68, 84, 104, 20];
 const COLORS = ['blue', 'purple', 'amber', 'pink', 'teal', 'green', 'red', 'gray'];
 const ALSO = { sky: 'blue', violet: 'purple', rose: 'pink', lime: 'green', slate: 'gray' };
 export const colorOf = (color, i) => (/^#[0-9a-f]{6}$/i.test(color) ? color : `var(--${COLORS.includes(ALSO[color] ?? color) ? ALSO[color] ?? color : COLORS[i % COLORS.length]})`);
@@ -62,7 +62,8 @@ function route(from, to, lane, tree, nth) {
   const out = from.boxRight + SIDE / 2 + apart;
   if (from.col === to.col && (own || to.boxLeft === 0)) return { line: [[from.right, from.y], [out, from.y], [out, to.y], [to.right, to.y]], words: [out, (from.y + to.y) / 2] };
   const into = to.boxLeft - SIDE / 2 + apart;
-  const y = lane(to.row > from.row ? to.row : to.row + 1) + apart;
+  // Keep returning arrows above forward arrows so both labels have room.
+  const y = lane(to.row > from.row ? to.row : to.row + 1) + (to.row > from.row ? 19 : -19) + apart / 3;
   return { line: [[from.right, from.y], [out, from.y], [out, y], [into, y], [into, to.y], [to.left, to.y]], words: [into + (out - into) * (0.35 + (nth % 3) * 0.15), y] };
 }
 function pathOf({ line, curve }) {
@@ -86,18 +87,35 @@ export function flowPicture(flow, name) {
   const stage = el('div', { class: 'flow-stage' });
   const panel = el('div', { class: 'flow-panel', 'aria-live': 'polite', hidden: true });
   const canvas = el('div', { class: 'flow-canvas', tabIndex: 0, role: 'group', 'aria-label': `How ${name} works. Tab goes through the steps. The arrow keys move the picture, + and - zoom, and 0 shows all of it.` }, stage, panel);
-  const percent = el('span', { class: 'percent' });
+  const percent = el('span', { class: 'percent' }, '100%');
   const tool = (sign, label, run) => el('button', { type: 'button', 'aria-label': label, title: label, onclick: run }, sign);
   const labelOf = (id) => [...nodes, ...phases].find((one) => one.id === id)?.label;
   let view = { zoom: 1, x: 0, y: 0 };
   let size = { left: 0, top: 0, wide: 1, high: 1 };
   let parts = new Map();
-  let across = 0, width = 0, picked = '';
+  let across = 0, width = 0, height = 0, picked = '';
+  const viewport = svg('rect', { class: 'map-window', 'vector-effect': 'non-scaling-stroke' });
+  const map = svg('svg', { class: 'flow-map', 'aria-hidden': 'true' });
+  // The canvas arrow keys provide the same movement without a pointer.
+  function panMap(event) {
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(map.getScreenCTM().inverse());
+    move(canvas.clientWidth / 2 - point.x * view.zoom, canvas.clientHeight / 2 - point.y * view.zoom);
+  }
+  map.addEventListener('pointerdown', (event) => {
+    if (event.button) return;
+    map.setPointerCapture(event.pointerId);
+    panMap(event);
+  });
+  map.addEventListener('pointermove', (event) => { if (map.hasPointerCapture(event.pointerId)) panMap(event); });
 
   function move(x, y, zoom = view.zoom) {
     // Some of it always stays in sight, so it can't get lost.
     view = { zoom, x: between(60 - (size.left + size.wide) * zoom, x, canvas.clientWidth - 60 - size.left * zoom), y: between(60 - (size.top + size.high) * zoom, y, canvas.clientHeight - 60 - size.top * zoom) };
     stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${zoom})`;
+    viewport.setAttribute('x', -view.x / zoom);
+    viewport.setAttribute('y', -view.y / zoom);
+    viewport.setAttribute('width', canvas.clientWidth / zoom);
+    viewport.setAttribute('height', canvas.clientHeight / zoom);
     percent.textContent = `${Math.round(zoom * 100)}%`;
   }
   function zoomBy(times, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
@@ -106,10 +124,23 @@ export function flowPicture(flow, name) {
   }
   // `all` shows the whole picture. Without it, a tall one starts at the top at a size you can read.
   function fit(all) {
-    const [byWidth, byHeight] = [canvas.clientWidth / size.wide, canvas.clientHeight / size.high];
-    const whole = Math.min(1, byWidth, byHeight);
-    const zoom = between(0.2, all || whole >= 0.75 ? whole : Math.min(1, byWidth), 1);
-    move((canvas.clientWidth - size.wide * zoom) / 2 - size.left * zoom, Math.max(0, (canvas.clientHeight - size.high * zoom) / 2) - size.top * zoom, zoom);
+    // Fit either above the controls or between them, whichever keeps the steps larger.
+    const frame = canvas.getBoundingClientRect();
+    const tools = canvas.parentNode.querySelector('.flow-tools').getBoundingClientRect();
+    const mini = map.getBoundingClientRect();
+    const left = tools.right - frame.left;
+    const right = mini.width ? mini.left - frame.left : frame.width;
+    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top;
+    const scale = (w, h) => Math.min(1.15, w / size.wide, h / size.high);
+    const betweenTools = scale(right - left, frame.height);
+    const aboveTools = scale(frame.width, above);
+    const whole = Math.max(aboveTools, betweenTools);
+    const zoom = all ? whole : Math.max(0.95, whole);
+    const inset = betweenTools > aboveTools;
+    const middle = inset ? (left + right) / 2 : frame.width / 2;
+    const height = inset ? frame.height : above;
+    const x = Math.max(zoom > whole ? left : 0, middle - size.wide * zoom / 2);
+    move(x - size.left * zoom, Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
   }
   // Moves the picture just enough to see this step, and not behind the panel.
   function bring(id) {
@@ -181,13 +212,18 @@ export function flowPicture(flow, name) {
     });
     const arrow = svg('marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, svg('path', { d: 'M0 0L10 5L0 10z' }));
     size = { left: seen.left - EDGE, top: seen.top - EDGE, wide: seen.right - seen.left + EDGE * 2, high: seen.bottom - seen.top + EDGE * 2 };
+    map.setAttribute('viewBox', [size.left, size.top, size.wide, size.high].join(' '));
+    map.replaceChildren(...placed.boxes.map((box, i) => svg('rect', {
+      x: box.left, y: box.top, width: WIDE, height: box.height, rx: 16, fill: colorOf(box.color, i),
+    })), viewport);
     stage.replaceChildren(...boxes, svg('svg', { 'aria-hidden': 'true' }, svg('defs', {}, arrow), ...lines), ...words);
   }
 
   new ResizeObserver(() => {
-    if (!canvas.clientWidth || canvas.clientWidth === width) return; // hidden behind the other tab, or only the height changed
+    if (!canvas.clientWidth || !canvas.clientHeight || (canvas.clientWidth === width && canvas.clientHeight === height)) return;
     width = canvas.clientWidth;
-    const fits = between(1, Math.floor((width / 0.8 - EDGE * 2 + SIDE) / (WIDE + SIDE)), phases.length);
+    height = canvas.clientHeight;
+    const fits = between(1, Math.floor((width / 0.95 - EDGE * 2 + SIDE) / (WIDE + SIDE)), phases.length);
     if (fits !== across) {
       const on = document.activeElement?.closest('.flow-stage [data-step]')?.dataset.step;
       across = fits;
@@ -228,9 +264,16 @@ export function flowPicture(flow, name) {
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('click', (event) => { if (dragged) { event.preventDefault(); event.stopPropagation(); } }, true);
-  // A plain scroll still scrolls the page. Pinching a trackpad, or Ctrl or Cmd and the wheel, zooms.
+  // Scroll a large diagram within the workspace. Pinching a trackpad, or Ctrl or Cmd and the wheel, zooms.
   canvas.addEventListener('wheel', (event) => {
-    if (!event.ctrlKey && !event.metaKey) return;
+    if (panel.contains(event.target)) return;
+    if (!event.ctrlKey && !event.metaKey) {
+      if (size.high * view.zoom > canvas.clientHeight || size.wide * view.zoom > canvas.clientWidth) {
+        event.preventDefault();
+        move(view.x - event.deltaX, view.y - event.deltaY);
+      }
+      return;
+    }
     event.preventDefault();
     const box = canvas.getBoundingClientRect();
     zoomBy(Math.exp(-between(-50, event.deltaY, 50) / 200), event.clientX - box.left, event.clientY - box.top);
@@ -246,7 +289,7 @@ export function flowPicture(flow, name) {
   stage.addEventListener('focusin', (event) => { if (event.target.matches(':focus-visible')) bring(event.target.dataset.step); });
 
   return el('div', { class: 'flow' },
-    el('div', { class: 'flow-tools' }, el('span', { class: 'quiet' }, 'Drag to move it. Press a step to read it.'),
-      percent, tool('\u2212', 'Zoom out', () => zoomBy(1 / 1.2)), tool('+', 'Zoom in', () => zoomBy(1.2)), tool('Fit', 'Show all of it', () => fit(true))),
-    canvas);
+    canvas, map,
+    el('div', { class: 'flow-tools' }, tool('+', 'Zoom in', () => zoomBy(1.2)),
+      tool('−', 'Zoom out', () => zoomBy(1 / 1.2)), tool('Fit', 'Show all of it', () => fit(true)), percent));
 }

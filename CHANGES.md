@@ -2,6 +2,10 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 8. Agent teams and Automations (December 29, 2026)
+- Open a team to explore its flow, use the map to move around, or copy its command with Summon.
+- Automations lists scheduled and event-driven jobs. See docs/your-company-folder.md to add yours.
+
 ## 7. Wide screens and a menu you can fold by section (December 29, 2026)
 - Pages start beside the menu. On bigger screens you can compare clients and tasks in columns and see more cards side by side.
 - Use the arrows beside Leads, Clients and Task list to hide or show their views. Your browser remembers each person's choices. The section you're in stays open.

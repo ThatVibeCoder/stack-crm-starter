@@ -49,6 +49,7 @@ test('only the business it belongs to gets the list of agent teams, and nobody d
   const status = async (from, email, path) => (await from.raw(path, { headers: { 'cf-access-jwt-assertion': await token(email) } })).status;
   const list = ['/agent-teams.json', '/%61gent-teams.json', '//agent-teams.json', '/agent-teams%2Ejson', '/Agent-Teams.json'];
   const chosen = await openApp({ vars: { TEAMS_FOR: 'olive@example.com' } });
+  assert.notEqual((await chosen.raw('/agent-teams.json')).status, 200, 'signed out');
   try {
     await chosen.db.query(OTHER_BUSINESS);
     for (const email of ['olive@example.com', 'sam@example.com']) assert.equal(await status(chosen, email, list[0]), 200, email);

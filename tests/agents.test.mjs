@@ -37,6 +37,45 @@ test('it reads departments, teams, members and skills, and only their names and 
   assert.ok(existsSync(to.remembered));
 });
 
+test('a starter vault gives the team command, purpose and each member’s actual job', () => {
+  put('starter/it-systems/README.md', '# IT / Systems');
+  const team = 'starter/it-systems/help';
+  put(team + '/team.md', '---\nname: Help Team\ncommand: /ask-help\npurpose: "Helps with setup."\n---\n# Help Team\n\nPrivate.');
+  put(team + '/guide/guide.md', '# Guide\n\n**Status:** live\n**Team:** Help Team\n\nEach skill names the files it reads. Read those first.\n\nExplains setup. Private.');
+  put(team + '/guide/skills/start/SKILL.md', '---\nname: start\ndescription: Starts setup.\n---');
+  put(team + '/writer/writer.md', '# Writer\n\nWrites guides.');
+  put(team + '/writer/NOT-READY.md', 'Private.');
+  const [dept] = readTeams(join(folder, 'starter'));
+  assert.equal(dept.name, 'IT Systems');
+  assert.deepEqual(dept.teams, [{ name: 'Help Team', command: '/ask-help', about: 'Helps with setup.', skills: [], members: [
+    { name: 'Guide', about: 'Explains setup.', skills: [{ name: 'start', about: 'Starts setup.' }] },
+    { name: 'Writer', about: 'Not ready yet. Writes guides.', skills: [] },
+  ] }]);
+});
+
+test('team.md draws each workflow, skips unreadable steps and respects an explicit flow', { skip }, async () => {
+  const dir = 'workflows/sales/desk';
+  put(dir + '/team.md', '# Desk\n## Workflow: Welcome\n### Plan\n1. **Guide** · greet · Says hello. [you approve]\n2. broken\n### Finish\n3. **Guide** writes the note.\n## Workflow: Review\n### Check\n1. **Reader** · check · Checks notes.\n## Memory\n2. **Guide** private.');
+  const warnings = [];
+  const departments = readTeams(join(folder, 'workflows'), (line) => warnings.push(line));
+  const [first, second] = departments[0].teams[0].workflows;
+  assert.deepEqual(first.phases.map((p) => p.label), ['Plan', 'Finish']);
+  assert.deepEqual(first.nodes.map((n) => [n.label, n.sub, n.badge]), [['greet', 'Guide', 'you'], ['Guide', undefined, undefined]]);
+  assert.equal(first.edges.length, 0);
+  assert.equal(second.nodes.length, 1);
+  assert.match(warnings.join(' '), /line 5/);
+  put(dir + '/flow.json', JSON.stringify(flow()));
+  assert.equal(readTeams(join(folder, 'workflows'))[0].teams[0].workflows, undefined);
+  const page = await open('owner', 'history', PHONE);
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: { departments } }));
+  await page.goto(base + '/#agents/sales-desk');
+  await page.locator('.flow-badge').waitFor();
+  await page.getByLabel('Workflow', { exact: true }).selectOption({ label: 'Review' });
+  await page.getByText('Reader', { exact: true }).waitFor();
+  assert.equal(await page.locator('.flow-badge').count(), 0);
+  assert.deepEqual(page.errors, []);
+});
+
 const flow = () => ({
   phases: [{ id: 'plan', label: 'Plan', color: 'sky' }, { id: 'do', label: 'Do' }],
   nodes: [{ id: 'one', phase: 'plan', label: 'First', detail: 'Read me' }, { id: 'two', phase: 'do', label: 'Second', badge: 'you' }],
@@ -190,6 +229,95 @@ const SHOWN = { departments: [{ name: 'Care', teams: [
   { name: 'Desk', command: '/desk', about: 'Helps.', skills: [], members: [], flow: { ...flow(), nodes: [...flow().nodes, { id: 'three', phase: 'do', label: '<b>Third</b>', detail: '<img src=x onerror=alert(1)>' }] } },
   { name: 'Plain', command: '/plain', about: 'Only folders.', skills: [], members: [{ name: 'Greeter', about: 'Says hello.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }, { name: 'New one', about: '', skills: [] }] },
 ] }, { name: 'Coaching', teams: ['Members Coach', 'Sales Coach'].map((name) => ({ name, command: '', about: '', skills: [], members: [{ name: 'Greeter', about: '', skills: [{ name: 'say-hi', about: 'Says hi.' }] }] })) }] };
+test('totals include shared skills, filters omit empty departments, and the keyboard can preview a team and return to it', { skip }, async () => {
+  const page = await open('owner', 'history');
+  const data = structuredClone(SHOWN);
+  data.departments.push({ name: 'Unused', teams: [] });
+  data.departments[0].teams[1].skills.push({ name: 'shared', about: 'For everyone.' });
+  // Two folder names can be turned into the same label.
+  data.departments.push({ name: 'Care', teams: data.departments[0].teams.splice(1) });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: data }));
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('button', { name: 'Care 2' }).waitFor();
+  assert.deepEqual(await page.locator('.team-totals dt').allTextContents(), ['Agent teams', 'Members', 'Skills', 'Departments']);
+  assert.deepEqual(await page.locator('.team-totals dd').allTextContents(), ['4', '4', '4', '2']);
+  assert.equal(await page.locator('.departments button').count(), 3);
+  const filter = page.getByRole('button', { name: 'Care 2' });
+  await filter.press('Space');
+  assert.equal(await page.locator('.agent-team').count(), 2);
+  assert.equal(await page.locator('.agent-team').first().locator('summary').count(), 0, 'no empty roster');
+  const link = page.getByRole('link', { name: 'Plain', exact: true });
+  assert.equal(await page.locator('.summon code', { hasText: '/plain' }).count(), 1);
+  assert.match(await link.innerText(), /2 skills/);
+  await link.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await page.locator('.summon:focus').count());
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.locator('.team-roster').getByText('Says hello.').waitFor();
+  assert.deepEqual(await page.locator('.team-roster strong').allTextContents(), ['Greeter', 'New one']);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'How it works' }).press('ArrowRight');
+  await page.locator('.members summary').first().press('Enter');
+  await page.locator('.members').getByText('For everyone.').waitFor();
+  await page.locator('.back').press('Enter');
+  await link.waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+  assert.ok(await link.evaluate((one) => one === document.activeElement));
+  assert.ok(await page.locator('.team-roster ul').isVisible());
+  await link.click();
+  await page.getByRole('tab', { name: 'How it works' }).waitFor();
+  await page.goto(`${base}/#history`);
+  await page.getByRole('heading', { name: 'History', level: 1 }).waitFor();
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('button', { name: 'All 4', pressed: true }).waitFor();
+  assert.deepEqual(await page.locator('.agent-team h2').allTextContents(), ['Desk', 'Members Coach', 'Sales Coach', 'Plain']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('empty, single and twelve-team layouts fit on desktop and phone, including long names', { skip }, async () => {
+  const data = { departments: [{ name: 'Care', teams: [] }] };
+  const page = await open('staff', 'history', { viewport: { width: 1440, height: 900 } });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: data }));
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('heading', { name: 'No teams yet' }).waitFor();
+  assert.deepEqual(await page.locator('.team-totals dd').allTextContents(), ['0', '0', '0', '0']);
+  assert.equal(await page.locator('.agent-team, .departments button').count(), 0);
+  const teams = data.departments[0].teams;
+  teams.push(SHOWN.departments[0].teams[1]);
+  await page.reload();
+  const cards = page.locator('.agent-team');
+  await cards.first().waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Care 1' }).isVisible());
+  const single = await cards.first().boundingBox();
+  assert.ok(single.width < 400 && Math.abs(single.width - single.height) < 2);
+  const long = 'Long'.repeat(30);
+  data.departments.push({ name: long, teams: Array.from({ length: 11 }, (_, i) => ({
+    name: long + i, command: '/' + long, about: 'A long description. '.repeat(20), skills: [], members: [{ name: long, about: long, skills: [] }],
+  })) });
+  await page.reload();
+  await cards.nth(11).waitFor();
+  const columns = () => cards.evaluateAll((all) => all.filter((one) => one.offsetTop === all[0].offsetTop).length);
+  for (const [width, count] of [[1440, 3], [1900, 5], [2560, 7]]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await columns(), count);
+    assert.ok((await cards.first().boundingBox()).x <= 280);
+  }
+  await page.setViewportSize(PHONE.viewport);
+  assert.equal(await columns(), 1);
+  await cards.nth(1).locator('summary').click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await cards.nth(1).locator('a').click();
+  await page.getByRole('heading', { name: long + '0', level: 1 }).waitFor();
+  await page.getByRole('tab', { name: 'Members and skills' }).click();
+  await page.locator('.members summary').click();
+  await page.getByText('No skills listed yet.').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(page.errors, []);
+});
+
 async function openTeam(id, size) {
   const page = await open('owner', 'history', size);
   await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
@@ -270,4 +398,119 @@ test('on a phone, a step is not hidden by its panel', { skip }, async () => {
   assert.ok((await place(page)).zoom >= 0.8);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(page.errors, []);
+});
+
+test('a late directory response cannot clear the newer team’s return filter', { skip }, async () => {
+  const page = await open('owner', 'history');
+  let release, started;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  const first = new Promise((resolve) => { started = resolve; });
+  let calls = 0;
+  await page.route('**/agent-teams.json', async (route) => {
+    if (++calls === 1) { started(); await delayed; }
+    await route.fulfill({ json: SHOWN });
+  });
+  await page.goto(base + '/#agents/care-desk');
+  await first;
+  await page.goto(base + '/#agents');
+  await page.getByRole('button', { name: 'Coaching 2' }).click();
+  await page.locator('.team-link').first().click();
+  await page.locator('.team-path').waitFor();
+  const finished = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/agent-teams.json'));
+  release();
+  await finished;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  await page.locator('.back').click();
+  const filter = page.getByRole('button', { name: 'Coaching 2' });
+  await filter.waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.agent-team').count(), 2);
+});
+
+test('the optional directory accepts plain jobs, clears invalid lists and never prints their contents', () => {
+  const opts = { app: folder, remembered: join(folder, 'jobs-folder'), shown: join(folder, 'output.json'), say: (line) => assert.doesNotMatch(line, /PRIVATE/) };
+  const read = () => JSON.parse(readFileSync(opts.shown, 'utf8'));
+  const job = { id: 'report', name: 'Report', type: 'schedule', when: 'Monday 8 am UTC', runner: 'Mac', team: 'Sales', purpose: 'List calls', check: 'Reports' };
+  put('job-list-fixture/sales/desk/SKILL.md', '# Desk');
+  put('job-list-fixture/crm-automations.json', JSON.stringify({ jobs: [job] }));
+  updateTeams(join(folder, 'job-list-fixture'), opts);
+  assert.equal(read().automations, undefined, 'the vault cannot supply app jobs');
+  const use = (jobs) => {
+    put('automations/index.json', JSON.stringify({ jobs }));
+    updateTeams(join(folder, 'job-list-fixture'), opts);
+  };
+  use([job]);
+  assert.deepEqual(read().automations, [job]);
+  assert.equal(read().shareAutomations, false);
+  for (const jobs of [[job, job], [{ ...job, secret: 'PRIVATE' }], [{ ...job, check: 'https://PRIVATE' }], [{ ...job, type: 'script' }]]) {
+    use(jobs);
+    assert.equal(read().automationError, true);
+    assert.ok(!read().automations && read().departments.length);
+  }
+});
+
+test('automations are labeled examples or the business list, with a useful empty state', { skip }, async () => {
+  const page = await open('staff', 'history', PHONE);
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ status: 404 }));
+  await page.goto(base + '/#agents');
+  await page.getByRole('link', { name: 'Automations', exact: true }).press('Enter');
+  await page.getByText('These automations are examples.').waitFor();
+  assert.deepEqual(await page.locator('.team-totals dd').allTextContents(), ['3', '2', '1', '2']);
+  assert.equal(await page.getByText('No runs reported').count(), 3);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.unroute('**/agent-teams.json');
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.reload();
+  await page.getByText('No automations listed yet').waitFor();
+  assert.equal(await page.locator('.job').count(), 0);
+  await page.locator('.directory-links a[href="#agents"]').click();
+  await page.locator('.agent-team').first().waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('a command copies without navigation, teams have their own pages and the map pans', { skip }, async () => {
+  const page = await open('owner', 'history', { viewport: { width: 1900, height: 950 } });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text) => { window.copied = text; } } }); });
+  await page.goto(base + '/#agents');
+  const card = await page.locator('.agent-team').first().boundingBox();
+  assert.ok(card.width <= 340 && Math.abs(card.height - card.width) < 35);
+  await page.locator('.summon').first().click();
+  await page.getByText('Copied', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.copied), '/desk');
+  assert.ok(page.url().endsWith('#agents'));
+  await page.locator('.team-link').first().click();
+  const map = page.locator('.flow-map');
+  await page.locator('.flow-box').first().waitFor();
+  const frame = await page.locator('.flow-canvas').boundingBox();
+  assert.equal(frame.x, 250);
+  assert.equal(frame.y + frame.height, 950);
+  const box = await map.boundingBox();
+  const initial = await place(page);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.ok((await place(page)).x < initial.x);
+  await page.getByRole('link', { name: 'Next team' }).click();
+  await page.getByRole('heading', { name: 'Plain', level: 1 }).waitFor();
+  await page.getByRole('link', { name: 'Previous team' }).click();
+  await page.getByRole('heading', { name: 'Desk', level: 1 }).waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('Fit keeps wrapped workflows and their arrows clear of both controls', { skip }, async () => {
+  const page = await open('owner', 'history', { viewport: { width: 1440, height: 800 } });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ status: 404 }));
+  await page.goto(base + '/#agents/marketing-content-team');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByRole('button', { name: 'Show all of it' }).click();
+    const clear = await page.evaluate(() => {
+      const boxes = (selector) => [...document.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
+      return boxes('.flow-box, .flow-line, .flow-label').every((a) => boxes('.flow-tools, .flow-map').every((b) =>
+        a.bottom <= b.top || a.right <= b.left || a.left >= b.right));
+    });
+    assert.ok(clear, 'clear at ' + width);
+  }
 });
