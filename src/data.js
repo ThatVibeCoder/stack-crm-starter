@@ -534,7 +534,7 @@ function dataFor(db, user, today) {
 
   async function findStage(sql, id) {
     const [stage] = await sql('SELECT id, name, kind FROM stages WHERE id = $1 AND account_id = $2', id, account);
-    if (!stage) throw new Refusal(400, "That stage isn't here any more. Refresh the page and pick another.");
+    if (!stage) throw new Refusal(400, "That stage isn't here any more. Pick another.");
     return stage;
   }
 
@@ -550,7 +550,7 @@ function dataFor(db, user, today) {
   async function stageName(sql, input, id = '') {
     const { name } = clean(STAGE, input);
     if (!name) throw new Refusal(400, "Stage name can't be empty.");
-    const [same] = await sql('SELECT id FROM stages WHERE account_id = $1 AND lower(name) = lower($2) AND id <> $3', account, name, id);
+    const [same] = await sql("SELECT id FROM stages WHERE account_id = $1 AND lower(btrim(regexp_replace(name, '\\s+', ' ', 'g'))) = lower($2) AND id <> $3", account, name, id);
     if (same) throw new Refusal(409, 'Another stage already has that name.');
     return name;
   }

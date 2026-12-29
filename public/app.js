@@ -54,6 +54,7 @@ async function freshStages() {
   newest = mine;
   me.stages = stages;
   setStages(stages);
+  dispatchEvent(new Event('stages')); // an open form has choices to bring up to date
 }
 const catchUp = async () => { await freshStages(); await RELOAD[readAddress(SCREENS).name]?.(); };
 current.refresh = catchUp;
