@@ -13,6 +13,12 @@ const ROUTES = [
   ['PATCH', '/api/clients/:id', ({ data, id, body }) => data.saveClient(id, body)],
   ['POST', '/api/clients/:id/finish-step', ({ data, id, body }) => data.finishStep('clients', id, body)],
 
+  ['GET', '/api/stages', ({ data }) => data.listStages()],
+  ['POST', '/api/stages', ({ data, body }) => data.addStage(body)], // the changes are owner only
+  ['PATCH', '/api/stages/:id', ({ data, id, body }) => data.renameStage(id, body)],
+  ['POST', '/api/stages/:id/move', ({ data, id, body }) => data.moveStage(id, body)],
+  ['POST', '/api/stages/:id/remove', ({ data, id, body }) => data.removeStage(id, body)],
+
   ['GET', '/api/leads', ({ data }) => data.listLeads()],
   ['POST', '/api/leads', ({ data, body }) => data.addLead(body)],
   ['PATCH', '/api/leads/:id', ({ data, id, body }) => data.saveLead(id, body)],

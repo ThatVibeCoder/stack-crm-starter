@@ -84,12 +84,15 @@ test('every save takes the lock before anything else', async () => {
       openMonths: [], addTasks: ['month-1', { names: ['A'] }], saveTask: ['task-1', { version: 1, changes: { done: true } }],
       addToDo: [{ name: 'A' }], saveToDo: ['to-do-1', { version: 1, changes: { name: 'B' } }], agentStep: ['to-do-1', { step: 'take', agent: 'Claude' }],
       addTeammate: [{ name: 'T', email: 't@example.com', role: 'member' }], saveTeammate: ['team-sam', { version: 1, changes: { name: 'S' } }],
+      renameStage: ['stage-new', { was: 'New', name: 'First' }], moveStage: ['stage-talking', { up: true, order: ['stage-new', 'stage-talking', 'stage-proposal', 'stage-spare'] }],
+      removeStage: ['stage-spare', { was: 'Spare' }], addStage: [{ name: 'Demo' }],
     };
-    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy', 'latest', 'listToDos'];
+    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy', 'latest', 'listToDos', 'listStages'];
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
     await local.db.query(`INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('plan-1', 'acct-demo', 'Plan', 'x', 'x');
       INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name) VALUES ('month-1', 'acct-demo', 'client-4', 1, '2026-08-01', '2999-08-31', 'full', 'Plan');
+      INSERT INTO stages VALUES ('stage-spare', 'acct-demo', 'Spare', 'open', 'blue', 3.5);
       INSERT INTO to_dos (id, account_id, name, created_at, updated_at) VALUES ('to-do-1', 'acct-demo', 'T', 'x', 'x');
       INSERT INTO tasks (id, account_id, client_id, month_id, name, position, created_at, updated_at) VALUES ('task-1', 'acct-demo', 'client-4', 'month-1', 'T', 1, 'x', 'x')`);
     await data.saveClient('client-4', { version: 1, changes: { next_step: 'Call' } });

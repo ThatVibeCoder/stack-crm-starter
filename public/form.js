@@ -1,11 +1,11 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, current, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
 import { taskRows } from './todo.js';
-import { stageOf } from './stages.js';
+import { stageList, stageOf } from './stages.js';
 
 const CLIENT_FIELDS = [
   ['name', 'Name', 'text', { required: true }], ['business', 'Business'],
@@ -30,10 +30,11 @@ async function fillChoices(select, { none, from }, now) {
     keep(() => put(rows.filter((row) => row.active !== 0 || row.id === now), 'Not on the team any more'));
   } catch { keep(() => put([], "Couldn't load the list")); }
 }
+// A new lead can't start as won: winning it is what makes the client.
+const stageChoices = (stages, isNew) => stages.filter((stage) => !isNew || stage.kind !== 'won').map(({ id, name }) => [id, name]);
 const LEAD_FIELDS = (stages, isNew) => [
   ['name', 'Name', 'text', { required: true }], ['email', 'Email', 'email'],
-  // A new lead can't start as won: winning it is what makes the client.
-  ['stage_id', 'Stage', 'select', { options: stages.filter((stage) => !isNew || stage.kind !== 'won').map(({ id, name }) => [id, name]) }], ['value', 'Value in dollars', 'number'],
+  ['stage_id', 'Stage', 'select', { options: stageChoices(stages, isNew) }], ['value', 'Value in dollars', 'number'],
   ['source', 'Where they came from'], ['next_step_date', 'Next step date', 'date'],
   ['next_step', 'Next step', 'text', { wide: true }], ['staff_notes', 'Staff notes', 'textarea', { wide: true }],
 ];
@@ -93,6 +94,23 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
   const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
 
+  // The owner can change the stages while this form is open. The choices follow, and everything typed stays. If the picked
+  // stage is gone, the box is left empty for them to pick: never chosen for them.
+  function followStages() {
+    if (!form.isConnected) { removeEventListener('stages', followStages); return; }
+    stages = stageList();
+    const select = inputs.stage_id;
+    const choices = stageChoices(stages, isNew);
+    // Nothing matched when the form opened: the lead is in a stage this screen hadn't heard of yet.
+    const picked = select.selectedIndex === -1 ? record.stage_id : select.value;
+    const gone = !choices.some(([id]) => id === picked);
+    const next = gone ? [['', 'That stage was removed. Pick another'], ...choices] : choices;
+    select.required = gone;
+    if (JSON.stringify(next) === JSON.stringify([...select.options].map((option) => [option.value, option.text]))) return;
+    select.replaceChildren(...next.map(([value, words]) => el('option', { value }, words)));
+    select.value = gone ? '' : picked;
+  }
+
   // If they closed this form and opened another while it was saving, leave the other one alone.
   const close = () => { if (form.isConnected) closeDialog(); };
 
@@ -150,6 +168,8 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
       sayWhatHappened(saved, say(saved, before));
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
+      // It may be the stage that was refused, so get the choices as they are now.
+      if (error.status === 400 && inputs.stage_id) await current.refresh().catch(() => {});
       if (!error.current || !form.isConnected) throw error;
       const differences = fields.filter(([key]) => (error.current[key] ?? '') !== (base[key] ?? ''));
       // Only the card's place in the column moved, so there is nothing to choose between.
@@ -200,5 +220,6 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   } }, el('summary', {}, 'Tasks'), list);
 
   openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, past), () => Object.keys(changes()).length > 0);
+  if (inputs.stage_id) addEventListener('stages', followStages);
   if (just) inputs[just[0]].focus();
 }

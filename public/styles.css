@@ -250,6 +250,8 @@ button.row { cursor: pointer; } button.row:hover { background: #f8fafc; } button
 /* Settings */
 .part { margin: 24px 0 10px; } div.part { display: flex; align-items: center; justify-content: space-between; }
 .settings .row.still { flex-direction: row; align-items: flex-start; } .settings .who { gap: 2px; }
+.settings .stage-list .row.still { flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.stage-list .who { flex: 1 1 200px; } .stage-list .stage { font-size: 16px; color: var(--ink); }
 
 /* Agent teams */
 .made-up { padding: 10px 14px; border-radius: 8px; background: #fbf3e2; color: #6d4a13; }
@@ -346,7 +348,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .row .service { display: none; } .row .renews { grid-row: 2; grid-column: 1; } .row .renews:empty { display: none; } .row .status { grid-row: 1; grid-column: 2; }
   .row.still { flex-direction: column; align-items: stretch; gap: 10px; }
   .tasks { padding: 14px 16px 16px; } .tasks ul { grid-template-columns: 1fr; }
-  .tasks li, .tasks label, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }
+  .tasks li, .tasks label, .stage-list button, div.part button, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }
   .totals { grid-template-columns: 1fr 1fr; } .departments button, .flow-tools button, .flow-panel button { min-height: 44px; }
   .flow-tools button { min-width: 44px; } .percent { display: none; }
   .flow-canvas { height: clamp(320px, 60dvh, 620px); }

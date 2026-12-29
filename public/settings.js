@@ -1,8 +1,9 @@
-// Settings: who you are, and for the owner, what this copy is connected to.
+// Settings: who you are, and for the owner, the lead stages and what this copy is connected to.
 // Staff don't get the owner's part from the server either: see lastFullCopy() in src/data.js.
 import { button, el, heading, moment } from './ui.js';
 import { get } from './server.js';
 import { signOutLabel } from './sidebar.js';
+import { drawStages, stagesPart } from './stage-list.js';
 
 const GUIDE = 'https://github.com/ThatVibeCoder/stack-crm-starter/blob/main/';
 const guide = (page, label) => el('a', { href: GUIDE + page, target: '_blank', rel: 'noopener' }, label);
@@ -31,6 +32,8 @@ function rows(found) {
   ];
 }
 
+export const reload = drawStages; // the rest of the page stays as it is
+
 export async function settingsScreen(main, me) {
   main.replaceChildren(heading('Settings'), el('h2', { class: 'part' }, 'You'), el('div', { class: 'list' },
     row('Name', me.name), row('Email', me.email), row('Role', me.role === 'owner' ? 'Owner' : 'Staff'),
@@ -42,6 +45,6 @@ export async function settingsScreen(main, me) {
     list.replaceChildren(el('p', { class: 'empty' }, 'Checking...'));
     try { list.replaceChildren(...rows(await get('/connections'))); } catch (error) { list.replaceChildren(el('p', { class: 'empty' }, error.message)); }
   };
-  main.append(el('div', { class: 'part' }, el('h2', {}, 'Connections'), button('Check again', check)), list);
+  main.append(...stagesPart(me), el('div', { class: 'part' }, el('h2', {}, 'Connections'), button('Check again', check)), list);
   await check();
 }

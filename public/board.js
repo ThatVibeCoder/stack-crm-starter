@@ -12,7 +12,7 @@ let drag = null;       // the card in the air right now
 const saving = new Set();
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 let drawn = '';        // what is on screen now, to tell whether anything changed
-const state = () => today() + JSON.stringify(leads);
+const state = () => today() + JSON.stringify([me.stages, leads]);
 
 export async function boardScreen(container, person, shortcut) {
   main = container; me = person; view = VIEWS.leads[shortcut];
