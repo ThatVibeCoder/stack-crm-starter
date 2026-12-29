@@ -23,20 +23,39 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
 - Going online: SETUP.md, practice only for now.
+- The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses
-- "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
+- "Save": finish the steps in "How every change gets made", then push if there is a GitHub repo. It never changes the live app.
   No git here? Say so, and offer to set it up.
   Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
   pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
-- "Put it live": not ready yet, so say so. Later, this runs the go-live skill.
+- "Put it live" or "publish it": the practice copy only for now. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
 
-## Git is your job
-- Work on main, one change at a time. Get the latest first. Never ask the owner about branches.
-- Never rewrite history or force push.
+## How every change gets made
+Do this by yourself, every time, without being asked. The owner never has to know its name or think about branches.
+
+```
+  build it on its own branch -> npm test -> a fresh agent checks it -> join main -> npm test again -> tell the owner
+            ^                                       |
+            +--------------- FIX -------------------+
+```
+
+1. **Say what done looks like** in one or two lines, before you build. A big ask gets split into small pieces under "Next" in NOTES.md.
+   That's your task list: add your own, tick them off, and do one at a time.
+2. **Build one piece on its own branch:** from the newest main, `git switch -c short-name`. Add a test, run `npm test`, try it on screen, commit.
+3. **The checking line.** Someone who didn't build it checks that exact commit: the `checker` agent in Claude Code. In Codex, a new
+   session told "Read .claude/agents/checker.md and do what it says, for commit" and the commit's id. FIX goes back to step 2, and the new commit gets a
+   new check. After three FIXes, stop and tell the owner what was tried and what you'd do instead.
+4. **The merging line.** Only a commit with a PASS joins main, one at a time: `git switch main`, then `git merge --no-ff short-name`. If main moved since the
+   check, bring main into the branch and check again first. Then run `npm test` on main. If it broke, undo it with `git revert -m 1 <the merge's id>`.
+5. **Tell the owner** what changed, who checked it, what wasn't checked, and whether it's saved, on practice or live.
+
+A color or a word needs only the tests and a look. Several agents or people at once: docs/working-together.md.
+Never rewrite history or force push.
 
 ## Must never happen
 - Data shown to someone not signed in, or any way around `src/login.js`.
@@ -55,6 +74,4 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Database changes are a new numbered file in `migrations/`, yours from 9001, in plain Postgres that any company runs. They add. They
   never remove, rename or alter. A new table gets ENABLE ROW LEVEL SECURITY. Copy the example in docs/changing-the-app.md, and list
   the change and the table in `src/own-changes.js`. Your names start with `own_`. Anything else is refused, and the message says what to write.
-- Have someone who didn't make the change check it: the `checker` agent in Claude Code. In Codex, a new session told
-  "Read .claude/agents/checker.md and do what it says". A color or a word only needs the tests and a look.
-- Say what changed, what you didn't check, and whether it is saved, on practice or live.
+- It went through every step of "How every change gets made".
