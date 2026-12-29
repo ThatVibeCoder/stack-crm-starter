@@ -21,7 +21,7 @@ export async function clientScreen(container, person, which) {
 export async function reload() {
   const box = main;
   const mine = ++asked;
-  const [clients, everyLead] = await Promise.all([getFresh('/clients'), getFresh('/leads')]);
+  const [clients, everyLead] = await getFresh('/clients', '/leads');
   const found = clients.find((other) => other.id === id);
   const inTrash = found ? null : (await get('/trash')).items.find((item) => item.type === 'clients' && item.id === id);
   if (mine < newest || box !== main) return;

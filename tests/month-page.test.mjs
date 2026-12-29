@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { PHONE, api, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { listed } from './client.mjs';
 
 // Months that began a while ago can only be made in the database. These are for people nobody else in this file uses.
 const month = (client, id, from, to, tasks) => `INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name, touched) VALUES ('${id}', 'acct-demo', '${client}', 1, '${day(from)}', '${day(to)}', 'full', 'Growth', 1);
@@ -84,6 +85,31 @@ test('if a tick can\'t be saved the box goes back and says so', { skip }, async 
   await box(page, 'Blog 1').click(); // the newest version is remembered, so nobody else gets the blame
   await row(page, 'Calm Cara').getByText('0 of 8 done').waitFor();
   assert.equal(await box(page, 'Blog 1').isChecked(), false);
+});
+
+test('a refresh from before a tick, still waiting for the plans, does not take the tick off again', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Calm Cara');
+  let letGo;
+  const held = new Promise((go) => { letGo = go; });
+  const both = listed(page, '/api/months', 2); // the menu's count asks for it too
+  await page.route('**/api/plans', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); }); // coming back to the window refreshes the page
+  await both;
+
+  await page.route('**/api/months', (route) => route.abort()); // so no newer list can put it right
+  await box(page, 'Blog 2').click();
+  await says(page, /It is saved, but this screen couldn't update/);
+  const plans = page.waitForResponse('**/api/plans');
+  letGo();
+  await (await plans).finished();
+  await page.waitForTimeout(300); // time to draw the old list, if it is going to
+  assert.equal(await box(page, 'Blog 2').isChecked(), true, 'it is saved, so it stays ticked');
+  await page.unroute('**/api/months');
+  await box(page, 'Blog 2').click();
+  await row(page, 'Calm Cara').getByText('0 of 8 done').waitFor();
+  assert.equal(await box(page, 'Blog 2').isChecked(), false, 'the next click takes it off');
+  assert.deepEqual(page.errors, []);
 });
 
 test('two quick clicks on one box never disagree with what is saved', { skip }, async () => {

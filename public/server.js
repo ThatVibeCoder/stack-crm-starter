@@ -38,7 +38,9 @@ export const newestOf = (record) => { const mine = ours.get(record.id); return m
 // A list that was asked for before a save, but arrives after it, shows the old details, and the save looks lost.
 // So wait a moment for saves on their way, and if anything was saved in the meantime, ask again.
 // A slow save must not hold up the screen, though: after 2 seconds show what there is, and refresh when it ends.
-export async function getFresh(path) {
+// A screen that needs two lists asks for both here, in one go. Asked for apart, one can be from before a save while it waits for
+// the other, and then it covers what was just saved.
+export async function getFresh(...paths) {
   for (;;) {
     if (sending.size) {
       let timer;
@@ -47,8 +49,8 @@ export async function getFresh(path) {
       if (slow) refreshLater();
     }
     const before = changes;
-    const data = await ask('GET', path);
-    if (before === changes) return data;
+    const lists = await Promise.all(paths.map((path) => ask('GET', path)));
+    if (before === changes) return paths.length > 1 ? lists : lists[0];
   }
 }
 // One refresh when every save has ended, however many screens and lists are waiting for one.
