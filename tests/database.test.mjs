@@ -84,7 +84,7 @@ test('every save takes the lock before anything else', async () => {
       openMonths: [], addTasks: ['month-1', { names: ['A'] }], saveTask: ['task-1', { version: 1, changes: { done: true } }],
       addTeammate: [{ name: 'T', email: 't@example.com', role: 'member' }], saveTeammate: ['team-sam', { version: 1, changes: { name: 'S' } }],
     };
-    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy'];
+    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy'];
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
     await local.db.query(`INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('plan-1', 'acct-demo', 'Plan', 'x', 'x');

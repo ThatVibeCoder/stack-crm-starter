@@ -5,6 +5,7 @@ const MAX_BODY = 1_500_000;
 
 const ROUTES = [
   ['GET', '/api/me', async ({ data, about }) => ({ ...await data.me(), ...about })],
+  ['GET', '/api/connections', ({ connections }) => connections()], // owner only
 
   ['GET', '/api/clients', ({ data }) => data.listClients()],
   ['POST', '/api/clients', ({ data, body }) => data.addClient(body)],
@@ -45,13 +46,13 @@ const ROUTES = [
   ['PATCH', '/api/team/:id', ({ data, id, body }) => data.saveTeammate(id, body)],
 ];
 
-export async function handleApi(request, data, about) {
+export async function handleApi(request, data, about, connections) {
   const url = new URL(request.url);
   for (const [method, pattern, run] of ROUTES) {
     const match = new RegExp(`^${pattern.replace(':id', '([\\w-]{1,64})')}$`).exec(url.pathname);
     if (method !== request.method || !match) continue;
     const body = method === 'GET' ? undefined : await readBody(request);
-    return Response.json(await run({ data, about, body, id: match[1], query: Object.fromEntries(url.searchParams) }));
+    return Response.json(await run({ data, about, connections, body, id: match[1], query: Object.fromEntries(url.searchParams) }));
   }
   throw new Refusal(404, 'There is nothing at that address.');
 }

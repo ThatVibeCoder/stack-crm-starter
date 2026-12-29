@@ -19,7 +19,7 @@ test('staff are refused everything that is for the owner, on the server', async 
   const tries = [
     ['post', '/export', {}], ['post', '/import/preview', { csv: 'Name\nX' }], ['post', '/import', { csv: 'Name\nX', expected: 1 }],
     ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { items: [] }],
-    ['get', '/team'], ['post', '/team', { name: 'A', email: 'a@example.com', role: 'owner' }],
+    ['get', '/team'], ['get', '/connections'], ['post', '/team', { name: 'A', email: 'a@example.com', role: 'owner' }],
     ['patch', '/team/team-sam', { version: 1, changes: { role: 'owner' } }],
   ];
   for (const [method, path, body] of tries) assert.equal((await app.staff[method](path, body)).status, 403, `${method} ${path}`);
