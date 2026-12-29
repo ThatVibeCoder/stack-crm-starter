@@ -29,7 +29,7 @@ export function showBusiness(me) {
   showBadge(badge, me.account);
   badge.title = COPIES[me.copy] ? name + '. ' + COPIES[me.copy] : name;
   for (const label of document.querySelectorAll('#account, #top strong, .settings-name')) label.textContent = name;
-  document.title = document.title.split(' - ')[0] + ' - ' + name;
+  if (!document.querySelector('.signed-out')) document.title = document.title.split(' - ')[0] + ' - ' + name;
 }
 
 export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {

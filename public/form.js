@@ -110,6 +110,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     if (JSON.stringify(next) === JSON.stringify([...select.options].map((option) => [option.value, option.text]))) return;
     select.replaceChildren(...next.map(([value, words]) => el('option', { value }, words)));
     select.value = gone ? '' : picked;
+    if (picked === start.stage_id) start.stage_id = select.value;
   }
 
   // If they closed this form and opened another while it was saving, leave the other one alone.
@@ -157,7 +158,15 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
   }
 
   // Keep this choice separate from approval to pause a plan or end it in the past.
-  let keepEndFor = '';
+  let keepEndFor = '', movedEndFor = '';
+  // A proposed move can outlive a refused save. It belongs only to that renewal.
+  inputs.end_date?.addEventListener('input', () => { movedEndFor = ''; });
+  inputs.renewal_date?.addEventListener('input', () => {
+    if (movedEndFor && typed('renewal_date') !== movedEndFor) {
+      inputs.end_date.value = start.end_date;
+      movedEndFor = '';
+    }
+  });
   function checkRenewal() {
     const renewal = changes().renewal_date;
     if (isNew || !renewal || !inputs.end_date || !base.end_date || base.end_date !== base.renewal_date ||
@@ -165,7 +174,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     const end = base.end_date;
     const decide = (move) => {
       if (typed('renewal_date') !== renewal || typed('end_date') !== end) { warning.hidden = true; return; }
-      if (move) inputs.end_date.value = renewal;
+      if (move) { movedEndFor = renewal; inputs.end_date.value = renewal; }
       else keepEndFor = renewal;
       form.requestSubmit();
     };

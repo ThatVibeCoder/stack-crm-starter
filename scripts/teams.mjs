@@ -16,30 +16,38 @@ const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to pu
 
 // Keep the original line numbers for warnings, even across a whole commented-out workflow.
 const uncomment = (text, keepLines = false) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, (note) => keepLines ? note.replace(/[^\n]/g, '') : '');
-// Only the names of folders at these two levels help tell a path from everyday words.
-// Don't follow links or read files in the rest of the vault.
+// Check the whole path from the vault or departments, without following links or reading files.
 function vaultWords(folder) {
   if (!folder) return wordsOnly;
-  const names = new Set([basename(folder).toLowerCase()]);
-  for (const path of [dirname(folder), folder]) {
-    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
-    for (const one of readdirSync(path, { withFileTypes: true })) if (one.isDirectory()) names.add(one.name.toLowerCase());
-  }
-  return (text) => wordsOnly(text, names);
+  const exists = (path) => [dirname(folder), folder].some((root) => {
+    for (const part of path.split(/[/\\]/)) {
+      if (!part || part === '..' || part.includes(':')) return false;
+      root = join(root, part);
+      try {
+        const found = lstatSync(root, { throwIfNoEntry: false });
+        if (!found || found.isSymbolicLink()) return false;
+      } catch { return false; }
+    }
+    return true;
+  });
+  return (text) => wordsOnly(text, exists);
 }
 const spacing = (text) => text.replace(/[ \t]+/g, ' ').replace(/ +([.,;!?])/g, '$1').trim();
 // Remove link destinations before shortening descriptions, and paths to files, which can name a client or a computer.
 // Everyday words with a slash stay: 24/7, and/or, $500/month, /content-team.
-function wordsOnly(text = '', folders) {
+function wordsOnly(text = '', exists) {
   return spacing(text.replace(/(!?)\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, (_, image, label) => image ? '' : label)
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
     .replace(/<?(?:mailto:)?[^\s<>()\[\],;:@]+@[^\s<>()\[\],;:]*[\p{L}\d]>?/gu, '')
     .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>()[\]\x60]*(?<![.,;!?])/gi, 'a link')
     .replace(/(["'\x60])(?=[^"'\x60\n]*[/\\])[^"'\x60\n]*\.[A-Za-z]\w{0,5}\1/g, 'a file')
+    // An unquoted folder can have spaces right up to the end of the sentence or line.
+    .replace(/(["'\x60])(?:\/(?:Users|home|Volumes)\/|(?:~|[a-z]:)[/\\]).*?\1/gi, 'a file')
+    .replace(/(?<![\w/\\.~:-])(?:\/(?:Users|home|Volumes)\/|(?:~|[a-z]:)[/\\]).*?(?:\.[a-z]\w{0,5}(?=[\s,;.!?)]|$)|(?=[.!?](?:\s|$)|$))/gim, 'a file')
     // Follow the same separator through folders with spaces. Stop at a file ending before more words.
     .replace(/(?<![\w/\\.~:-])(?:(?:~|\.{1,2}|[A-Za-z]:)|\/[^\s"'<>()[\]\x60/]+)([/\\])(?:\.?[^\n"'<>()[\]\x60/\\.,;!?]+\1)*(?:[^\n"'<>()[\]\x60/\\.,;!?]+\.[A-Za-z]\w{0,5}(?![\w/\\])|[^\s"'<>()[\]\x60]*)(?<![.,;!?])/g, 'a file')
     .replace(/(?<![\w/\\.~:-])([^\s"'<>()[\]\x60/\\]+)[/\\][^\s"'<>()[\]\x60]*(?<![.,;!?])/g, (path, first) =>
-      /[/\\]$|\.[A-Za-z]\w{0,5}$/.test(path) || first.toLowerCase() === 'departments' || folders?.has(first.toLowerCase()) ? 'a file' : path));
+      /[/\\]$|\.[A-Za-z]\w{0,5}$/.test(path) || first.toLowerCase() === 'departments' || exists?.(path) ? 'a file' : path));
 }
 const inWords = (name) => wordsOnly(name).replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 // The title at the top of its page, like "# Content Team", or else the folder's name in words.
@@ -55,7 +63,7 @@ function firstSentence(body, clean) {
     if (!lines.length || /^(\t| {2,}|\s*([-*+>|<=]( |$)|[>|<]|\d+[.)] |[-*_=]{3,}\s*$))/.test(lines[0])) continue;
     if (lines[0].startsWith('Each skill names the files it reads.')) continue;
     const list = lines.findIndex((line) => /^\s*([-*+] |\d+[.)] )/.test(line)); // a list can start right under a sentence
-    const words = (list < 0 ? lines : lines.slice(0, list)).join(' ');
+    const words = (list < 0 ? lines : lines.slice(0, list)).join('\n');
     if (/\|.*\|/.test(words.replace(/\[\[.*?\]\]/g, '')) || lines.some((line) => /^[\s|:-]*-[\s|:-]*$/.test(line))) continue;
     const plain = clean(words).replace(/\*\*|__|`/g, '').replace(/(^|\s)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2').replace(/\s+/g, ' ').trim();
     const sentence = /^.*?(?<!\b(?:e\.g|i\.e|etc|vs))[.!?]["')]?(?= |$)/.exec(plain)?.[0];
@@ -68,14 +76,15 @@ export function about(text, clean = wordsOnly) {
   text = uncomment(text);
   const [settings, top = ''] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text) ?? ['\uFEFF'.repeat(text.startsWith('\uFEFF'))];
   const read = (key) => {
-    const found = (new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n(?:[ \\t]+.*|(?=\\r?\\n)))*)`, 'm').exec(top)?.[1] ?? '').replace(/^[>|][+-]?\s*/, '').replace(/\s+/g, ' ').trim();
-    if (/^".*"$/.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
-    return /^'.*'$/.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
+    const found = (new RegExp(`^${key}:[ \\t]*(.*(?:\\r?\\n(?:[ \\t]+.*|(?=\\r?\\n)))*)`, 'm').exec(top)?.[1] ?? '').replace(/^[>|][+-]?\s*/, '').trim();
+    if (/^".*"$/s.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
+    return /^'.*'$/s.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
   };
+  const field = (key) => clean(read(key)).replace(/\s+/g, ' '); // Keep line endings until paths are gone.
   const body = text.slice(settings.length).replaceAll('\r\n', '\n').replace(/^(?:[ \t]*\n)+/, ''); // blank lines only: spaces before the first words can mean it's code
   const closed = !body.startsWith('---'); // settings that never end aren't words for people
-  return { title: clean(/^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? ''), name: clean(read('name')), command: read('command'),
-    purpose: clean(read('purpose')).slice(0, 400), description: whatItDoes(clean(read('description'))), first: closed ? firstSentence(body, clean) : '' };
+  return { title: clean(/^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? ''), name: field('name'), command: read('command'),
+    purpose: field('purpose').slice(0, 400), description: whatItDoes(field('description')), first: closed ? firstSentence(body, clean) : '' };
 }
 
 // Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.

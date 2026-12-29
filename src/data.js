@@ -975,7 +975,8 @@ function dataFor(db, user, today) {
       const visible = staff && name === 'activity' ? ` AND ${STAFF_HISTORY}` : '';
       return `(SELECT count(*) || '-' || coalesce(sum(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1${visible})`;
     });
-    const [row] = await read(`SELECT md5(concat_ws(' ', ${marks.join(', ')})) AS mark`, account);
+    // Switching people in another tab must trigger a fresh /me even when both have the same role.
+    const [row] = await read(`SELECT md5(concat_ws(' ', $2::text, $3::text, ${marks.join(', ')})) AS mark`, account, user.id, user.role);
     return row;
   }
 

@@ -85,21 +85,36 @@ const everyday = '24/7, and/or, $500/month, A/B test, SEO/AEO, Facebook/Instagra
 test('everyday words with a slash stay when paths to files come out', () => {
   const purpose = (words) => about('---\nname: x\npurpose: ' + words + '\n---\n# X\n').purpose;
   assert.equal(purpose(everyday), everyday);
-  for (const path of ['/example/PRIVATE/My Client Files/notes.md', 'C:\\Example\\PRIVATE\\My Files\\x', 'departments/PRIVATE/intake', 'clients/PRIVATE/'])
+  for (const path of ['/example/PRIVATE/My Client Files/notes.md', '"C:\\Example\\PRIVATE\\My Files\\x"', 'departments/PRIVATE/intake', 'clients/PRIVATE/'])
     assert.equal(purpose('Read ' + path + ', then check 24/7.'), 'Read a file, then check 24/7.');
   assert.equal(purpose('Read /example/My Files/Call Notes.md and/or email.'), 'Read a file and/or email.');
-  assert.equal(purpose('Check C:\\Example\\My Files\\x and 24/7.'), 'Check a file and 24/7.');
+  assert.equal(purpose('Check C:\\Example\\My Files\\x.md and 24/7.'), 'Check a file and 24/7.');
+  assert.equal(purpose('Check C:\\Example\\My Files\\x and more. Available 24/7.'), 'Check a file. Available 24/7.');
+  assert.equal(purpose('Read ~/Acme Dental Group\n  then check 24/7.'), 'Read a file then check 24/7.');
   assert.equal(purpose('Reads clients/jane-doe.md, then /Users/jane/notes.txt.'), 'Reads a file, then a file.');
   assert.equal(purpose('Opens https://example.test/private?key=1 first.'), 'Opens a link first.');
 });
 
+test('a folder with spaces at the end of an absolute path stays out of the generated list', () => {
+  const to = { remembered: join(folder, 'absolute-folder'), shown: join(folder, 'absolute.json') };
+  const paths = ['/Users/example/', '/home/example/', '/Volumes/My Files/', '~/', 'C:\\Example\\'];
+  const steps = paths.map((path, i) => (i + 1) + '. **Guide** Read ' + path + 'Acme Dental Group for details. Next step.');
+  put('absolute/care/desk/team.md', ['---', 'purpose: Read ~/Acme Dental Group', '---', '# Desk', '## Workflow: Read', '### Start', ...steps].join('\n'));
+  updateTeams(join(folder, 'absolute'), to);
+  const saved = readFileSync(to.shown, 'utf8');
+  assert.doesNotMatch(saved, /Acme|Dental|Group/);
+  const [desk] = JSON.parse(saved).departments[0].teams;
+  assert.equal(desk.about, 'Read a file');
+  assert.deepEqual(desk.workflows[0].nodes.map((one) => one.detail), paths.map(() => 'Read a file. Next step.'));
+});
+
 test('paths can start in the vault or in departments, even without a file ending', () => {
-  put('vault/accounts/example.txt', 'PRIVATE');
+  put('vault/accounts/PRIVATE/intake', 'PRIVATE');
   put('vault/departments/care/desk/team.md', [
-    '---', 'purpose: Read accounts/PRIVATE/intake and care/PRIVATE/notes.', '---', '# Desk',
+    '---', 'purpose: Read accounts/PRIVATE/intake and care/desk/helper.', '---', '# Desk',
     '## Workflow: Start', '### Welcome', '1. **Guide** Check accounts/PRIVATE first.',
   ].join('\n'));
-  put('vault/departments/care/desk/helper/helper.md', '# Helper\n\nReads care/PRIVATE and ' + everyday);
+  put('vault/departments/care/desk/helper/helper.md', '# Helper\n\nReads care/desk and ' + everyday);
   const [dept] = readTeams(join(folder, 'vault/departments'));
   const [team] = dept.teams;
   assert.equal(team.about, 'Read a file and a file.');
@@ -541,7 +556,11 @@ test('the directory names a bad job, keeps the others and never prints private f
   assert.deepEqual(read().automations, [job]);
   assert.equal(read().shareAutomations, false);
   const other = { ...job, id: 'second', purpose: everyday };
-  for (const bad of [null, job, { ...job, id: 'broken', secret: 'PRIVATE' }, { ...job, id: 'broken', check: 'sales/PRIVATE/intake' },
+  put('Facebook/example.txt', 'PRIVATE');
+  put('job-list-fixture/sales/desk/PRIVATE', 'PRIVATE');
+  use([other]);
+  assert.deepEqual(read().automations, [other], 'a Facebook folder alone does not make Facebook/Instagram/TikTok a path');
+  for (const bad of [null, job, { ...job, id: 'broken', secret: 'PRIVATE' }, { ...job, id: 'broken', check: 'sales/desk/PRIVATE' },
     { ...job, id: 'broken', check: '/example/My PRIVATE Files/log' }, { ...job, id: 'broken', runner: 'token=PRIVATE' }]) {
     notes.length = 0;
     use([job, bad, other]);

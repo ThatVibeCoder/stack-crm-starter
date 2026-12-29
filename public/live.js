@@ -1,16 +1,30 @@
 // What someone else changes shows up by itself, without a refresh, within a few seconds.
 // Ask for lists again when the server's mark moves or a new day changes what's due.
 import { get } from './server.js';
-import { button, el, today, unsaved } from './ui.js';
+import { button, current, el, today, unsaved } from './ui.js';
 
 const OFTEN = 5_000;
 const RESTING = 30_000; // nobody has touched this window for five minutes, so go easy on the free plan
 const FIVE_MINUTES = 300_000;
 
+// Both the regular check and coming back to the tab can spot a changed sign-in.
+export async function checkSession(path, me, firstCheck = false) {
+  if (document.querySelector('.signed-out')) return;
+  try {
+    const now = await get(path);
+    if (path !== '/me' || (now.email === me.email && now.role === me.role)) return now;
+  } catch (error) {
+    if (error.status !== 401 && error.status !== 403) throw error;
+  }
+  signedOut(me, firstCheck);
+}
+
 // Keep the draft in this tab, out of sight until the same person signs back in.
-function signedOut(me, resume, firstCheck) {
+function signedOut(me, firstCheck) {
+  if (document.querySelector('.signed-out')) return;
   const draft = unsaved();
   const title = document.title;
+  const here = location.hash;
   document.title = 'Not open';
   const note = el('p', { role: 'status' }, draft ? 'Sign in again in another tab, then come back here to finish what you typed.' : 'Your sign-in ended.');
   const box = el('dialog', { class: 'signed-out dialog-body', oncancel: (event) => event.preventDefault(), onkeydown: (event) => event.stopPropagation() },
@@ -24,7 +38,8 @@ function signedOut(me, resume, firstCheck) {
       box.close();
       box.remove();
       document.title = title;
-      resume();
+      if (location.hash !== here) dispatchEvent(new HashChangeEvent('hashchange'));
+      await current.refreshLate();
     }));
   document.body.append(box);
   box.showModal();
@@ -40,12 +55,8 @@ export function watch(onChange, me) {
   const look = async () => {
     try {
       if (!document.hidden) {
-        let latest;
-        try { latest = await get('/latest'); } catch (error) {
-          if (error.status !== 401 && error.status !== 403) throw error;
-          missed = true;
-          return signedOut(me, look, seen === undefined);
-        }
+        const latest = await checkSession('/latest', me, seen === undefined);
+        if (!latest) return;
         const { mark } = latest;
         const now = today() + mark;
         if (missed || (seen !== undefined && now !== seen)) await onChange();
@@ -54,8 +65,9 @@ export function watch(onChange, me) {
       }
     } catch {
       missed = true;
+    } finally {
+      setTimeout(look, missed || Date.now() - touched > FIVE_MINUTES ? RESTING : OFTEN);
     }
-    setTimeout(look, missed || Date.now() - touched > FIVE_MINUTES ? RESTING : OFTEN);
   };
   look();
 }

@@ -233,6 +233,27 @@ test('extending a renewal asks on Edit and Plan and dates, and only a yes moves 
   assert.equal((await saved()).renewal_date, day(25));
 });
 
+test('after a conflict, moving the end date needs a new yes for a different renewal', { skip }, async () => {
+  const page = await open('staff', 'clients');
+  const { id } = await api(page, 'POST', '/clients', { name: 'Renew Again', renewal_date: day(10), end_date: day(10) });
+  await go(page, 'client/' + id);
+  await title(page, 'Renew Again');
+  await edit(page);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Renewal date').fill(day(20));
+  await patch(page, 'clients', id, { business: 'Elsewhere' });
+  await button('Save').click();
+  await button('Move the end date').click();
+  await button('Keep mine and save').waitFor();
+  await page.getByLabel('Renewal date').fill(day(30));
+  await button('Keep mine and save').click();
+  await button('Move the end date').click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const saved = (await api(page, 'GET', '/clients')).find((one) => one.id === id);
+  assert.deepEqual([saved.renewal_date, saved.end_date, saved.business], [day(30), day(30), 'Elsewhere']);
+  await page.close();
+});
+
 test('a win with no plan or person offers the existing Edit form at Plan without filling dates', { skip }, async () => {
   const owner = await open('owner');
   await api(owner, 'POST', '/plans', { name: 'Kickoff', items: [{ name: 'Call', monthly: 1 }] });

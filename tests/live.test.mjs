@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { PHONE, api, base, open, skip, startApp, stopApp } from './browser.mjs';
 import { OTHER_BUSINESS, openApp } from './helpers.mjs';
+import { comeBack, go } from './slow.mjs';
 
 before(startApp);
 after(stopApp);
@@ -33,6 +34,8 @@ test('the mark moves with every change to this business, even one made straight 
     await same('another business');
     assert.equal((await app.staff.patch('/clients/other-client', { version: 1, changes: { name: 'Changed' } })).status, 404);
     assert.equal((await app.raw('/api/latest')).status, 401, 'signed out');
+    await app.db.query("UPDATE team SET role = 'owner' WHERE role = 'member'");
+    assert.notEqual(await mark(), (await app.owner.get('/latest')).body.mark, 'two owners have different marks');
   } finally { await app.close(); }
 });
 
@@ -64,7 +67,8 @@ test('signing out or losing access in another tab clears the open screen', { ski
 });
 
 test('sign-out hides both the client list and the draft until the same person returns', { skip }, async () => {
-  const page = await open('staff', 'clients', { ...PHONE, live: true });
+  const page = await open('staff', 'leads', { ...PHONE, live: true });
+  await go(page, 'clients');
   await page.getByRole('button', { name: 'Add client' }).press('Enter');
   const name = page.locator('#field-name');
   await name.fill('Half typed');
@@ -72,6 +76,11 @@ test('sign-out hides both the client list and the draft until the same person re
   await login('out');
   await page.getByText('Your sign-in ended', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
+  await page.evaluate(() => new Promise((done) => {
+    addEventListener('hashchange', () => done(), { once: true });
+    history.back();
+  }));
+  assert.equal(await page.title(), 'Not open');
   await login('owner');
   const retry = page.getByRole('button', { name: 'Try again' });
   await retry.press('Enter');
@@ -80,9 +89,33 @@ test('sign-out hides both the client list and the draft until the same person re
   await login('staff');
   await retry.press('Enter');
   await name.waitFor();
+  assert.match(await page.title(), /^Leads - /);
   assert.equal(await name.inputValue(), 'Half typed');
   assert.deepEqual(page.errors, []);
   await page.close();
+});
+
+test('a different person or role covers an owner draft before any reload prompt', { skip }, async () => {
+  for (const change of ['person', 'role']) {
+    const page = await open('owner', 'clients');
+    const prompts = [];
+    page.on('dialog', (box) => { prompts.push(box.type()); box.dismiss(); });
+    await page.getByRole('button', { name: 'Add client' }).press('Enter');
+    await page.locator('#field-name').fill('Owner draft');
+    if (change === 'person') {
+      for (const who of ['out', 'staff']) await page.context().request.get(base + '/made-up-login?as=' + who);
+    } else {
+      const me = await api(page, 'GET', '/me');
+      await page.route('**/api/me', (route) => route.fulfill({ json: { ...me, role: 'member' } }));
+    }
+    await comeBack(page);
+    await page.locator('.signed-out').waitFor();
+    await page.getByRole('button', { name: 'Try again' }).press('Enter');
+    await page.getByText(/same person/).waitFor();
+    assert.equal(await page.locator('#field-name').isVisible(), false);
+    assert.deepEqual(prompts, []);
+    await page.close();
+  }
 });
 
 test('a lost connection or a server error keeps the page open, repeated refusals reload only once', { skip }, async () => {
@@ -101,6 +134,22 @@ test('a lost connection or a server error keeps the page open, repeated refusals
 });
 
 const guarded = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+test('removing the default stage does not count as typing in a blank lead', { skip }, async () => {
+  const page = await open('staff', 'leads');
+  await page.getByRole('button', { name: 'Add lead' }).press('Enter');
+  const stage = page.locator('#field-stage_id');
+  const picked = await stage.inputValue();
+  const me = await api(page, 'GET', '/me');
+  me.stages = me.stages.filter((one) => one.id !== picked);
+  await page.route('**/api/me', (route) => route.fulfill({ json: me }));
+  await comeBack(page);
+  await stage.locator('option[value=""]').waitFor({ state: 'attached' });
+  assert.equal(await guarded(page), false);
+  await stage.selectOption({ index: 1 });
+  assert.equal(await guarded(page), true);
+  await page.close();
+});
+
 test('Back from a direct meeting link warns before leaving the app', { skip }, async () => {
   const page = await open('staff', 'meetings', PHONE);
   await page.goto(base + '/made-up-login');

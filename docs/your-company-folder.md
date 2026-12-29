@@ -21,7 +21,7 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
 that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows names, descriptions, team flows and the optional automation list. A member with no `description` gets the first plain sentence on its page.
-After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and paths it spots. It checks folder names at the top of your company folder and inside departments to tell paths from words like "and/or". It can't tell which other words are private.
+After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and paths it spots. It checks the whole path in your company folder or in departments to tell paths from words like "and/or". Put quotes around a full folder path or the reader may remove the rest of that sentence too. It can't tell which other words are private.
 
 **The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
 to your business will see it. Then run `npm run teams -- online owner@example.com`, with the email you sign in with. Each publish says it's included, and

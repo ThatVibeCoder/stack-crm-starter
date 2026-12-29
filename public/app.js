@@ -16,7 +16,7 @@ import { reload as reloadSettings, settingsScreen } from './settings.js';
 import { guardSettings } from './business-form.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
-import { watch } from './live.js';
+import { checkSession, watch } from './live.js';
 import { showBusiness, buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
 import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
@@ -38,6 +38,7 @@ let back = '#leads';
 let leaveSettings;
 
 async function show() {
+  if (document.querySelector('.signed-out')) return;
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
   if (name !== 'settings') back = location.hash;
@@ -69,10 +70,10 @@ const RELOAD = {
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 async function freshStages() {
   const mine = ++asked;
-  const { account, stages, role, email } = await get('/me');
-  if (mine < newest) return;
+  const now = await checkSession('/me', me);
+  if (!now || mine < newest) return;
+  const { account, stages } = now;
   newest = mine;
-  if (role !== me.role || email !== me.email) { location.reload(); return; }
   if (me.account.name !== account.name || me.account.color !== account.color) {
     me.account = account;
     showBusiness(me);
@@ -83,6 +84,7 @@ async function freshStages() {
 }
 async function catchUp(live = false) {
   await freshStages();
+  if (document.querySelector('.signed-out')) return;
   const { name } = readAddress(SCREENS);
   // Empty Trash must only delete what was on screen. Keep that list still, even while a dialog updates.
   await Promise.all([live && name === 'trash' ? null : RELOAD[name]?.(),
@@ -109,6 +111,7 @@ async function start() {
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
   });
   addEventListener('hashchange', async () => {
+    if (document.querySelector('.signed-out')) return;
     if (leaveSettings && !leaveSettings()) return;
     leaveSettings = null;
     closeMenu(null);
