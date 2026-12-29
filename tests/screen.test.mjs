@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
-import { base, newWindow, open, otherPort, skip, startApp, stopApp } from './browser.mjs';
+import { PHONE, api, base, newWindow, open, otherPort, skip, startApp, stopApp } from './browser.mjs';
 
 before(() => startApp({ portTaken: true })); // ours must move over and open itself
 after(stopApp);
@@ -201,20 +201,51 @@ test('Delete forever says that records in the owner\'s own tables go along, only
   }
 });
 
+test('a second lead waits for Restore and link, from the board or the form', { skip }, async () => {
+  for (const who of ['owner', 'staff']) {
+    const page = await open(who, 'leads', who === 'staff' ? PHONE : { viewport: { width: 1440, height: 850 } });
+    const email = `repeat-${who}@example.com`;
+    const client = await api(page, 'POST', '/clients', { name: 'First visit', email });
+    await api(page, 'POST', `/clients/${client.id}/trash`, { version: 1 });
+    const lead = await api(page, 'POST', '/leads', { name: `Return ${who}`, email, stage_id: 'stage-proposal' });
+    await page.reload();
+    const card = cardIn(page, 'Proposal', lead.name);
+    await card.waitFor();
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    if (who === 'owner') await drag(page, lead.name, 'Won');
+    else {
+      await card.locator('.open').press('Enter');
+      await page.getByLabel('Stage').selectOption('Won');
+      await page.getByLabel('Where they came from').fill('Repeat call');
+      await button('Save').press('Enter');
+      await button('Keep editing').press('Enter');
+      assert.equal(await page.getByLabel('Where they came from').inputValue(), 'Repeat call');
+      await button('Save').press('Enter');
+    }
+    await page.getByText(/First visit.*in Trash/).waitFor();
+    const saved = async () => (await api(page, 'GET', '/leads')).find((row) => row.id === lead.id);
+    assert.equal((await saved()).version, 1);
+    await button('Restore and link').press('Enter');
+    await cardIn(page, 'Won', lead.name).waitFor();
+    assert.equal((await saved()).client_id, client.id);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  }
+});
+
 test('back to Won with the client in Trash: it offers to restore them', { skip }, async () => {
   const page = await open('owner');
-  const api = (method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, headers: { 'x-client-board': '1' }, body: b && JSON.stringify(b) })).json(), [method, path, body]);
-  const lead = await api('POST', '/leads', { name: 'Pia Trashed', email: 'pia@example.com', stage_id: 'stage-lost' });
-  const won = await api('PATCH', `/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } });
-  await api('POST', `/clients/${won.client_id}/trash`, { version: 1 });
-  await api('PATCH', `/leads/${lead.id}`, { version: 2, changes: { stage_id: 'stage-lost' } });
+  const lead = await api(page, 'POST', '/leads', { name: 'Pia Trashed', email: 'pia@example.com', stage_id: 'stage-lost' });
+  const won = await api(page, 'PATCH', `/leads/${lead.id}`, { version: 1, changes: { stage_id: 'stage-won' } });
+  await api(page, 'POST', `/clients/${won.client_id}/trash`, { version: 1 });
+  await api(page, 'PATCH', `/leads/${lead.id}`, { version: 2, changes: { stage_id: 'stage-lost' } });
   await page.reload();
   await cardIn(page, 'Lost', 'Pia Trashed').waitFor();
   await drag(page, 'Pia Trashed', 'Won');
   await page.getByText('client record for Pia Trashed is in Trash').waitFor();
   await page.getByRole('button', { name: 'Restore client' }).click();
   await page.getByText('is back on the client list').waitFor();
-  assert.ok((await api('GET', '/clients')).some((c) => c.name === 'Pia Trashed'));
+  assert.ok((await api(page, 'GET', '/clients')).some((c) => c.name === 'Pia Trashed'));
 });
 
 test('staff do not see owner buttons', { skip }, async () => {

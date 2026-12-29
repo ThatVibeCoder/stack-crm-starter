@@ -7,6 +7,7 @@ export class ServerError extends Error {
     this.status = status; // 0 means the server never answered
     this.current = details.current;
     this.gone = details.gone;
+    this.clientInTrash = details.client_in_trash;
   }
 }
 

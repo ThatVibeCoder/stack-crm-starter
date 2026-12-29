@@ -2,6 +2,9 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 12. Winning another lead (December 29, 2026)
+If the email matches a client in Trash, choose **Restore and link** to bring them back without a second set of setup tasks. A stage refresh no longer makes an untouched form ask you to save. Extra spaces no longer let the same stage name slip in twice.
+
 ## 11. Open tabs, unsaved forms and Agent teams (December 29, 2026)
 - When your sign-in ends, other tabs hide the business at their next check. If you were typing, sign in again in another tab, then choose **Try again** to finish.
 - Forms warn before Back or a refresh would lose your changes. Saving or closing the form clears the warning.
