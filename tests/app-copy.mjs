@@ -33,9 +33,9 @@ export const changed = (copy, change) => { const next = structuredClone(copy); c
 // The same rows, in the kind of file from before fingerprints and lists.
 export const olderKind = ({ fingerprint: _, changes: _b, ...copy }) => ({ ...copy, format: 'client-board-export-2' });
 
-export function restoreCheck(folder, copy) {
+export function restoreCheck(folder, copy, start = '') {
   const kept = temporary(); // never inside the app's folder
-  writeFileSync(join(kept, 'copy.json'), JSON.stringify(copy, null, 1)); // as the app's own download is written
+  writeFileSync(join(kept, 'copy.json'), start + JSON.stringify(copy, null, 1)); // as the app's own download is written
   const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', join(kept, 'copy.json')], { cwd: folder, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: kept } });
   const file = readdirSync(kept).find((name) => name.endsWith('.sql'));
   return { status: run.status, output: run.stdout + run.stderr, sql: file && readFileSync(join(kept, file), 'utf8') };

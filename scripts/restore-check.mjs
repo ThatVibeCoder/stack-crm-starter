@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { CHANGES } from '../src/changes.js';
 import { checkTables } from '../src/data.js';
+import { SAME_WORDS } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
 import { FORMAT, isWhole } from '../src/full-copy.js';
 import { OWN_CHANGES } from '../src/own-changes.js';
@@ -19,7 +20,7 @@ if (!file) { console.error('Say which file: npm run restore-check -- path/to/fil
 const stop = (message, next = 'Download a new full copy from the app: Clients, Export, Full copy.') => { console.error(`Stopped: ${message}\nNothing was restored. ${next}`); process.exit(1); };
 let text, copy;
 try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Check the name and where it was saved.`); }
-try { copy = JSON.parse(text); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
+try { copy = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
 const isOld = copy?.format === 'client-board-export-1'; // from before stages had their own table
 const isListed = copy?.format === FORMAT; // the two before it had no fingerprint, and no list of database changes
 if (!isOld && !isListed && copy?.format !== 'client-board-export-2') stop('That file is not a full copy from this app.');
@@ -89,6 +90,7 @@ try {
   const known = new Set(columns.map((one) => `${one.table_name}.${one.column_name}`));
   const strange = [...new Set(TABLES.flatMap((table) => copy.tables[table].flatMap((row) => Object.keys(row).map((field) => `${table}.${field}`))))].filter((name) => !known.has(name));
   if (strange.length) stop(`This file has a field that this version of the app doesn't know: ${strange.map((name) => name.slice(0, 60)).join(', ')}.`, 'Use the version of the app that made this file.');
+  await db.query(SAME_WORDS.replaceAll('SET LOCAL', 'SET')); // as they were when the copy was made
   // Postgres can put a person's details in its error, so only the code is shown.
   await db.query(sql).catch((error) => stop(`This file is damaged, and the database refused it (${error.code ?? 'no code'}).`));
   await checkStages(db).catch((error) => stop(error.message));

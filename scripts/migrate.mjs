@@ -44,8 +44,8 @@ const ALSO_ALLOWED = {};
 
 // What a named exception may be, whoever names it: rows added, another kind of index, or one more thing on a table. None of
 // the words in TAKES may be anywhere in it, so nothing is deleted, dropped or overwritten.
-const MORE = [`INSERT INTO ${NAME}\\b.*`, `CREATE( UNIQUE)? INDEX ${NAME} ON .*`, `ALTER TABLE ${NAME} ADD .*`].map((one) => new RegExp(`^${one}$`, 'i'));
-const TAKES = /\b(DELETE|DROP|TRUNCATE|UPDATE|MERGE|ALTER|RENAME|REPLACE)\b/i;
+const MORE = [`INSERT INTO ${NAME}\\b.*`, `CREATE( UNIQUE)? INDEX ${NAME} ON .*`, `ALTER TABLE ${NAME} ADD (COLUMN(?! IF )|CONSTRAINT) .*`].map((one) => new RegExp(`^${one}$`, 'i'));
+const TAKES = /\b(DELETE|DROP|TRUNCATE|UPDATE|MERGE|ALTER|RENAME|REPLACE|SETVAL)\b/i;
 function mayBeNamed(plain) {
   if (!MORE.some((one) => one.test(plain)) || TAKES.test(plain.replace(/^ALTER TABLE /i, ''))) return false;
   let outside = plain; // without anything in brackets
@@ -73,6 +73,13 @@ export function adds(names, folder = FOLDER) {
       return table ? [...plain.matchAll(new RegExp(`ADD COLUMN (${NAME})`, 'gi'))].map(([, field]) => `${table}.${field.toLowerCase()}`) : [];
     }),
   };
+}
+
+// The tables that aren't there yet, because a waiting change makes them. One that an earlier change made should be there already,
+// even if a waiting change would make it again.
+export function tablesComing(waiting, folder = FOLDER) {
+  const made = adds(migrationFiles(folder).filter((name) => !waiting.includes(name)), folder).tables;
+  return adds(waiting, folder).tables.filter((table) => !made.includes(table));
 }
 
 // Splits a file into its statements, without comments. `plain` has a number for each piece of quoted text, `words` has the text.

@@ -56,7 +56,7 @@ test('only a newer field of the owner\'s own may be missing', async () => {
 });
 
 test('a table of the owner\'s own: it comes back exactly, and an older full copy may miss it', async () => {
-  const own = { '9998_own_visits.sql': `CREATE TABLE own_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), client_id TEXT REFERENCES clients (id), at TIMESTAMPTZ, day DATE, more JSONB, places NUMERIC(24, 6));
+  const own = { '9998_own_visits.sql': `CREATE TABLE own_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), client_id TEXT REFERENCES clients (id), at TIMESTAMPTZ, day DATE, more JSONB, places NUMERIC(24, 6), who TEXT[]);
     ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY` };
   const theirs = appCopy(own, { tables: ['own_visits'] });
   const older = restoreCheck(theirs, full);
@@ -68,7 +68,7 @@ test('a table of the owner\'s own: it comes back exactly, and an older full copy
   let rows;
   try {
     await runOwn(app.db, own);
-    await app.db.query(`INSERT INTO own_visits VALUES ('visit-1', 'acct-demo', 'client-1', '2026-12-28 19:00:00.123456-05', '2026-12-28', '{"with": "O''Brien", "id": 120210000000000123}', 123456789012345.123456), ('visit-2', 'acct-demo', NULL, NULL, NULL, NULL, NULL)`);
+    await app.db.query(`INSERT INTO own_visits VALUES ('visit-1', 'acct-demo', 'client-1', '2026-12-28 19:00:00.123456-05', '2026-12-28', '{"with": "O''Brien", "id": 120210000000000123}', 123456789012345.123456, ARRAY['a, b', NULL]), ('visit-2', 'acct-demo', NULL, NULL, NULL, NULL, NULL, NULL)`);
     ({ rows } = await app.db.query('SELECT * FROM own_visits ORDER BY id'));
   } finally { await app.close(); }
   const having = await changed(full, (copy) => { copy.changes.push('9998_own_visits.sql'); copy.tables.own_visits = rows; copy.counts.own_visits = 2; });

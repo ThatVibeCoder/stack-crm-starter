@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
-import { adds, checkList, migrate, migrationFiles, takesAway } from '../scripts/migrate.mjs';
+import { adds, checkList, migrate, migrationFiles, tablesComing, takesAway } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
 import { TABLES } from '../src/fields.js';
@@ -179,6 +179,7 @@ test('an exception is named word for word, with a reason, and can never delete, 
   for (const sql of ['DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_a TEXT, DROP COLUMN email',
     'ALTER TABLE leads ADD COLUMN own_a TEXT, DISABLE ROW LEVEL SECURITY', 'ALTER TABLE leads RENAME TO old', 'ALTER TABLE leads ALTER COLUMN value TYPE INTEGER', 'WITH gone AS (DELETE FROM clients RETURNING *) SELECT 1 FROM gone',
     'INSERT INTO own_a WITH gone AS (DELETE FROM clients RETURNING id) SELECT id FROM gone', "INSERT INTO team (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET role = 'owner'", 'ALTER TABLE leads ADD CONSTRAINT own_a FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE',
+    "INSERT INTO own_log SELECT setval('activity_id_seq', 1)", 'ALTER TABLE leads ADD own_a TEXT', 'ALTER TABLE leads ADD COLUMN IF NOT EXISTS own_a TEXT',
     'CREATE TRIGGER a AFTER INSERT ON leads EXECUTE FUNCTION wipe()', 'SELECT wipe_leads()', "DO 'BEGIN DELETE FROM leads; END'", '', 'CREATE UNIQUE INDEX one ON leads (email); DELETE FROM clients']) {
     if (sql) assert.ok(!allowed(sql), sql);
     assert.ok(takesAway('DELETE FROM clients', [{ statement: sql, why: 'x' }]), sql);
@@ -212,6 +213,13 @@ test('an owner\'s first update: our 0002 arrives after their own 9001, runs once
     assert.deepEqual(adds(['9001_own_last_call.sql'], theirs), { tables: [], fields: ['clients.own_last_call', 'clients.own_calls'] });
     assert.ok(adds([FIRST], updated).tables.includes('activity'));
   } finally { await close(); }
+});
+
+test('a table is only still to come if no change before made it', () => {
+  const folder = only('again', { '9001_own_again.sql': 'CREATE TABLE activity (id TEXT PRIMARY KEY); CREATE TABLE own_visits (id TEXT PRIMARY KEY)' });
+  assert.deepEqual(tablesComing(['9001_own_again.sql'], folder), ['own_visits'], 'the history should be there already');
+  assert.deepEqual(tablesComing([], folder), []);
+  assert.ok(tablesComing([FIRST, '9001_own_again.sql'], folder).includes('activity'), 'a new database');
 });
 
 test('renaming one stage and adding another moves nobody', async () => {
