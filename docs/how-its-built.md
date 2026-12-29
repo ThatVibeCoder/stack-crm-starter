@@ -22,6 +22,7 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Behind means work left from an earlier month, or under an even pace in the last 7 days. A part month (set up, paused or brought back partway) is never behind.
 - The browser says what day it is where the person is, and the server believes it only within a day of its own date.
 - Plans, months and tasks are staff only. Everyone on the team does the work, and only the owner changes plans.
+- `npm run crm` (scripts/crm.mjs) does what the monthly page does, from a terminal. It can only reach the app running on this computer. Reaching the real copy that way would need its own login and its own security check.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 - The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.

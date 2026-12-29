@@ -1,6 +1,6 @@
 // `npm start`: runs the app on this computer with made-up clients. Nothing goes online.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -61,9 +61,10 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
 // Starts the app on a port. Gives back its address, or null if another program got that port first. Two copies of
 // this app starting together both see the port free, and both answer the same way. So ours is given a random word,
 // and only the server that says it back is ours.
+let word;
 async function startOn(port) {
   const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
-  const word = crypto.randomUUID();
+  word = crypto.randomUUID();
   // --persist-to: Cloudflare's tool keeps files of its own. Two copies sharing them can lock each other out as they start.
   child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
     '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
@@ -114,7 +115,9 @@ if (!url && !stopping) {
   console.error(`\nEvery port from ${firstPort} to ${lastPort} is taken by another program, so the app has nowhere to open. Close some other programs, or restart your computer, then run npm start again.`);
   process.exit(1);
 }
+const note = `${state}/open-at.json`; // so scripts/crm.mjs can find this app, and be sure it is this one
 if (url) {
+  writeFileSync(note, JSON.stringify({ port, word }));
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);
   if (!process.env.NO_OPEN) {
     const opener = { darwin: 'open', win32: 'explorer' }[process.platform] ?? 'xdg-open';
@@ -122,6 +125,7 @@ if (url) {
   }
 }
 const code = await child?.gone;
+rmSync(note, { force: true });
 await database.close();
 // Its engine can take a moment longer to let go of the address. Wait, so starting again right away gets the same one.
 for (let tries = 0; url && tries < 50 && !(await portIsFree(port)); tries++) await wait(100);
