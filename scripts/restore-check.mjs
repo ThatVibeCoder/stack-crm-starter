@@ -36,7 +36,13 @@ const ownTables = adds(OWN_CHANGES).tables;
 const laterTables = adds(CHANGES.filter((name) => !had.includes(name))).tables;
 const newTables = TABLES.filter((table) => ownTables.includes(table) && copy.tables && !(table in copy.tables) && !(table in (copy.counts ?? {})));
 if (newTables.length && !isListed) stop(`This file has no ${newTables.join(', ')}. It is too old to say which database changes it had, so there is no telling if that table is newer or was lost.`, 'Use the version of the app that made this file.');
-for (const table of newTables.filter((name) => laterTables.includes(name))) {
+// The template's own later tables, such as the monthly ones. An older kind of file has no list, so there it is all or nothing: with any
+// sign of a change in the file, the rest of it has to be there too.
+const isIn = (table) => table in (copy.tables ?? {}) || table in (copy.counts ?? {});
+const hasSignOf = ({ tables, fields }) => tables.some(isIn) || fields.map((name) => name.split('.')).some(([table, field]) => Array.isArray(copy.tables?.[table]) && copy.tables[table].some((row) => isRow(row) && field in row));
+const templateTables = CHANGES.filter((name) => !had.includes(name) && !OWN_CHANGES.includes(name)).map((name) => adds([name]))
+  .filter((change) => copy.tables && copy.counts && (isListed || !hasSignOf(change))).flatMap(({ tables }) => tables).filter((table) => !isIn(table));
+for (const table of [...templateTables, ...newTables.filter((name) => laterTables.includes(name))]) {
   copy.tables[table] = [];
   copy.counts[table] = 0;
   console.log(`     ${table}: this copy is from before that table, so it starts out empty`);

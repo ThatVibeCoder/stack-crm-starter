@@ -4,6 +4,7 @@ import { get } from './server.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { clientScreen, reload as reloadClient } from './client.js';
+import { monthScreen, reload as reloadMonth } from './month.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
@@ -16,6 +17,7 @@ import { setStages } from './stages.js';
 const SCREENS = {
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
   client: { label: 'Client', open: clientScreen, under: 'clients' },
+  month: { label: 'This month', open: monthScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
 };
@@ -35,7 +37,7 @@ async function show() {
 }
 
 // Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, trash: show };
+const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, trash: show };
 const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.

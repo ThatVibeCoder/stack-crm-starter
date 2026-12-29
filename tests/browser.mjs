@@ -52,14 +52,13 @@ function inTime(promise, ms) {
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGTERM'); process.exit(1); });
 
 // `sql` changes the made-up data before the app first opens, for what no screen can do yet, such as renaming a stage.
-export async function startApp({ portTaken = false, sql } = {}) {
+export async function startApp({ portTaken = false, sql = [] } = {}) {
   if (skip) return;
-  if (sql) {
-    const { db, close } = await startDatabase({ folder: join(folder, 'data') });
-    await migrate(db, 'local');
-    for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
-    await close();
-  }
+  // Only the people in made-up-data.sql, without the monthly work npm start adds, so each file sets up just what it checks.
+  const { db, close } = await startDatabase({ folder: join(folder, 'data') });
+  await migrate(db, 'local');
+  for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
+  await close();
   if (portTaken) { // another app has the port, listening on every address. Port 0: one nobody else has, so it is surely ours.
     otherApp = createServer((_, response) => response.end('another app'));
     await new Promise((resolve, reject) => otherApp.once('error', reject).listen(0, '::', resolve));

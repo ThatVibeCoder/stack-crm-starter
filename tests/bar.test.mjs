@@ -1,4 +1,4 @@
-// The bar at the bottom of a phone: Leads, Clients and Find.
+// The bar at the bottom of a phone: Leads, Clients, This month and Find.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { PHONE, api, base, open, skip, startApp, stopApp } from './browser.mjs';
@@ -23,7 +23,7 @@ async function finger(page) {
 
 test('it is on every screen on a phone, says where you are, and is gone on a computer', { skip }, async () => {
   const page = await open('owner', 'leads', PHONE);
-  for (const [address, name, marked] of [['leads', 'Leads', 'Leads'], ['leads/due', 'Due soon', 'Leads'], ['clients', 'Clients', 'Clients'], ['client/client-4', 'Dev Hart', 'Clients'], ['history', 'History'], ['team', 'Team'], ['trash', 'Trash']]) {
+  for (const [address, name, marked] of [['leads', 'Leads', 'Leads'], ['leads/due', 'Due soon', 'Leads'], ['clients', 'Clients', 'Clients'], ['client/client-4', 'Dev Hart', 'Clients'], ['month', 'This month', 'This month'], ['history', 'History'], ['team', 'Team'], ['trash', 'Trash']]) {
     await page.goto(`${base}/#${address}`);
     await heading(page, name);
     assert.deepEqual(await here(page), marked ? [marked] : [], address);
@@ -32,6 +32,15 @@ test('it is on every screen on a phone, says where you are, and is gone on a com
     for (const one of await page.locator('#bar > *').all()) assert.ok((await one.boundingBox()).height >= 44, 'big enough to tap');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), address);
   }
+  await page.setViewportSize({ width: 320, height: 568 }); // the narrowest phone
+  const each = await page.locator('#bar > *').evaluateAll((all) => all.map((one) => {
+    const { width, height } = one.getBoundingClientRect();
+    const words = one.querySelector('span');
+    return { name: words.textContent, big: width >= 44 && height >= 44, fits: one.scrollWidth <= one.clientWidth && words.getClientRects().length === 1 && words.offsetHeight < 24 };
+  }));
+  assert.deepEqual(each, ['Leads', 'Clients', 'This month', 'Find'].map((name) => ({ name, big: true, fits: true })));
+  await page.goto(`${base}/#month`);
+  assert.ok((await page.getByRole('button', { name: 'Make a plan' }).boundingBox()).height >= 44);
   await page.setViewportSize({ width: 1200, height: 800 });
   assert.equal(await page.locator('#bar').isVisible(), false);
   assert.deepEqual(page.errors, []);

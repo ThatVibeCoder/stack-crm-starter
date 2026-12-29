@@ -3,6 +3,7 @@
 import { handleApi } from './api.js';
 import { openData } from './data.js';
 import { openDatabase } from './db.js';
+import { todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
 const SAFE_HEADERS = {
@@ -32,7 +33,7 @@ export function createApp(login) {
         if (OWN_FILE.test(pathname)) response = await env.ASSETS.fetch(request);
         else {
           db = openDatabase(env.HYPERDRIVE ?? env.DATABASE_URL);
-          const data = await openData(db, email, env.COPY);
+          const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
           if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
           response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }) : await env.ASSETS.fetch(request);
         }

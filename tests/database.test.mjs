@@ -80,13 +80,19 @@ test('every save takes the lock before anything else', async () => {
       moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }],
       erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ items: [] }],
       runImport: [{ csv: 'Name\nX', expected: 1 }], exportAll: [],
+      addPlan: [{ name: 'Care', items: [{ name: 'Check', monthly: 1 }] }], savePlan: ['plan-1', { version: 1, changes: { name: 'P' } }],
+      openMonths: [], addTasks: ['month-1', { names: ['A'] }], saveTask: ['task-1', { version: 1, changes: { done: true } }],
       addTeammate: [{ name: 'T', email: 't@example.com', role: 'member' }], saveTeammate: ['team-sam', { version: 1, changes: { name: 'S' } }],
     };
-    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam'];
+    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople'];
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
+    await local.db.query(`INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('plan-1', 'acct-demo', 'Plan', 'x', 'x');
+      INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name) VALUES ('month-1', 'acct-demo', 'client-4', 1, '2026-08-01', '2999-08-31', 'full', 'Plan');
+      INSERT INTO tasks (id, account_id, client_id, month_id, name, position, created_at, updated_at) VALUES ('task-1', 'acct-demo', 'client-4', 'month-1', 'T', 1, 'x', 'x')`);
     await data.saveClient('client-4', { version: 1, changes: { next_step: 'Call' } });
     for (const [name, args] of Object.entries(saves)) {
+      if (name === 'openMonths') await local.db.query("UPDATE clients SET plan_id = 'plan-1' WHERE id = 'client-1'"); // so there is one to open
       asked = [];
       await data[name](...args);
       assert.match(asked[0] ?? '', /FROM accounts WHERE id = \$1 FOR UPDATE/, name);

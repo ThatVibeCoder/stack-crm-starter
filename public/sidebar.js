@@ -29,7 +29,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   }, !view && icon(name), el('span', {}, label), el('b', {}));
   const quick = (name) => el('a', { href: address(name, ''), onclick: (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onSame(name, address(name, '') === location.hash); } }, icon(name), el('span', {}, screens[name].label));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
-  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name]).map(([view, { label }]) => link(name, view, label)));
+  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name] ?? {}).map(([view, { label }]) => link(name, view, label)));
 
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
     [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
@@ -62,7 +62,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
+    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
@@ -72,7 +72,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
     el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
-  bar.replaceChildren(quick('leads'), quick('clients'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
+  bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.
   setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
@@ -114,9 +114,9 @@ export function markPlace(name, view, parent = name) {
 export async function refreshCounts() {
   const mine = ++asked;
   try {
-    const [leads, clients] = await Promise.all([get('/leads'), get('/clients')]);
+    const [leads, clients, months] = await Promise.all([get('/leads'), get('/clients'), get('/months')]);
     if (mine !== asked) return;
-    counts = { leads: leads.filter(inPlay).length, clients: clients.length };
+    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '' };
     for (const [name, rows] of Object.entries({ leads, clients })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
     }

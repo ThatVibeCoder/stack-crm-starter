@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node scripts/start.mjs",
+    "crm": "node scripts/crm.mjs",
     "test": "node scripts/test.mjs",
     "test:server": "node scripts/test-server.mjs",
     "restore-check": "node scripts/restore-check.mjs",
