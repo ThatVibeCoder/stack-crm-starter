@@ -291,8 +291,7 @@ test('an end date that has passed asks first, and so does Trash with work left t
 
 test('on a phone everything fits, opens and ticks', { skip }, async () => {
   const page = await open('staff', 'leads', PHONE);
-  await page.getByRole('button', { name: 'Open the menu' }).tap();
-  await page.locator('#side').getByRole('link', { name: /This month/ }).tap();
+  await page.locator('#bar').getByRole('link', { name: 'This month' }).tap();
   await row(page, 'Late Larry').tap();
   await box(page, 'Blog 2').tap();
   await row(page, 'Late Larry').getByText('2 of 4 done').waitFor();
@@ -305,5 +304,22 @@ test('on a phone everything fits, opens and ticks', { skip }, async () => {
   for (const name of ['Save', 'Close']) await tall(page.locator('dialog').getByRole('button', { name }));
   const owner = await open('owner', 'month', PHONE);
   await tall(owner.getByRole('button', { name: 'Plans', exact: true }));
+  assert.deepEqual(page.errors, []);
+});
+
+test('marking someone as past asks first, but only with work left this month', { skip }, async () => {
+  const page = await open('owner', 'client/late');
+  const past = async () => { await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.getByLabel('Status').selectOption('Past'); await page.getByRole('button', { name: 'Save' }).click(); };
+  await past();
+  await page.getByText(/They have \d of \d tasks left this month\. This month will stop counting/).waitFor();
+  await page.getByRole('button', { name: 'Keep them active' }).click();
+  assert.equal(await page.getByLabel('Status').inputValue(), 'Active');
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const { month } = (await api(page, 'GET', '/months')).clients.find((one) => one.id === 'late');
+  for (const task of month.tasks.filter((one) => !one.done_on)) await api(page, 'PATCH', `/tasks/${task.id}`, { version: task.version, changes: { done: true } });
+  await past();
+  await page.locator('dialog').waitFor({ state: 'hidden' }); // everything is done, so there is nothing to ask
+  assert.equal((await api(page, 'GET', '/clients')).find((one) => one.id === 'late').status, 'Past');
   assert.deepEqual(page.errors, []);
 });

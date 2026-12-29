@@ -98,12 +98,20 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   // These take a month out of the count, and changing it back doesn't bring that month back. So each one asks first.
   let sure = false;
   const STOPS = "This month will stop counting, so it can't show as behind, even if you change this back.";
-  function question() {
+  // The month they are in, if it still counts and has work left.
+  const unfinished = async () => {
+    const month = (await get('/months')).clients.find((client) => client.id === record.id)?.month;
+    return month?.kind === 'full' && month.done < month.owed && month;
+  };
+  const left = (month) => `They have ${month.owed - month.done} of ${month.owed} tasks left this month.`;
+  async function question() {
     if (table !== 'clients' || isNew || !record.plan_id || base.status === 'Past' || sure) return undefined;
     const { status, end_date: end } = changes();
     const back = (key) => () => { inputs[key].value = base[key]; inputs[key].focus(); };
     if (end && end < today()) return [`Did ${record.name} end on ${day(end)}?`, `That day has already passed. ${STOPS.replace('This month', 'The month it falls in')}`, 'Yes, save it', 'Change the date', back('end_date')];
     if (status === 'Paused' && base.status === 'Active') return [`Pause ${record.name}?`, `${STOPS} Months after it owe nothing until they are active again.`, 'Pause them', 'Keep them active', back('status')];
+    const month = status === 'Past' && await unfinished();
+    if (month) return [`Mark ${record.name} as past?`, `${left(month)} ${STOPS}`, 'Mark them as past', `Keep them ${base.status.toLowerCase()}`, back('status')];
     return undefined;
   }
   function askFirst([title, words, yes, no, onNo], onYes) {
@@ -115,9 +123,9 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   }
   async function toTrash() {
     if (table === 'clients' && record.plan_id && !sure) {
-      const month = (await get('/months')).clients.find((client) => client.id === record.id)?.month;
-      if (month?.kind === 'full' && month.done < month.owed) {
-        askFirst([`Move ${record.name} to Trash?`, `They have ${month.owed - month.done} of ${month.owed} tasks left this month. ${STOPS.replace('change this back', 'restore them')}`, 'Move them to Trash', 'Keep them', () => submit.focus()], toTrash);
+      const month = await unfinished();
+      if (month) {
+        askFirst([`Move ${record.name} to Trash?`, `${left(month)} ${STOPS.replace('change this back', 'restore them')}`, 'Move them to Trash', 'Keep them', () => submit.focus()], toTrash);
         return;
       }
     }
@@ -130,7 +138,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
 
   async function save(retry = true) {
     warning.hidden = true;
-    const asks = question();
+    const asks = await question();
     if (asks) { askFirst(asks, save); return; }
     const before = base;
     try {

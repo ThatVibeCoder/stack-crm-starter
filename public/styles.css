@@ -256,7 +256,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #top .names { padding-right: 48px; } /* as wide as the menu button, so the name is in the middle */
   #top button { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; }
   #top :focus-visible { outline-color: #fff; outline-offset: -4px; }
-  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr); height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
+  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
   #bar > * { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0; padding: 0; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; color: var(--quiet); font-size: 13px; line-height: 1.3; text-decoration: none; }
   #bar [aria-current] { border-top-color: var(--main); color: var(--main); font-weight: 600; }
   #bar :focus-visible { outline-offset: -4px; }
@@ -273,7 +273,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .their-month > :is(.when-in, .work) { grid-column: 1 / -1; } .their-month > div:empty, .who-looks { display: none; }
   .their-month > .state { grid-row: 1; grid-column: 2; align-self: start; }
   .tasks { padding: 14px 16px 16px; } .tasks ul { grid-template-columns: 1fr; }
-  .tasks li, .tasks label, .heading button, .tasks button, dialog button, .check { min-height: 44px; }
+  .tasks li, .tasks label, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }
   .grid, .halves { grid-template-columns: 1fr; }
   .halves { gap: 0; }
   .back { padding: 10px 0; margin-bottom: 0; }

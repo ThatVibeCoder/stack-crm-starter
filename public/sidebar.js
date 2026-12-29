@@ -72,7 +72,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
     el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
-  bar.replaceChildren(quick('leads'), quick('clients'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
+  bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.
   setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
