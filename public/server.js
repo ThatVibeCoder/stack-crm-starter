@@ -1,5 +1,5 @@
 // Talks to the server. Every failure becomes one plain sentence.
-import { current } from './ui.js';
+import { current, today } from './ui.js';
 
 export class ServerError extends Error {
   constructor(message, status, details = {}) {
@@ -68,7 +68,7 @@ async function send(method, path, body) {
       method,
       redirect: 'manual',
       signal: AbortSignal.timeout(20_000),
-      headers: body ? { 'content-type': 'application/json', 'x-client-board': '1' } : {},
+      headers: { 'x-today': today(), ...(body && { 'content-type': 'application/json', 'x-client-board': '1' }) },
       body: body && JSON.stringify(body),
     });
   } catch {

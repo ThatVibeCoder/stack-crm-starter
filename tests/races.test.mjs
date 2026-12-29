@@ -170,3 +170,32 @@ race('erase and restore at once: one happens, and the history agrees', async () 
   assert.equal(actions.includes('restored'), Boolean(await leadNow(lead.id)));
   assert.equal(actions.includes('deleted forever'), !(await leadNow(lead.id)));
 });
+
+race('everyone opening the same months at once makes each one once, with its tasks', async () => {
+  const { id } = await (await as(0)).addPlan({ name: 'Growth', items: [{ name: 'Blog', monthly: 3 }] });
+  await db.query('UPDATE clients SET plan_id = $1', [id]); // as if nobody had looked since each one started
+  const { won, refused } = await everyone('sam', (data) => data.openMonths());
+  assert.equal(refused.length, 0);
+  const months = await rows('SELECT client_id, starts_on, kind FROM months');
+  assert.equal(new Set(months.map((month) => month.client_id + month.starts_on)).size, months.length);
+  assert.equal(won.reduce((sum, { opened }) => sum + opened, 0), months.length, 'one person opened them all');
+  assert.equal((await rows('SELECT id FROM tasks')).length, 3 * months.filter((month) => month.kind === 'full').length);
+});
+
+race('a tick and a change of plan at the same moment: the tick is never lost', async () => {
+  const items = [{ name: 'Blog', monthly: 3 }];
+  const today = new Date().toISOString().slice(0, 10);
+  for (let round = 0; round < ROUNDS; round++) {
+    const owner = await as(0);
+    const plan = await owner.addPlan({ name: `Plan ${round}`, items });
+    const client = await owner.addClient({ name: `Client ${round}`, plan_id: plan.id, start_date: today }); // begins today, so it can still be made again
+    const [task] = await rows('SELECT id FROM tasks WHERE client_id = $1 ORDER BY position', client.id);
+    const sam = await as(1, 'sam');
+    const { won } = await together([
+      () => sam.saveTask(task.id, { version: 1, changes: { done: true } }).then(() => 'ticked'),
+      () => owner.savePlan(plan.id, { version: 1, changes: { items: [{ name: 'Blog', monthly: 5 }] } }).then(() => 'changed')]);
+    const now = await rows('SELECT done_on FROM tasks WHERE client_id = $1', client.id);
+    // Either the tick came first and the month stayed, or the plan did and the tick was refused. Never "saved" and then gone.
+    assert.deepEqual([now.length, now.filter((one) => one.done_on).length], won.includes('ticked') ? [3, 1] : [5, 0]);
+  }
+});

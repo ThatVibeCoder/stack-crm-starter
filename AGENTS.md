@@ -19,6 +19,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - A stage has a kind: open, won or lost. Code asks about the kind, never the name.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. `npm test` checks everything. In a new folder, run `npm ci` first.
+- `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
 - Going online: SETUP.md, not ready yet.

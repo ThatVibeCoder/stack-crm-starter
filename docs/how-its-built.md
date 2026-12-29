@@ -20,6 +20,13 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Leads and clients each have one next step: words, a date, or both. Finishing it gets its own line in the history ("finished"). Taking it away by hand is an ordinary edit.
 - Winning a lead gives the client the lead's phone, but only if the client has none.
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
+- Monthly work: a client's months run from their own start date, and the rules are all in `src/months.js`. When a month opens, the plan's tasks are copied into it, so a plan changed later counts from the next month.
+- Nothing runs on a timer. A month opens when someone looks at the page, and just before any change to the client or plan. Months nobody opened are "not recorded" and owe nothing.
+- Behind means work left from an earlier month, or under an even pace in the last 7 days. A part month (set up, paused or brought back partway) is never behind.
+- The browser says what day it is where the person is, and the server believes it only within a day of its own date.
+- Plans, months and tasks are staff only. Everyone on the team does the work, and only the owner changes plans.
+- `npm run crm` (scripts/crm.mjs) shows the month, marks a task done and adds tasks, from a terminal. It can only reach the app running on this computer. Reaching the real copy that way would need its own login and its own security check.
+- The made-up monthly work (scripts/made-up-months.mjs) is made on the first `npm start`, counted back from that day, by the app's own rules. To make it fresh again, stop the app and delete the `.local-database` folder. That deletes everything typed into this computer's copy.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - The app stays closed if its database is missing a change it needs (`src/changes.js`), for example after going back to an earlier time. A database that is ahead is fine, so update the database first, then publish.
 - Publishing asks for the database address the first time, after any other online command, when the app has a new database change, and with `real:new-address`. Only that last one can move the app to another database: `real:deploy` stops if the address is for a different one than last time. `.online/` remembers which database it was and which changes it had, scrambled, never the address.

@@ -146,7 +146,7 @@ function details() {
   const rows = [
     ['Email', client.email && el('a', { href: `mailto:${encodeURIComponent(client.email).replace('%40', '@')}` }, client.email)],
     ['Phone', client.phone && phone(client.phone)], ['Website', client.website && website(client.website)],
-    ['Service', client.service], ['Started', day(client.start_date)],
+    ['Service', client.service], ['Started', day(client.start_date)], ['Ends', day(client.end_date)],
   ].filter(([, value]) => value);
   return rows.length ? el('dl', {}, rows.map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))) : nothing('Nothing filled in yet. Choose Edit to add it.');
 }

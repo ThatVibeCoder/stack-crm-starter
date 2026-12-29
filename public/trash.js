@@ -48,7 +48,9 @@ async function again() {
 
 function draw(items, takesAlong) {
   const isOwner = me.role === 'owner';
-  const forever = (those) => `${those.some((item) => takesAlong.includes(item.type)) ? 'This also deletes their records in tables you added. ' : ''}This can't be undone in the app. Their details are blanked in the history too.`;
+  const forever = (those) => [those.some((item) => item.type === 'clients') && "A client's months and tasks go too.",
+    those.some((item) => takesAlong.includes(item.type)) && 'This also deletes their records in tables you added.',
+    "This can't be undone in the app. Their details are blanked in the history too."].filter(Boolean).join(' ');
 
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
