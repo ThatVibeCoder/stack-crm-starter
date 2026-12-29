@@ -87,7 +87,7 @@ export function flowPicture(flow, name) {
   const stage = el('div', { class: 'flow-stage' });
   const panel = el('div', { class: 'flow-panel', 'aria-live': 'polite', hidden: true });
   const canvas = el('div', { class: 'flow-canvas', tabIndex: 0, role: 'group', 'aria-label': `How ${name} works. Tab goes through the steps. The arrow keys move the picture, + and - zoom, and 0 shows all of it.` }, stage, panel);
-  const percent = el('span', { class: 'percent' });
+  const percent = el('span', { class: 'percent' }, '100%');
   const tool = (sign, label, run) => el('button', { type: 'button', 'aria-label': label, title: label, onclick: run }, sign);
   const labelOf = (id) => [...nodes, ...phases].find((one) => one.id === id)?.label;
   let view = { zoom: 1, x: 0, y: 0 };
@@ -124,12 +124,23 @@ export function flowPicture(flow, name) {
   }
   // `all` shows the whole picture. Without it, a tall one starts at the top at a size you can read.
   function fit(all) {
-    const [byWidth, byHeight] = [canvas.clientWidth / size.wide, canvas.clientHeight / size.high];
-    const whole = Math.min(1.15, byWidth, byHeight);
+    // Fit either above the controls or between them, whichever keeps the steps larger.
+    const frame = canvas.getBoundingClientRect();
+    const tools = canvas.parentNode.querySelector('.flow-tools').getBoundingClientRect();
+    const mini = map.getBoundingClientRect();
+    const left = tools.right - frame.left;
+    const right = mini.width ? mini.left - frame.left : frame.width;
+    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top;
+    const scale = (w, h) => Math.min(1.15, w / size.wide, h / size.high);
+    const betweenTools = scale(right - left, frame.height);
+    const aboveTools = scale(frame.width, above);
+    const whole = Math.max(aboveTools, betweenTools);
     const zoom = all ? whole : Math.max(0.95, whole);
-    // Leave the first column clear of the zoom controls on a narrow phone.
-    const gutter = !all && canvas.clientWidth < 480 && whole < 0.95 ? 42 : 0;
-    move(Math.max(gutter, (canvas.clientWidth - size.wide * zoom) / 2) - size.left * zoom, Math.max(0, (canvas.clientHeight - size.high * zoom) / 2) - size.top * zoom, zoom);
+    const inset = betweenTools > aboveTools;
+    const middle = inset ? (left + right) / 2 : frame.width / 2;
+    const height = inset ? frame.height : above;
+    const x = Math.max(zoom > whole ? left : 0, middle - size.wide * zoom / 2);
+    move(x - size.left * zoom, Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
   }
   // Moves the picture just enough to see this step, and not behind the panel.
   function bring(id) {

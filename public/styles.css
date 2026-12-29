@@ -480,10 +480,8 @@ details.past summary { cursor: pointer; color: var(--quiet); }
 .agents .team-totals > div + div { border-left: 1px solid var(--line); }
 .agents .team-totals dd { font-size: 23px; }
 .agents .directory-links { margin: 0; }
-.agents .agent-team { max-width: none; }
-@media (min-width: 1500px) and (max-width: 1630px) {
-  .agents .agent-teams:not(.members) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
+.agents .agent-teams { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.agents .agent-team { width: 100%; max-width: 340px; }
 .agents .agent-team:has(.summon) .team-link { min-height: calc(100cqi - 52px); padding-bottom: 10px; }
 .agents .agent-team:has(.team-roster):has(.summon) .team-link { min-height: calc(100cqi - 110px); }
 .agents .summon { display: flex; gap: 8px; align-items: center; max-width: 100%; font-size: 13px; color: var(--main); font-weight: 600; padding: 4px 8px; }
@@ -500,8 +498,6 @@ details.past summary { cursor: pointer; color: var(--quiet); }
 .agents .team-title .department { display: flex; align-items: center; gap: 6px; }
 .agents .team-title .department::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .agents .team-caption { color: var(--quiet); font-size: 14px; margin: 4px 0 8px; }
-.agents .agent-teams:not(.members):has(> :nth-child(2):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
-.agents .agent-teams:not(.members):has(> :nth-child(2):last-child) .agent-team .team-link { min-height: clamp(192px, 50cqi, 230px); padding: 24px 6cqi 10px; }
 .agents .team-tabs { margin-bottom: 0; }
 .agents .team-tabs select { width: auto; max-width: 100%; margin: 3px 0; padding: 6px 28px 6px 10px; font-size: 14px; }
 .agents .members { margin-top: 20px; }

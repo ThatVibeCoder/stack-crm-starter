@@ -473,6 +473,8 @@ test('a command copies without navigation, teams have their own pages and the ma
   await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text) => { window.copied = text; } } }); });
   await page.goto(base + '/#agents');
+  const card = await page.locator('.agent-team').first().boundingBox();
+  assert.ok(card.width <= 340 && Math.abs(card.height - card.width) < 35);
   await page.locator('.summon').first().click();
   await page.getByText('Copied', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.copied), '/desk');
@@ -495,4 +497,20 @@ test('a command copies without navigation, teams have their own pages and the ma
   await page.getByRole('link', { name: 'Previous team' }).click();
   await page.getByRole('heading', { name: 'Desk', level: 1 }).waitFor();
   assert.deepEqual(page.errors, []);
+});
+
+test('Fit keeps wrapped workflows and their arrows clear of both controls', { skip }, async () => {
+  const page = await open('owner', 'history', { viewport: { width: 1440, height: 800 } });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ status: 404 }));
+  await page.goto(base + '/#agents/marketing-content-team');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByRole('button', { name: 'Show all of it' }).click();
+    const clear = await page.evaluate(() => {
+      const boxes = (selector) => [...document.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
+      return boxes('.flow-box, .flow-line, .flow-label').every((a) => boxes('.flow-tools, .flow-map').every((b) =>
+        a.bottom <= b.top || a.right <= b.left || a.left >= b.right));
+    });
+    assert.ok(clear, 'clear at ' + width);
+  }
 });
