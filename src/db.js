@@ -92,7 +92,8 @@ const UNREACHABLE = /^(08|53|57P)/; // Postgres's own codes for: connection trou
 const BUSY = ['55P03', '25P03', '40001', '40P01'];
 
 // Postgres and Node put the server's name or the user's name in these errors, and that is part of the address. So people only
-// see our own words, and the log gets the reason with every part of the address taken out.
+// see our own words, and the log gets the error's code. With no code, the words are the connector's own, so the log gets those,
+// with every part of the address taken out. A server's words are never logged: they can hold names we don't know to look for.
 export function reason(error, { host, user, password, database }) {
   let words = String(error?.message || 'no message');
   const parts = [host, user, password, database].filter(Boolean).flatMap((part) => [part, encodeURIComponent(part)]);
@@ -101,7 +102,7 @@ export function reason(error, { host, user, password, database }) {
 }
 
 function couldNotConnect(error, settings) {
-  console.error('Could not connect to the database:', error.code ?? 'no code', '|', reason(error, settings), '| locked:', Boolean(settings.ssl));
+  console.error('Could not connect to the database:', error.code ?? reason(error, settings), settings.ssl ? '(with our lock)' : '(no lock of ours)');
   if (/^28/.test(error.code)) return new Refusal(503, "The database didn't accept the name or password in its address. Copy the whole address again.");
   if (error.code === '3D000') return new Refusal(503, 'The database server answered, but it has no database with the name in the address. Copy the whole address again.');
   if (error.code === 'ENOTFOUND') return new Refusal(503, "The database couldn't be found. Check the internet, and that the whole address was copied.");
