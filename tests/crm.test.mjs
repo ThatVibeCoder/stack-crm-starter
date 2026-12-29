@@ -106,20 +106,23 @@ test('a name can\'t pass itself off as another line, or send the terminal a code
   assert.doesNotMatch(done, bad);
 });
 
-test('it never follows the app to another address', async () => {
+test('it never follows the app to another address, and says so when it can\'t read an answer', async () => {
+  let page = false;
   const real = readFileSync(note, 'utf8');
   const asked = [];
   const other = createServer((request, response) => {
     asked.push(request.url);
     if (request.url === '/made-up-login') response.setHeader('x-started-as', 'word');
-    else response.writeHead(307, { location: '/elsewhere' });
-    response.end();
+    else if (!page) response.writeHead(307, { location: '/elsewhere' });
+    response.end(page ? '<h1>Not JSON</h1>' : '');
   });
   await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
   try {
     writeFileSync(note, JSON.stringify({ port: other.address().port, word: 'word' }));
     assert.equal((await crm('month')).status, 1);
     assert.deepEqual(asked, ['/made-up-login', '/api/months']);
+    page = true;
+    await refuses(/The app gave an answer this can't read\./, 'month');
   } finally { writeFileSync(note, real); other.closeAllConnections(); other.close(); }
 });
 
