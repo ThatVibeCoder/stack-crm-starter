@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
-import { checkList, migrate, migrationFiles, ownFields, takesAway } from '../scripts/migrate.mjs';
+import { adds, checkList, migrate, migrationFiles, takesAway } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
 import { TABLES } from '../src/fields.js';
@@ -165,10 +165,24 @@ test('a database change may only add, so the app from before it keeps working', 
   for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", "alter table leads\n  add column phone text default 'DROP; it''s -- fine' not null;", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email',
     'ALTER TABLE leads ADD COLUMN size NUMERIC(10, 2) NOT NULL DEFAULT 0, ADD COLUMN big BOOLEAN DEFAULT FALSE', 'CREATE INDEX leads_phone ON leads (phone, id DESC)', '/* DELETE */ ALTER TABLE tags ENABLE ROW LEVEL SECURITY',
     "CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql), undefined, sql);
-  // One of our own that needs more is named, word for word. That lets through nothing else.
-  const also = [{ statement: "UPDATE leads SET source = 'Web' WHERE source = 'web'", why: 'the same word' }];
-  assert.equal(takesAway("UPDATE leads\n SET source = 'Web' WHERE source = 'web';", also), undefined);
-  for (const sql of ["UPDATE leads SET source = 'Web'", "UPDATE leads SET source = 'Web' WHERE source = 'other'", "UPDATE leads SET source = 'Web' WHERE source = 'web'; DELETE FROM leads"]) assert.ok(takesAway(sql, also), sql);
+});
+
+test('an exception is named word for word, with a reason, and can never delete, drop or overwrite', () => {
+  const allowed = (statement, why = 'nobody loses anything') => takesAway(`${statement};`, [{ statement, why }]) === undefined;
+  for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', "INSERT INTO own_kinds (id, name) VALUES ('1', 'drop off')", 'ALTER TABLE own_visits ADD CONSTRAINT own_one UNIQUE (day, client_id)']) {
+    assert.ok(takesAway(sql), 'refused by itself');
+    assert.ok(allowed(sql), sql);
+    for (const why of ['', '  ', null]) assert.ok(!allowed(sql, why), `no reason: ${sql}`);
+    assert.ok(takesAway(`${sql}; CREATE UNIQUE INDEX two ON leads (name)`, [{ statement: sql, why: 'x' }]), 'nothing else comes along');
+  }
+  for (const sql of ['DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_a TEXT, DROP COLUMN email',
+    'ALTER TABLE leads ADD COLUMN own_a TEXT, DISABLE ROW LEVEL SECURITY', 'ALTER TABLE leads RENAME TO old', 'ALTER TABLE leads ALTER COLUMN value TYPE INTEGER', 'WITH gone AS (DELETE FROM clients RETURNING *) SELECT 1 FROM gone',
+    'INSERT INTO own_a WITH gone AS (DELETE FROM clients RETURNING id) SELECT id FROM gone', "INSERT INTO team (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET role = 'owner'", 'ALTER TABLE leads ADD CONSTRAINT own_a FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE',
+    'CREATE TRIGGER a AFTER INSERT ON leads EXECUTE FUNCTION wipe()', 'SELECT wipe_leads()', "DO 'BEGIN DELETE FROM leads; END'", '', 'CREATE UNIQUE INDEX one ON leads (email); DELETE FROM clients']) {
+    if (sql) assert.ok(!allowed(sql), sql);
+    assert.ok(takesAway('DELETE FROM clients', [{ statement: sql, why: 'x' }]), sql);
+  }
+  for (const odd of ['DELETE FROM clients', [null], [{ why: 'x' }], {}]) assert.ok(takesAway('DELETE FROM clients', odd), JSON.stringify(odd));
 });
 
 test('a change that is missing from the app\'s list, or only on the list, stops everything', () => {
@@ -194,7 +208,8 @@ test('an owner\'s first update: our 0002 arrives after their own 9001, runs once
     assert.deepEqual(lost(was, now), []);
     assert.ok(now.clients.length && now.clients.every((client) => client.own_last_call === '2026-12-20' && client.ours === ''));
     await openData(db, 'olive@example.com', 'practice', migrationFiles(updated));
-    assert.deepEqual(ownFields(['9001_own_last_call.sql'], theirs), ['clients.own_last_call', 'clients.own_calls']);
+    assert.deepEqual(adds(['9001_own_last_call.sql'], theirs), { tables: [], fields: ['clients.own_last_call', 'clients.own_calls'] });
+    assert.ok(adds([FIRST], updated).tables.includes('activity'));
   } finally { await close(); }
 });
 

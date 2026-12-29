@@ -100,7 +100,7 @@ test('a business can never be left without a won, a lost or an open stage', asyn
 
 test('the restore check refuses a copy whose stages are broken, in plain words', async () => {
   const copy = (await owner.post('/export', {})).body;
-  assert.equal(copy.format, 'client-board-export-2');
+  assert.equal(copy.format, 'client-board-export-3');
   assert.equal(copy.counts.stages, 5);
   const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
   try {

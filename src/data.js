@@ -10,6 +10,7 @@
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
 import { CLIENT, LEAD, STEP, TABLES, TEAMMATE, clean } from './fields.js';
+import { fullCopy } from './full-copy.js';
 import { Refusal } from './refusal.js';
 
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
@@ -17,11 +18,15 @@ const GAP = 1024; // space left between cards, so a card can be dropped in betwe
 
 // The app's own notes about the database. The only tables a full copy may leave out.
 const NOT_COPIED = ['schema_changes', 'this_copy'];
-// Stops a full copy that would leave a table out. `sql` runs one query and gives back its rows.
-export async function checkTables(sql) {
+// Stops a full copy that would leave a table out: one nobody added to TABLES, or one that is gone from the database.
+// `sql` runs one query and gives back its rows. `coming`: tables that a database change still has to make.
+export async function checkTables(sql, coming = []) {
   const found = (await sql('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename')).map((row) => row.tablename);
+  const names = (list) => list.map((name) => `"${name}"`).join(', ');
   const left = found.filter((name) => !TABLES.includes(name) && !NOT_COPIED.includes(name));
-  if (left.length) throw new Refusal(500, `A full copy would leave out ${left.map((name) => `"${name}"`).join(', ')}, so it stopped. Nothing was saved. Ask Claude to add it to TABLES in src/fields.js.`);
+  if (left.length) throw new Refusal(500, `A full copy would leave out ${names(left)}, so it stopped. Nothing was saved. Ask Claude to add it to TABLES in src/fields.js.`);
+  const gone = TABLES.filter((name) => !found.includes(name) && !coming.includes(name));
+  if (gone.length) throw new Refusal(500, `This database has no ${names(gone)} table any more, and it should. So a full copy would be missing it, and it stopped. Nothing was saved. Don't change anything else. Your database company may be able to go back to an earlier time.`);
   return found;
 }
 
@@ -29,10 +34,10 @@ export async function checkTables(sql) {
 // one that didn't exist yet.
 export const changesHad = async (sql) => (await sql('SELECT name FROM schema_changes ORDER BY name')).map((row) => row.name);
 
-// Every row of every table, for the backup before a database change. A table that change is about to make isn't there yet,
-// so it has no rows.
-export async function everyRow(sql) {
-  const found = await checkTables(sql);
+// Every row of every table, for the backup before a database change. A table which that change is about to make (`coming`)
+// isn't there yet, so it has no rows. Any other missing table stops it.
+export async function everyRow(sql, coming) {
+  const found = await checkTables(sql, coming);
   const here = TABLES.filter((name) => found.includes(name));
   await sql(`LOCK TABLE ${here.join(', ')} IN SHARE MODE`); // nobody saves while we copy
   const tables = {};
@@ -376,13 +381,7 @@ function dataFor(db, user) {
     }
     await insert(sql, 'activity', [{ account_id: account, actor_id: user.id, actor_name: user.name, action: 'exported',
       record_type: 'account', record_id: account, record_name: 'Everything', created_at: now }]);
-    return {
-      format: 'client-board-export-2',
-      exported_at: now,
-      changes: await changesHad(sql),
-      counts: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length])),
-      tables,
-    };
+    return fullCopy(tables, await changesHad(sql), now);
   }, { owner: true });
 
   // ---- team ----

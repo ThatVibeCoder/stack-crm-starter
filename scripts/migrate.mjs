@@ -1,7 +1,7 @@
 // Runs the numbered files in migrations/, each one once and in order. A file works completely or not at all.
 import { readFileSync, readdirSync } from 'node:fs';
 import { CHANGES } from '../src/changes.js';
-import { OWN_ALSO_ALLOWED, OWN_CHANGES } from '../src/own-changes.js';
+import { OWN_ALSO_ALLOWED } from '../src/own-changes.js';
 import { Refusal } from '../src/refusal.js';
 import { ROOT } from './lib.mjs';
 
@@ -18,7 +18,7 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
     const found = takesAway(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name]);
-    if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. Nothing was changed.`);
+    if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. Naming it as an exception needs the whole statement and a reason, and can never let one delete, drop or overwrite anything. Nothing was changed.`);
   }
 }
 
@@ -38,23 +38,41 @@ const ONLY_ADDS = [
 const NEW_TABLE = new RegExp(`^CREATE TABLE ${NAME} ?(\\(.*\\))$`, 'i'); // what is in the brackets is about a table nobody uses yet
 
 // One of the template's that needs more (an owner's own goes in src/own-changes.js): the whole statement, word for word, and why nobody loses anything by it.
-//   '0009_example.sql': [{ statement: "UPDATE ...", why: '...' }],
+// Never one that deletes, drops or overwrites: see MORE below.
+//   '0009_example.sql': [{ statement: 'CREATE UNIQUE INDEX ...', why: '...' }],
 const ALSO_ALLOWED = {};
+
+// What a named exception may be, whoever names it: rows added, another kind of index, or one more thing on a table. None of
+// the words in TAKES may be anywhere in it, so nothing is deleted, dropped or overwritten.
+const MORE = [`INSERT INTO ${NAME}\\b.*`, `CREATE( UNIQUE)? INDEX ${NAME} ON .*`, `ALTER TABLE ${NAME} ADD .*`].map((one) => new RegExp(`^${one}$`, 'i'));
+const TAKES = /\b(DELETE|DROP|TRUNCATE|UPDATE|MERGE|ALTER|RENAME|REPLACE)\b/i;
+function mayBeNamed(plain) {
+  if (!MORE.some((one) => one.test(plain)) || TAKES.test(plain.replace(/^ALTER TABLE /i, ''))) return false;
+  let outside = plain; // without anything in brackets
+  while (/\([^()]*\)/.test(outside)) outside = outside.replace(/\([^()]*\)/g, '');
+  return !/^ALTER/i.test(plain) || !outside.includes(','); // one thing at a time, because after a comma it can be anything
+}
 
 // The first thing in a database change that isn't allowed. Undefined if there is nothing.
 export function takesAway(sql, also = []) {
   const { statements, hides } = readStatements(sql);
   if (hides) return hides;
-  const named = also.map(({ statement }) => readStatements(statement).statements[0]?.words);
+  const named = (Array.isArray(also) ? also : []).filter((one) => typeof one?.statement === 'string' && typeof one.why === 'string' && one.why.trim())
+    .map(({ statement }) => readStatements(statement).statements).filter((all) => all.length === 1 && mayBeNamed(all[0].plain)).map(([one]) => one.words);
   return statements.find(({ plain, words }) => !ONLY_ADDS.some((allowed) => allowed.test(plain)) && !oneBracket(NEW_TABLE.exec(plain)?.[1]) && !named.includes(words))?.words.slice(0, 80);
 }
 
-// The fields an owner's own changes add, like 'clients.own_last_call'. A full copy from before them doesn't have them.
-export function ownFields(names = OWN_CHANGES, folder = FOLDER) {
-  return names.flatMap((name) => readStatements(readFileSync(`${folder}/${name}`, 'utf8')).statements).flatMap(({ plain }) => {
-    const table = new RegExp(`^ALTER TABLE (${NAME}) `, 'i').exec(plain)?.[1];
-    return table ? [...plain.matchAll(new RegExp(`ADD COLUMN (${NAME})`, 'gi'))].map(([, field]) => `${table}.${field}`.toLowerCase()) : [];
-  });
+// What these database changes add: fields like 'clients.own_last_call', and tables. A full copy from before them has neither.
+export function adds(names, folder = FOLDER) {
+  const statements = names.flatMap((name) => readStatements(readFileSync(`${folder}/${name}`, 'utf8')).statements).map(({ plain }) => plain);
+  const named = (start) => (plain) => new RegExp(`^${start} (${NAME})\\b`, 'i').exec(plain)?.[1].toLowerCase();
+  return {
+    tables: statements.map(named('CREATE TABLE')).filter(Boolean),
+    fields: statements.flatMap((plain) => {
+      const table = named('ALTER TABLE')(plain);
+      return table ? [...plain.matchAll(new RegExp(`ADD COLUMN (${NAME})`, 'gi'))].map(([, field]) => `${table}.${field.toLowerCase()}`) : [];
+    }),
+  };
 }
 
 // Splits a file into its statements, without comments. `plain` has a number for each piece of quoted text, `words` has the text.

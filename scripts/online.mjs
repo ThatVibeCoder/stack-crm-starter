@@ -18,12 +18,13 @@ import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
 import { changesHad, everyRow } from '../src/data.js';
+import { fullCopy } from '../src/full-copy.js';
 import { openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
 import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
-import { checkList, checkStages, copyOf, migrate, pending } from './migrate.mjs';
+import { adds, checkList, checkStages, copyOf, migrate, pending } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
 
@@ -175,7 +176,7 @@ if (job === 'db') {
       await practice.db.close();
     }
     console.log(`Database changes to run:\n${waiting.map((name) => `  ${name}`).join('\n')}`);
-    if (isReal && !isNew) console.log(`Backup saved, with every client in it, in a folder only you can open:\n  ${await backUp()}`);
+    if (isReal && !isNew) console.log(`Backup saved, with every client in it, in a folder only you can open:\n  ${await backUp(waiting)}`);
     await ownerSaysYes('update its database with the files listed above.');
     await migrate(db, copy);
     console.log(`Done. The ${copy} database is up to date.`);
@@ -183,14 +184,13 @@ if (job === 'db') {
 }
 
 // Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
-async function backUp() {
+async function backUp(waiting) {
   const [tables, changes] = await db.transaction(async (tx) => {
     const sql = async (text) => (await tx.query(text)).rows;
-    return [await everyRow(sql), await changesHad(sql)];
+    return [await everyRow(sql, adds(waiting).tables), await changesHad(sql)];
   });
   const now = new Date().toISOString();
-  const counts = Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
-  return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify({ format: 'client-board-export-2', exported_at: now, changes, counts, tables }));
+  return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify(await fullCopy(tables, changes, now)));
 }
 
 if (job === 'owner') {

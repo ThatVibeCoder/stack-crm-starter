@@ -5,8 +5,9 @@
 export const OWN_CHANGES = [
 ];
 
-// Only for a change of yours that does more than add, which the scripts refuse. The whole statement, word for word, and why
-// nobody loses anything by it. The app that is online now has to keep working after it, so this is hardly ever right.
-//   '9002_own_example.sql': [{ statement: "UPDATE ...", why: '...' }],
+// Only for a change of yours that adds something the scripts don't know, so they refuse it. The whole statement, word for word,
+// and why nobody loses anything by it. The app that is online now has to keep working after it, so this is hardly ever right.
+// Nothing here can let a change delete, drop or overwrite anything.
+//   '9002_own_example.sql': [{ statement: 'CREATE UNIQUE INDEX ...', why: '...' }],
 export const OWN_ALSO_ALLOWED = {
 };
