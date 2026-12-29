@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { database, folder, log, online } from './online-app.mjs';
+import { folder, log, online } from './online-app.mjs';
 
 test('once told the database is a new one, no later publish can quietly stay on the old one', async () => {
   const noAddress = { PRACTICE_DATABASE_URL: '' };
