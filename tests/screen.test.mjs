@@ -223,6 +223,18 @@ test('a second lead waits for Restore and link, from the board or the form', { s
       await button('Save').press('Enter');
     }
     await page.getByText(/First visit.*in Trash/).waitFor();
+    if (who === 'staff') { // the question goes away once the lead isn't being won
+      await page.getByLabel('Stage').selectOption('Lost');
+      await button('Restore and link').waitFor({ state: 'hidden' });
+      await page.getByLabel('Stage').selectOption('Won');
+      await button('Save').press('Enter');
+      await button('Restore and link').waitFor();
+    } else { // someone restored that client and trashed them again: the next press uses how they are now
+      const back = await api(page, 'POST', `/clients/${client.id}/restore`, { version: 2 });
+      await api(page, 'POST', `/clients/${client.id}/trash`, { version: back.version });
+      await button('Restore and link').press('Enter');
+      await page.locator('#toast', { hasText: 'First visit has this email' }).waitFor();
+    }
     const saved = async () => (await api(page, 'GET', '/leads')).find((row) => row.id === lead.id);
     assert.equal((await saved()).version, 1);
     await button('Restore and link').press('Enter');

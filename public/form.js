@@ -201,8 +201,13 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
       await catchUpAfterSave(() => onSaved(saved));
     } catch (error) {
       if (error.clientInTrash && form.closest('dialog[open]')) {
+        // The question is about this stage and this email. Change either and it no longer applies.
+        const about = () => JSON.stringify([typed('stage_id'), typed('email')]);
+        const asked = about();
+        for (const key of ['stage_id', 'email']) inputs[key].addEventListener('input', () => { if (warning.contains(yes)) warning.hidden = true; }, { once: true });
         askFirst(['This client is in Trash', error.message, 'Restore and link', 'Keep editing', () => inputs.email.focus()],
-          () => form.reportValidity() && save(true, error.clientInTrash));
+          () => about() === asked && form.reportValidity() && save(true, error.clientInTrash));
+        const yes = warning.querySelector('button');
         return;
       }
       // It may be the stage that was refused, so get the choices as they are now.

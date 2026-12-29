@@ -191,8 +191,17 @@ async function drop(shown, { stageId, before }) {
   } catch (error) {
     put(lead.id, lead);
     if (error.clientInTrash && !document.querySelector('dialog[open]')) {
+      let found = error.clientInTrash;
       ask(`Link ${lead.name}?`, error.message, 'Restore and link', async (close) => {
-        const saved = await move(error.clientInTrash);
+        let saved;
+        try { saved = await move(found); } catch (again) {
+          // Someone changed that client in the meantime. Ask about them as they are now, or stop if they're gone.
+          if (again.clientInTrash || again.status !== 409) { found = again.clientInTrash ?? found; throw again; }
+          close();
+          toast(again.message, true);
+          await reload().catch(() => {});
+          return;
+        }
         close();
         toast(`${saved.name} is in ${stageOf(saved).name} now.`);
         await catchUpAfterSave(current.refresh);
