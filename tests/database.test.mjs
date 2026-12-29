@@ -189,7 +189,7 @@ test('if the line drops while saving, it says it cannot tell', async () => {
 
 test('one connection setting: across the internet it is always locked and checked', () => {
   const online = connectionSettings('postgresql://me:p%40ss@db.example.com:6543/board?sslmode=disable');
-  assert.deepEqual([online.host, online.port, online.user, online.password, online.database, online.ssl], ['db.example.com', 6543, 'me', 'p@ss', 'board', true]);
+  assert.deepEqual([online.host, online.port, online.user, online.password, online.database, online.ssl], ['db.example.com', 6543, 'me', 'p@ss', 'board', { rejectUnauthorized: true }]);
   assert.equal(connectionSettings('postgres://postgres@127.0.0.1:5432/postgres').ssl, false);
   for (const bad of [undefined, '', 'db.example.com', 'https://db.example.com', 'mysql://a@b/c']) assert.throws(() => connectionSettings(bad), /not set up/);
 });
