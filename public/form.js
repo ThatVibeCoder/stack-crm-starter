@@ -1,5 +1,5 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, el, keepKeyboard, leaveDialog, openDialog, toast } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
@@ -95,20 +95,43 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   // If they closed this form and opened another while it was saving, leave the other one alone.
   const close = () => { if (form.isConnected) closeDialog(); };
 
-  // Pausing takes the month they are in out of the count, even if they are unpaused a minute later. So it asks.
-  let mayPause = false;
-  const pausing = () => table === 'clients' && !isNew && record.plan_id && base.status === 'Active' && changes().status === 'Paused' && !mayPause;
-  function askToPause() {
-    warning.replaceChildren(el('strong', {}, `Pause ${record.name}?`), el('p', {}, 'This month will stop counting, so it can\'t show as behind, even if you switch them back. Months after it owe nothing until they are active again.'),
-      el('div', { class: 'actions' }, button('Pause them', async () => { mayPause = true; try { await save(); } finally { mayPause = false; } }), button('Keep them active', () => { inputs.status.value = 'Active'; warning.hidden = true; inputs.status.focus(); })));
+  // These take a month out of the count, and changing it back doesn't bring that month back. So each one asks first.
+  let sure = false;
+  const STOPS = "This month will stop counting, so it can't show as behind, even if you change this back.";
+  function question() {
+    if (table !== 'clients' || isNew || !record.plan_id || base.status === 'Past' || sure) return undefined;
+    const { status, end_date: end } = changes();
+    const back = (key) => () => { inputs[key].value = base[key]; inputs[key].focus(); };
+    if (end && end < today()) return [`Did ${record.name} end on ${day(end)}?`, `That day has already passed. ${STOPS.replace('This month', 'The month it falls in')}`, 'Yes, save it', 'Change the date', back('end_date')];
+    if (status === 'Paused' && base.status === 'Active') return [`Pause ${record.name}?`, `${STOPS} Months after it owe nothing until they are active again.`, 'Pause them', 'Keep them active', back('status')];
+    return undefined;
+  }
+  function askFirst([title, words, yes, no, onNo], onYes) {
+    warning.replaceChildren(el('strong', {}, title), el('p', {}, words), el('div', { class: 'actions' },
+      button(yes, async () => { sure = true; try { await onYes(); } finally { sure = false; } }), button(no, () => { warning.hidden = true; onNo(); })));
     warning.hidden = false;
     warning.scrollIntoView({ block: 'nearest' });
     warning.querySelector('button').focus({ preventScroll: true });
   }
+  async function toTrash() {
+    if (table === 'clients' && record.plan_id && !sure) {
+      const month = (await get('/months')).clients.find((client) => client.id === record.id)?.month;
+      if (month?.kind === 'full' && month.done < month.owed) {
+        askFirst([`Move ${record.name} to Trash?`, `They have ${month.owed - month.done} of ${month.owed} tasks left this month. ${STOPS.replace('change this back', 'restore them')}`, 'Move them to Trash', 'Keep them', () => submit.focus()], toTrash);
+        return;
+      }
+    }
+    await post(`/${table}/${record.id}/trash`, { version: base.version });
+    close();
+    toast(`${record.name} is in Trash. You can restore it there.`);
+    await catchUpAfterSave(() => onSaved(null));
+    keepKeyboard();
+  }
 
   async function save(retry = true) {
     warning.hidden = true;
-    if (pausing()) { askToPause(); return; }
+    const asks = question();
+    if (asks) { askFirst(asks, save); return; }
     const before = base;
     try {
       const saved = isNew
@@ -150,13 +173,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
-    !isNew && !just && button('Move to Trash', async () => {
-      await post(`/${table}/${record.id}/trash`, { version: base.version });
-      close();
-      toast(`${record.name} is in Trash. You can restore it there.`);
-      await catchUpAfterSave(() => onSaved(null));
-      keepKeyboard();
-    }, 'danger-text'),
+    !isNew && !just && button('Move to Trash', toTrash, 'danger-text'),
     el('span', { class: 'push' }), submit));
 
   const past = !isNew && !just && el('details', { class: 'past', ontoggle: (event) => {

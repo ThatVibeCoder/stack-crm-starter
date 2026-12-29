@@ -89,10 +89,10 @@ function howMany(value) {
   return value;
 }
 
-// A pasted list of tasks, one each. Empty lines are skipped.
+// A pasted list of tasks, one each. Lines without a letter or a number are skipped.
 export function taskNames(value) {
-  if (!Array.isArray(value) || value.length > 200) throw new Refusal(400, 'Send up to 200 tasks at once.');
-  const names = value.map(text('A task', 200)).filter(Boolean);
+  if (!Array.isArray(value) || value.length > 500) throw new Refusal(400, 'Send up to 500 tasks at once.');
+  const names = value.map(text('A task', 200)).filter((name) => /[\p{L}\p{N}]/u.test(name));
   if (!names.length) throw new Refusal(400, 'There are no tasks to add.');
   return names;
 }

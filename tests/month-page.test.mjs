@@ -119,6 +119,81 @@ test('remove a task and put it back, and paste a list of new ones', { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+// The save arrives, but its answer never gets back.
+const loseAnswer = async (route) => { await route.fetch(); await route.abort(); };
+
+test('Undo still works when the answer is lost, or a teammate put the task back first', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Calm Cara');
+  const undo = page.getByRole('button', { name: 'Put back Blog 7' });
+  const remove = async () => { await page.getByRole('button', { name: 'Remove Blog 7' }).click(); await undo.waitFor(); };
+  await remove();
+  await page.route('**/api/tasks/*', loseAnswer);
+  await undo.click();
+  await says(page, /Couldn't reach the app/);
+  await box(page, 'Blog 7').waitFor();
+  assert.equal(await page.getByText('Blog 7 was removed').count(), 0, 'it was put back, so there is nothing to undo');
+  await page.unroute('**/api/tasks/*');
+
+  await remove();
+  await page.route('**/api/months', (route) => route.abort()); // this screen hears nothing about the teammate's change
+  const staff = await open('staff', 'leads');
+  const task = { id: 'm-calm-7' };
+  const { current } = await api(staff, 'PATCH', `/tasks/${task.id}`, { version: 1, changes: { removed: false } });
+  await api(staff, 'PATCH', `/tasks/${task.id}`, { version: current.version, changes: { removed: false } });
+  await page.unroute('**/api/months');
+  await undo.click();
+  await box(page, 'Blog 7').waitFor();
+  assert.equal(await box(page, 'Blog 7').count(), 1);
+  assert.equal(await page.locator('#toast', { hasText: 'Someone else' }).count(), 0, 'it is back, which is what they asked for');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a pasted list is never added twice, and only real lines count', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Late Larry');
+  await page.getByRole('button', { name: 'Add tasks' }).click();
+  const text = page.getByRole('textbox', { name: /One task on each line/ });
+  const add = page.locator('dialog').getByRole('button', { name: /^Add/ });
+  await text.fill(`ok\n${'x'.repeat(201)}`);
+  await page.getByText(/Line 2 is too long: "x+\.\.\."/).waitFor();
+  assert.equal(await add.isDisabled(), true);
+  await text.fill(Array.from({ length: 497 }, (_, i) => `Task ${i}`).join('\n'));
+  await page.getByText('That is 497 tasks, and there is room for 496.').waitFor();
+  assert.equal(await add.isDisabled(), true);
+
+  await text.fill('- [ ] One\n---\n-\n\u200b\n1.\n[x] Two\n2) Two\n\u200b* 3 more');
+  assert.deepEqual(await page.locator('.will-add li').allTextContents(), ['One', 'Two', 'Two', '3 more']);
+  await page.route('**/api/months/*/tasks', loseAnswer);
+  await add.click();
+  await says(page, /Couldn't reach the app/);
+  await page.unroute('**/api/months/*/tasks');
+  await text.fill('One\nTwo\nTwo\n3 more\nFour'); // and one more line, before trying again
+  await add.click();
+  await says(page, 'Added 5 tasks for Late Larry.');
+  await box(page, 'Four').waitFor();
+  const { month } = (await api(page, 'GET', '/months')).clients.find((one) => one.id === 'late');
+  assert.deepEqual(month.tasks.slice(4).map((task) => task.name), ['One', 'Two', 'Two', '3 more', 'Four']);
+  for (const task of month.tasks.slice(4)) await api(page, 'PATCH', `/tasks/${task.id}`, { version: 1, changes: { removed: true } });
+  assert.deepEqual(page.errors, []);
+});
+
+test('a refresh in the middle of a slow tick doesn\'t flip the box back', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Calm Cara');
+  let letGo;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  await page.route('**/api/tasks/*', async (route) => { await held; await route.continue(); });
+  await box(page, 'Blog 6').click();
+  await openRow(page, 'Late Larry'); // draws the page again, from the list that came before the tick
+  await page.getByRole('group', { name: "Late Larry's tasks" }).waitFor();
+  assert.equal(await box(page, 'Blog 6').isChecked(), true);
+  letGo();
+  await box(page, /Blog 6 · Olive Owner/).waitFor();
+  await box(page, /Blog 6/).click();
+  await page.getByText(/Blog 6 · Olive Owner/).waitFor({ state: 'detached' });
+});
+
 test('the owner makes a plan, puts a client on it, and changes it. A member can\'t make plans', { skip }, async () => {
   const page = await open('owner', 'month');
   await page.getByRole('button', { name: 'Plans', exact: true }).click();
@@ -185,13 +260,50 @@ test('pausing someone on a plan asks first, and says the month stops counting', 
   assert.deepEqual(page.errors, []);
 });
 
+test('an end date that has passed asks first, and so does Trash with work left this month', { skip }, async () => {
+  const page = await open('owner', 'month');
+  const kind = async () => (await api(page, 'GET', '/months')).clients.find((one) => one.id === 'calm')?.month.kind;
+  await openRow(page, 'Calm Cara');
+  await page.getByRole('button', { name: 'Plan and dates' }).click();
+  await page.getByLabel('End date').fill(day(-3));
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('The month it falls in will stop counting').waitFor();
+  await page.getByRole('button', { name: 'Change the date' }).click();
+  assert.equal(await page.getByLabel('End date').inputValue(), '');
+  await page.getByLabel('End date').fill(day(40));
+  await page.getByRole('button', { name: 'Save' }).click(); // still to come, so there is nothing to ask
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await kind(), 'full');
+
+  await page.goto(`${page.url().split('#')[0]}#client/calm`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const trash = page.getByRole('button', { name: 'Move to Trash', exact: true });
+  await trash.click();
+  await page.getByText(/tasks left this month\. This month will stop counting/).waitFor();
+  await page.getByRole('button', { name: 'Keep them' }).click();
+  assert.equal(await kind(), 'full', 'nothing happened yet');
+  await trash.click();
+  await page.getByRole('button', { name: 'Move them to Trash' }).click();
+  await says(page, 'Calm Cara is in Trash.');
+  assert.equal(await kind(), undefined);
+  assert.deepEqual(page.errors, []);
+});
+
 test('on a phone everything fits, opens and ticks', { skip }, async () => {
-  const page = await open('staff', 'month', PHONE);
+  const page = await open('staff', 'leads', PHONE);
+  await page.getByRole('button', { name: 'Open the menu' }).tap();
+  await page.locator('#side').getByRole('link', { name: /This month/ }).tap();
   await row(page, 'Late Larry').tap();
   await box(page, 'Blog 2').tap();
   await row(page, 'Late Larry').getByText('2 of 4 done').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const size = await page.getByRole('button', { name: 'Remove Blog 3' }).boundingBox();
   assert.ok(size.height >= 44, 'big enough for a thumb');
+  const tall = async (button) => assert.ok((await button.boundingBox()).height >= 44, `${await button.textContent()} is big enough for a thumb`);
+  await tall(page.getByRole('button', { name: 'Add tasks' }));
+  await page.getByRole('button', { name: 'Plan and dates' }).tap();
+  for (const name of ['Save', 'Close']) await tall(page.locator('dialog').getByRole('button', { name }));
+  const owner = await open('owner', 'month', PHONE);
+  await tall(owner.getByRole('button', { name: 'Plans', exact: true }));
   assert.deepEqual(page.errors, []);
 });

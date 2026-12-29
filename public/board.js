@@ -82,6 +82,9 @@ const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (
 // ---- dragging ----
 // With a mouse, grab a card anywhere. With a finger, use the dots, so swiping still scrolls the page.
 
+// Where the bottom bar starts on a phone, or the bottom of the window where there is none.
+const bottomBar = () => document.getElementById('bar').getBoundingClientRect().top || innerHeight;
+
 function pickUp(event, node, lead) {
   const byHand = event.pointerType !== 'mouse';
   if (event.button !== 0 || drag || saving.has(lead.id) || isSaving(lead.id) || (byHand && !event.target.closest('.grip'))) return;
@@ -122,7 +125,9 @@ function pickUp(event, node, lead) {
     const target = columns.find((c) => { const r = c.getBoundingClientRect(); return x >= r.left - 7 && x < r.right + 7; });
     if (!target) return;
     const others = [...target.querySelectorAll('.card')].filter((other) => other !== node);
-    const below = others.find((other) => { const r = other.getBoundingClientRect(); return at.y < r.top + r.height / 2; });
+    // Behind a phone's bottom bar nothing shows, so the card lands just above it, where the outline can be seen.
+    const y = Math.min(at.y, bottomBar() - 1);
+    const below = others.find((other) => { const r = other.getBoundingClientRect(); return y < r.top + r.height / 2; });
     spot = { stageId: target.dataset.stage, before: below?.dataset.id ?? null };
     if (below) below.before(slot); else target.querySelector('.cards').append(slot);
     columns.forEach((c) => c.classList.toggle('over', c === target));
@@ -136,8 +141,9 @@ function pickUp(event, node, lead) {
     const edge = 56;
     const { left, right } = board.getBoundingClientRect();
     const sideways = at.x < menuEdge() ? 0 : at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
-    const upDown = at.y < 90 ? -1 : at.y > innerHeight - 100 ? 1 : 0;
-    if (sideways) board.scrollLeft += sideways * step;
+    const upDown = at.y < 90 ? -1 : at.y > Math.min(innerHeight - 100, bottomBar() - 40) ? 1 : 0;
+    // On a phone one column fills the screen, so go slowly enough to stop at the next one.
+    if (sideways) board.scrollLeft += sideways * step * (byHand ? 0.45 : 1);
     if (upDown) scrollBy(0, upDown * step);
     if (sideways || upDown) place();
     frame = requestAnimationFrame(glide);

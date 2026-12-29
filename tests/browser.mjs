@@ -12,7 +12,8 @@ import { migrate } from '../scripts/migrate.mjs';
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
 // Processes started together get neighboring numbers, so spread them out: the app may also move over by one.
-export const PORT = 20_000 + ((process.pid * 37) % 19_000);
+// It stays under 32,768, where Linux starts handing out ports to any program that asks.
+export const PORT = 20_000 + ((process.pid * 37) % 12_000);
 export let base, browser;
 let server, otherApp;
 // Now and then macOS leaves a new Chrome stuck before its first window. That isn't our app, so try one fresh Chrome, and say so.
@@ -50,14 +51,13 @@ function inTime(promise, ms) {
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGTERM'); process.exit(1); });
 
 // `sql` changes the made-up data before the app first opens, for what no screen can do yet, such as renaming a stage.
-export async function startApp({ portTaken = false, sql } = {}) {
+export async function startApp({ portTaken = false, sql = [] } = {}) {
   if (skip) return;
-  if (sql) {
-    const { db, close } = await startDatabase({ folder: join(folder, 'data') });
-    await migrate(db, 'local');
-    for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
-    await close();
-  }
+  // Only the people in made-up-data.sql, without the monthly work npm start adds, so each file sets up just what it checks.
+  const { db, close } = await startDatabase({ folder: join(folder, 'data') });
+  await migrate(db, 'local');
+  for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
+  await close();
   if (portTaken) { // another app has the port, listening on every address
     otherApp = createServer((_, response) => response.end('another app'));
     await new Promise((resolve) => otherApp.once('error', resolve).listen(PORT, '::', resolve));

@@ -11,11 +11,12 @@ let clients = [], plans = [];
 let order = [];            // stays the same while the page is open, so a row doesn't jump away from someone ticking things off
 let opened = new Set();    // whose tasks are showing
 let removed = new Map();   // tasks just taken off, by id, so they can be put back
+let ticking = new Map();   // boxes just changed, by id, so a refresh that lands before the save can't flip them back
 let drawn = '';
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
 export async function monthScreen(container, person) {
-  main = container; me = person; order = []; opened = new Set(); removed = new Map(); drawn = '';
+  main = container; me = person; order = []; opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
   await reload();
 }
 
@@ -30,6 +31,9 @@ export async function reload() {
   if (mine < newest || box !== main) return;
   newest = mine;
   clients = found.clients; plans = every;
+  for (const id of ticking.keys()) if (!isSaving(id)) ticking.delete(id);
+  // Back on the list, whoever put it there, so there is nothing left to undo.
+  for (const { month, leftovers } of clients) for (const { id } of [...month?.tasks ?? [], ...leftovers]) removed.delete(id);
   order = [...order, ...clients.map((client) => client.id).filter((id) => !order.includes(id))];
   await handsOff();
   if (box !== main || !main.isConnected || drawn === state()) return;
@@ -132,13 +136,22 @@ function line(client, task) {
   if (removed.has(task.id)) {
     return el('li', { class: 'gone' }, el('span', {}, `${task.name} was removed.`), idButton(`undo-${task.id}`, 'Undo', async () => {
       const last = removed.get(task.id);
-      await patch(`/tasks/${task.id}`, { version: last.version, changes: { removed: false } });
+      try {
+        await patch(`/tasks/${task.id}`, { version: last.version, changes: { removed: false } });
+      } catch (error) {
+        // Put back already, by someone else or by us with the answer lost? Then it worked. If not, show what is really saved.
+        if (error.current?.removed !== 0) {
+          if (error.current) removed.set(task.id, { ...last, version: error.current.version });
+          if (error.gone) removed.delete(task.id);
+          putRight(error);
+        }
+      }
       removed.delete(task.id);
       await catchUpAfterSave(redrawn);
       document.getElementById(`task-${task.id}`)?.focus({ preventScroll: true });
     }, `Put back ${task.name}`));
   }
-  const box = el('input', { type: 'checkbox', id: `task-${task.id}`, checked: Boolean(task.done_on), onchange: () => tick(task, box) });
+  const box = el('input', { type: 'checkbox', id: `task-${task.id}`, checked: ticking.get(task.id) ?? Boolean(task.done_on), onchange: () => tick(task, box) });
   const about = task.starts_on ? `${short(task.starts_on)} to ${short(task.ends_on)}` : task.done_on && `${task.done_by}, ${short(task.done_on)}`;
   return el('li', {}, el('label', {}, box, el('span', {}, task.name, about && el('span', { class: 'quiet' }, ` · ${about}`))),
     idButton(`remove-${task.id}`, 'Remove', async () => {
@@ -160,10 +173,12 @@ function idButton(id, label, run, says) {
 async function tick(task, box) {
   const done = box.checked;
   if (isSaving(task.id)) { box.checked = !done; return; }
+  ticking.set(task.id, done);
   try {
     await patch(`/tasks/${task.id}`, { version: newestOf(task).version, changes: { done } });
   } catch (error) {
-    box.checked = !done;
+    ticking.delete(task.id);
+    (document.getElementById(box.id) ?? box).checked = !done; // a refresh may have drawn a new box
     toast(`${task.name} didn't save. ${error.message}`, true);
     redrawn().catch(() => {}); // someone else may have changed it, so show what is really saved
     return;
@@ -176,10 +191,14 @@ const putRight = (error) => { redrawn().catch(() => {}); throw error; };
 
 function addDialog(client) {
   const text = el('textarea', { id: 'new-tasks', rows: 8, placeholder: 'Fix the contact form\nNew photos for the home page', oninput: () => check() });
-  const names = () => text.value.split('\n').map((name) => name.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, '').trim()).filter(Boolean); // without the dots or numbers a pasted list may have
+  const paste = crypto.randomUUID(); // so pressing again after a lost answer can't add the list twice
+  // Without the dots, numbers and empty boxes a pasted list may have in front, or invisible characters.
+  const tidy = (name) => name.replace(/^(?:[\s\p{Cf}]|(?:[-*\u2022]|\d+[.)]|\[[ x]?\])(?=\s|$))+|[\s\p{Cf}]+$/giu, '');
+  const lines = () => text.value.split('\n').map((name, i) => ({ name: tidy(name), number: i + 1 })).filter(({ name }) => /[\p{L}\p{N}]/u.test(name));
+  const names = () => lines().map(({ name }) => name);
   const seen = el('div', { 'aria-live': 'polite' });
   const add = button('Add tasks', async () => {
-    const { added } = await post(`/months/${client.month.id}/tasks`, { names: names() });
+    const { added } = await post(`/months/${client.month.id}/tasks`, { paste, names: names() });
     if (form.isConnected) closeDialog();
     toast(`Added ${plural(added, 'task')} for ${client.name}.`);
     await catchUpAfterSave(redrawn);
@@ -188,8 +207,12 @@ function addDialog(client) {
   function check() {
     const list = names();
     add.textContent = list.length ? `Add ${plural(list.length, 'task')}` : 'Add tasks';
-    add.disabled = !list.length;
-    seen.replaceChildren(...list.length ? [el('p', { class: 'quiet' }, 'These will be added:'), el('ul', { class: 'will-add' }, list.map((name) => el('li', {}, name)))] : []);
+    const long = lines().find(({ name }) => name.length > 200);
+    const room = 500 - client.month.owed;
+    const wrong = long ? `Line ${long.number} is too long: "${long.name.slice(0, 40)}...". A task can have 200 characters at most.`
+      : list.length > room && `That is ${plural(list.length, 'task')}, and there is room for ${room}. A month can hold 500 at most.`;
+    add.disabled = !list.length || Boolean(wrong);
+    seen.replaceChildren(...wrong ? [el('p', { class: 'problem' }, wrong)] : list.length ? [el('p', { class: 'quiet' }, 'These will be added:'), el('ul', { class: 'will-add' }, list.map((name) => el('li', {}, name)))] : []);
   }
   const form = el('div', {}, el('label', { for: 'new-tasks' }, 'One task on each line. You can paste a list.'), text, seen,
     el('p', { class: 'quiet' }, 'They are for this month only. To change what they get every month, change their plan.'),

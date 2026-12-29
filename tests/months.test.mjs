@@ -161,7 +161,7 @@ test('ticking, undoing, removing and adding, with who and when, and the same tic
   assert.deepEqual([after.owed, after.tasks.slice(3).map((task) => [task.item, task.name])], [5, [['', 'Fix contact form'], ['', 'Call them']]]);
   assert.deepEqual((await (await on('2027-01-17')).listHistory({ type: 'task', id: done.id })).items.map((line) => [line.actor_name, line.action, line.record_name]),
     [['Olive Owner', 'put back', 'Blog 1 for New Person'], ['Olive Owner', 'removed', 'Blog 1 for New Person'], ['Olive Owner', 'reopened', 'Blog 1 for New Person'], ['Sam Staff', 'finished', 'Blog 1 for New Person']]);
-  for (const names of [[], [' '], ['x'.repeat(201)], [5], 'Blog', Array(201).fill('x')]) await assert.rejects(sam.addTasks(m.id, { names }), { status: 400 });
+  for (const names of [[], [' '], ['x'.repeat(201)], [5], 'Blog', Array(501).fill('x')]) await assert.rejects(sam.addTasks(m.id, { names }), { status: 400 });
   for (const changes of [{}, { done: true, removed: true }, { done: 'yes' }, { name: 'X' }]) await assert.rejects(sam.saveTask(done.id, { version: gone.version + 1, changes }), { status: 400 });
   await open('2027-02-15');
   await assert.rejects((await on('2027-02-15')).addTasks(m.id, { names: ['Late'] }), /month is over/);

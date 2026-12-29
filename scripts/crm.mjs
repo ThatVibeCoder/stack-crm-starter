@@ -9,12 +9,10 @@ import { Refusal } from '../src/refusal.js';
 const HELP = `What you can ask for:
   npm run crm -- month                                everyone, whoever is behind first
   npm run crm -- month "Ben Moss"                     one client's tasks
-  npm run crm -- done "Ben Moss" "Blog 2"             also: undo, remove
-  npm run crm -- add "Ben Moss" "Fix contact form"    for this month only
-  npm run crm -- plan "Growth" "Blog=5" "Google post=3"
-  npm run crm -- client "Ben Moss" --plan Growth --with "Sam Staff" --start 2026-04-15 --ends 2027-03-31 --status Paused
+  npm run crm -- done "Ben Moss" "Blog 2"
+  npm run crm -- add "Ben Moss" "Fix contact form"    one or more, for this month only
 Two tasks with the same name? Add --month and the day that month started, like --month 2026-04-15.
-To empty something, give it nothing: --ends ""`;
+Everything else is on the page.`;
 
 process.on('uncaughtException', stopPlainly);
 const stop = (words) => { throw new Refusal(400, words); };
@@ -85,15 +83,14 @@ async function month(name) {
     ...leftovers.length ? ['From an earlier month:', ...leftovers.map((task) => `${box(task)}, ${span(task)}`)] : []].filter(Boolean).join('\n');
 }
 
-const CHANGES = { done: { done: true }, undo: { done: false }, remove: { removed: true } };
-async function change(command, name, taskName, started) {
+async function done(name, taskName, started) {
   const client = one(await months(), name, 'client', who);
   const tasks = tasksOf(client).filter((task) => started === undefined || task.starts_on === started);
   const task = one(tasks, taskName, 'task', (row) => `${row.name}, ${span(row)}${row.done_on ? ', done' : ''}`);
   const about = `${client.name}, ${task.name}, ${span(task)}`;
-  if (command !== 'remove' && Boolean(task.done_on) === CHANGES[command].done) return `Nothing to change. It was already ${task.done_on ? 'done' : 'not done'}: ${about}`;
-  await ask('PATCH', `/tasks/${task.id}`, { version: task.version, changes: CHANGES[command] });
-  return `${{ done: 'Done', undo: 'Not done any more', remove: 'Removed' }[command]}: ${about}`;
+  if (task.done_on) return `Nothing to change. It was already done: ${about}`;
+  await ask('PATCH', `/tasks/${task.id}`, { version: task.version, changes: { done: true } });
+  return `Done: ${about}`;
 }
 
 async function add(name, names) {
@@ -107,57 +104,19 @@ async function add(name, names) {
   return `Added for ${client.name}, ${span(client.month)}: ${fresh.join(', ')}`;
 }
 
-const inWords = (items) => items.map((item) => `${item.monthly} ${item.name}`).join(', ');
-async function plan(name, wanted) {
-  const items = wanted.map((text) => {
-    const [, kind, many] = /^(.*\S)\s*=\s*(\d+)$/.exec(text.trim()) ?? stop(`"${text}" should look like "Blog=5".`);
-    return { name: kind.trim(), monthly: Number(many) };
-  });
-  const plans = await ask('GET', '/plans');
-  if (!plans.some((row) => same(row.name, name))) {
-    const { name: saved } = await ask('POST', '/plans', { name, items });
-    return `New plan. ${saved}: ${inWords(items)} a month`;
-  }
-  const had = one(plans, name, 'plan', (row) => `${row.name}: ${inWords(row.items)}`);
-  if (inWords(had.items) === inWords(items)) return `Nothing to change. ${had.name} is already ${inWords(items)} a month.`;
-  await ask('PATCH', `/plans/${had.id}`, { version: had.version, changes: { items } });
-  return `${had.name} was ${inWords(had.items)}. Now ${inWords(items)} a month, from each client's next month.`;
-}
-
-async function client(name, asked) {
-  const [clients, plans, people] = await Promise.all([ask('GET', '/clients'), ask('GET', '/plans'), ask('GET', '/people')]);
-  const row = one(clients, name, 'client', who);
-  const wanted = {};
-  if (asked.plan !== undefined) wanted.plan_id = asked.plan && one(plans, asked.plan, 'plan').id;
-  if (asked.with !== undefined) wanted.looked_after_by = asked.with && one(people, asked.with, 'teammate').id;
-  if (asked.start !== undefined) wanted.start_date = asked.start;
-  if (asked.ends !== undefined) wanted.end_date = asked.ends;
-  if (asked.status !== undefined) wanted.status = asked.status;
-  if (!Object.keys(wanted).length) stop('Say what to change, like --plan Growth.');
-  const changes = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => row[key] !== value));
-  if (!Object.keys(changes).length) return `Nothing to change. ${row.name} is already like that.`;
-  await ask('PATCH', `/clients/${row.id}`, { version: row.version, changes });
-  const now = (await months()).find((one) => one.id === row.id);
-  return `Saved.${changes.status === 'Paused' ? ' This month stops counting, even if you switch them back.' : ''}\n${now ? line(now) : `${row.name} is a past client.`}`;
-}
-
 // ---- reading what was typed ----
 
-const text = { type: 'string' };
 let typed;
 try {
-  typed = parseArgs({ allowPositionals: true, options: { plan: text, with: text, start: text, ends: text, status: text, month: text } });
+  typed = parseArgs({ allowPositionals: true, options: { month: { type: 'string' } } });
 } catch (error) { stop(`${error.message.split('. ')[0]}.\n\n${HELP}`); }
 const [command, name, ...rest] = typed.positionals;
-const options = Object.keys(typed.values);
-const only = (...allowed) => options.every((option) => allowed.includes(option));
+const started = typed.values.month;
 const run = {
-  month: () => !rest.length && only() && (() => month(name)),
-  add: () => name && rest.length && only() && (() => add(name, rest)),
-  plan: () => name && rest.length && only() && (() => plan(name, rest)),
-  client: () => name && !rest.length && only('plan', 'with', 'start', 'ends', 'status') && (() => client(name, typed.values)),
+  month: () => !rest.length && started === undefined && (() => month(name)),
+  done: () => name && rest.length === 1 && (() => done(name, rest[0], started)),
+  add: () => name && rest.length && started === undefined && (() => add(name, rest)),
 };
-for (const each of Object.keys(CHANGES)) run[each] = () => name && rest.length === 1 && only('month') && (() => change(each, name, rest[0], typed.values.month));
 if (command === undefined || command === 'help') console.log(HELP);
 else {
   const go = Object.hasOwn(run, command) && run[command]();
