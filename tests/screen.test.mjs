@@ -200,3 +200,14 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   const save = await page.getByRole('button', { name: 'Save', exact: true }).boundingBox();
   assert.ok(save.y + save.height <= 844, 'Save is on screen without scrolling');
 });
+
+test('opening the app asks for the page once, and for no more data than it shows', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  const asks = []; // everything but the app's own files, because each of these asks the database about the person
+  page.on('request', (request) => { const { pathname } = new URL(request.url()); if (!/^\/([\w-]+\.(js|css)|icon\.svg)$/.test(pathname)) asks.push(pathname); });
+  await page.reload();
+  await page.locator('.card').first().waitFor();
+  await page.waitForLoadState('networkidle');
+  // Leads twice: once for the board and once for the counts in the menu.
+  assert.deepEqual(asks.sort(), ['/', '/api/clients', '/api/leads', '/api/leads', '/api/me']);
+});
