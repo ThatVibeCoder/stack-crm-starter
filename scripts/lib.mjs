@@ -26,13 +26,14 @@ export function cleanEnv(extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !FOR_THE_TOOL.test(name)));
   return { ...env, ...ALWAYS, ...extra, ...CLOUDFLARE, NODE_TLS_REJECT_UNAUTHORIZED: '1' };
 }
-// The names of the ones that were set, in the terminal or in a .env file the tool would read. Never what they are set to.
+// The names of the ones that were set, in the terminal or in a .env file the tool would read. Never what they are set to. An empty
+// one, like CLOUDFLARE_API_TOKEN= with nothing after it, isn't set.
 export function settingsForTheTool() {
   const ours = { ...ALWAYS, ...CLOUDFLARE };
   const inFiles = ['.env', '.env.local', '.env.practice', '.env.practice.local', '.env.real', '.env.real.local'].flatMap((name) => {
     try { return Object.entries(parseEnv(readFileSync(`${ROOT}${name}`, 'utf8'))); } catch { return []; } // no such file
   });
-  return [...new Set([...Object.entries(process.env), ...inFiles].filter(([name, value]) => FOR_THE_TOOL.test(name) && value !== ours[name]).map(([name]) => name))];
+  return [...new Set([...Object.entries(process.env), ...inFiles].filter(([name, value]) => FOR_THE_TOOL.test(name) && value.trim() && value !== ours[name]).map(([name]) => name))];
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
