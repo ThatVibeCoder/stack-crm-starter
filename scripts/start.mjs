@@ -1,6 +1,6 @@
 // `npm start`: runs the app on this computer with made-up clients. Nothing goes online.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -9,42 +9,120 @@ if (major < 22 || (major === 22 && minor < 12)) {
   console.error(`This needs Node 22.12 or newer. You have ${process.versions.node}. Get the current one at nodejs.org.`);
   process.exit(1);
 }
-if (!existsSync(`${root}node_modules/wrangler`)) {
-  console.log('First time here, so installing what the app needs...');
-  if (spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' }).status !== 0) process.exit(1);
+// npm writes .package-lock.json last, so without it the install was cut off. And npm can say it finished without the
+// engines (Cloudflare's, and the one that builds the app), if the internet dropped. So try each part, not just look for it.
+const TRY = "require('workerd'); require('esbuild').transformSync(''); require.resolve('wrangler/package.json'); require('pg'); require('@electric-sql/pglite')";
+const installed = () => existsSync(`${root}node_modules/.package-lock.json`)
+  && spawnSync(process.execPath, ['-e', TRY], { cwd: root }).status === 0;
+if (!installed()) {
+  console.log('Installing what the app needs. The first time takes a minute or two...');
+  const { status } = spawnSync('npm', ['ci'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+  if (status !== 0 || !installed()) {
+    console.error('\nThe install did not finish. Check your internet, then run npm start again.');
+    process.exit(1);
+  }
 }
-const { WRANGLER, cleanEnv, portIsFree, stopPlainly, wrangler } = await import('./lib.mjs');
+const { CLI, cleanEnv, portIsFree, stopPlainly } = await import('./lib.mjs');
 process.on('uncaughtException', stopPlainly);
+const { claimFolder } = await import('./one-at-a-time.mjs');
+const { startDatabase } = await import('./local-database.mjs');
+const { migrate } = await import('./migrate.mjs');
 
-const state = process.env.CLIENT_BOARD_STATE ?? `${root}.wrangler/state`;
-const local = ['--local', '--persist-to', state];
+const state = process.env.CLIENT_BOARD_STATE ?? `${root}.local-database`;
+mkdirSync(state, { recursive: true });
+
+const { runningIn } = await claimFolder(state);
+if (runningIn) {
+  console.error(`The app is already running from this folder, in another window. Use that one, or stop it first with Control and C.\nIf you're sure it isn't running, delete this and try again: ${runningIn}`);
+  process.exit(1);
+}
+
 console.log('Getting the database on this computer ready...');
-wrangler(['d1', 'migrations', 'apply', 'client-board-local', ...local]);
-const [{ results: [{ total }] }] = JSON.parse(wrangler(['d1', 'execute', 'client-board-local', ...local, '--json', '--command', 'SELECT count(*) AS total FROM accounts']));
-if (!total) {
-  wrangler(['d1', 'execute', 'client-board-local', ...local, '--yes', '--file', 'scripts/made-up-data.sql']);
+const database = await startDatabase({ folder: `${state}/data` });
+await migrate(database.db, 'local');
+if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
+  await database.db.query(readFileSync(`${root}scripts/made-up-data.sql`, 'utf8'));
   console.log('Added made-up clients and leads.');
 }
 
-let port = Number(process.env.PORT ?? 8787);
-while (!(await portIsFree(port))) port++;
+let child;
+let stopping = false;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Asks it to stop, which works on Windows too (see stop-together.mjs), and insists if it hasn't after 5 seconds.
+function stop(one) {
+  if (!one || one.asked) return;
+  one.asked = true;
+  if (one.connected) one.send('shutdown', () => {}); else one.kill();
+  const insist = setTimeout(() => one.kill('SIGKILL'), 5000);
+  one.gone.then(() => clearTimeout(insist));
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { stopping = true; stop(child); });
 
-// The number, not "localhost", so this can never open some other app.
-const url = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, [WRANGLER, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
-  '--inspector-port', '0', '--persist-to', state, '--var', 'MADE_UP_LOGIN:yes', '--show-interactive-dev-session=false', '--log-level', 'warn'],
-{ cwd: root, env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] });
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill('SIGTERM'));
-child.on('exit', (code) => process.exit(code ?? 0));
+// Starts the app on a port. Gives back its address, or null if another program got that port first. Two copies of
+// this app starting together both see the port free, and both answer the same way. So ours is given a random word,
+// and only the server that says it back is ours.
+async function startOn(port) {
+  const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
+  const word = crypto.randomUUID();
+  // --persist-to: Cloudflare's tool keeps files of its own. Two copies sharing them can lock each other out as they start.
+  child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
+    '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', `DATABASE_URL:${database.url}`,
+    '--show-interactive-dev-session=false', '--log-level', 'warn'],
+  { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  const ours = child;
+  // Held back until we know how it went, so losing a port to someone else doesn't print a frightening error.
+  let held = [];
+  const showAll = () => { for (const data of held ?? []) process.stderr.write(data); held = null; };
+  for (const stream of [ours.stdout, ours.stderr]) stream.on('data', (data) => { if (held) held.push(data); else process.stderr.write(data); });
+  ours.gone = new Promise((resolve) => ours.once('exit', (code) => resolve(code ?? 0)));
+  const saidAll = new Promise((resolve) => ours.once('close', resolve)); // the last words can arrive after it ends
+  let ended = false;
+  ours.gone.then(() => { ended = true; });
+  for (let tries = 0; tries < 240; tries++) {
+    await wait(250);
+    const answer = await fetch(`${url}/made-up-login`, { signal: AbortSignal.timeout(5000) }).then((r) => r.headers.get('x-started-as') ?? 'someone else', () => null);
+    if (answer === word) { showAll(); return url; }
+    if (stopping) return null;
+    if (answer || ended) {
+      if (ended) await Promise.race([saidAll, wait(1000)]);
+      // Whoever took it may have let go again already, so what the engine said counts too.
+      const taken = answer || !(await portIsFree(port)) || /Address already in use/i.test(Buffer.concat(held).toString());
+      stop(ours);
+      const code = await ours.gone;
+      if (taken) { console.log(`Something else just took port ${port}, so trying the next one.`); return null; }
+      showAll();
+      await database.close();
+      process.exit(code || 1);
+    }
+  }
+  showAll();
+  stop(ours);
+  await ours.gone;
+  throw new Error('The app did not start within a minute.');
+}
 
-for (let tries = 0; tries < 120; tries++) {
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const ready = await fetch(`${url}/made-up-login`).then((r) => r.ok, () => false);
-  if (!ready) continue;
+const firstPort = Number(process.env.PORT ?? 8787);
+const lastPort = Math.min(firstPort + 19, 65_535);
+let port = firstPort;
+let url = null;
+while (!url && !stopping && port <= lastPort) {
+  if (await portIsFree(port)) url = await startOn(port);
+  if (!url) port++;
+}
+if (!url && !stopping) {
+  await database.close();
+  console.error(`\nEvery port from ${firstPort} to ${lastPort} is taken by another program, so the app has nowhere to open. Close some other programs, or restart your computer, then run npm start again.`);
+  process.exit(1);
+}
+if (url) {
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);
   if (!process.env.NO_OPEN) {
     const opener = { darwin: 'open', win32: 'explorer' }[process.platform] ?? 'xdg-open';
     spawn(opener, [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
   }
-  break;
 }
+const code = await child?.gone;
+await database.close();
+// Its engine can take a moment longer to let go of the address. Wait, so starting again right away gets the same one.
+for (let tries = 0; url && tries < 50 && !(await portIsFree(port)); tries++) await wait(100);
+process.exit(code ?? 0);

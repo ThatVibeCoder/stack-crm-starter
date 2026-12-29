@@ -19,7 +19,7 @@ const patch = async (page, table, id, changes) => {
 // A lead that was won, which makes a client and links the two.
 async function won(page, name, more = {}) {
   const lead = await api(page, 'POST', '/leads', { name, ...more });
-  await patch(page, 'leads', lead.id, { stage: 'Won' });
+  await patch(page, 'leads', lead.id, { stage_id: 'stage-won' });
   const saved = (await api(page, 'GET', '/leads')).find((one) => one.id === lead.id);
   assert.ok(saved.client_id, 'winning a lead links a client');
   return { lead: saved, id: saved.client_id };
@@ -99,11 +99,11 @@ test("what's next: soonest first, late is said, lost and trashed leads are left 
   await comeBack(page);
   await page.locator('.next-up').getByText('No date', { exact: true }).waitFor();
 
-  await patch(page, 'leads', lead.id, { stage: 'Lost' });
+  await patch(page, 'leads', lead.id, { stage_id: 'stage-lost' });
   await patch(page, 'clients', id, { renewal_date: '' });
   await page.reload();
   await page.getByText('Nothing planned.').waitFor();
-  const back = await patch(page, 'leads', lead.id, { stage: 'Won' });
+  const back = await patch(page, 'leads', lead.id, { stage_id: 'stage-won' });
   await comeBack(page);
   await page.locator('.next-up').getByText('No date step').waitFor();
   await api(page, 'POST', `/leads/${lead.id}/trash`, { version: back.version });
@@ -439,7 +439,12 @@ test('a slow save never closes the next form, and an old answer never replaces a
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   page.once('dialog', (box) => box.accept());
   await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
-  await edit(page);
+  // Edit again waits for that save, so it never opens the old details. Any other form opens at once.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('dialog[open]').getByText('Opening Ben Moss...').waitFor();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.getByRole('button', { name: 'New client' }).click();
   await page.getByLabel('Phone').fill('555-0142');
   letGo();
   await page.getByRole('region', { name: 'Details' }).getByText('Slow save').waitFor();
@@ -510,8 +515,8 @@ test('planning a step picks the lead still being worked on, not the finished one
   const email = 'two.jobs@example.com';
   const { id } = await won(page, 'Finished Job', { email });
   const { lead } = await won(page, 'Live Job', { email });
-  for (let i = 0; i < 3; i++) await api(page, 'POST', '/leads', { name: `Above ${i}`, stage: 'Talking' }); // so its card sits lower in its column than the finished one
-  await patch(page, 'leads', lead.id, { stage: 'Talking' });
+  for (let i = 0; i < 3; i++) await api(page, 'POST', '/leads', { name: `Above ${i}`, stage_id: 'stage-talking' }); // so its card sits lower in its column than the finished one
+  await patch(page, 'leads', lead.id, { stage_id: 'stage-talking' });
   assert.equal((await api(page, 'GET', '/leads')).find((one) => one.id === lead.id).client_id, id);
   await go(page, `client/${id}`);
   await page.getByRole('button', { name: 'Plan a next step' }).click();

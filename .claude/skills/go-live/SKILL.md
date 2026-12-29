@@ -10,13 +10,16 @@ Don't do the steps below.
 Stop at the first step that fails, and say so in plain words. Never skip a step to save time.
 
 1. **Save.** Commit everything on main. `git status` must be clean.
+   If there's no git, the publish keeps a copy in `backups/app-<date>`.
 2. **Check.** Have the `checker` agent look at the change. Fix what it finds and ask a fresh one again. Go on only with PASS.
 3. **Practice copy.** If there is a new file in `migrations/`, show it to the owner, say what it does, and get a yes.
-   Then `npm run practice:db`, and `npm run practice:deploy`.
+   Then `npm run practice:db`, and `npm run practice:deploy`. They need the practice database's address: have the owner run
+   them, or use it if it's already in `PRACTICE_DATABASE_URL`. Never write an address in a file or a chat.
+   `practice:deploy` opens the owner's browser to sign in to Cloudflare, so they need to be there.
 4. **Look at it.** Ask the owner to open the practice address, sign in, and try the change.
-5. **Real copy. The owner runs this, not you.** The commands need a person typing in a terminal window, and stop for anyone else.
+5. **Real copy. The owner runs this, not you.** In their own Terminal window, not inside Claude Code or Codex: the commands refuse to run there.
    Say what will change, then give them:
-   - only if there is a database change: `npm run real:db` (it saves a backup and shows the restore point first)
+   - only if there is a database change: `npm run real:db` (it checks practice has it already, saves a backup first, and asks for both databases' addresses)
    - `npm run real:deploy`
    Each one asks them to type a yes.
 6. **Signed-out check.** The last line must say a signed-out visitor is sent to the login page. Then have the owner open the

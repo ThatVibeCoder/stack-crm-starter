@@ -1,6 +1,7 @@
 // "Find anyone": looks through every lead and client from any screen.
 import { el, plain, toast } from './ui.js';
-import { get } from './server.js';
+import { changesSoFar, getFresh } from './server.js';
+import { stageOf } from './stages.js';
 
 const MOST = 12;
 const digits = (text) => text.replace(/\D/g, '');
@@ -13,14 +14,23 @@ function matches(person, words) {
 
 export function openFind(openPerson) {
   if (document.querySelector('dialog[open]')) return;
-  let people = null, shown = [], at = 0;
+  let people = null, shown = [], at = 0, asOf = 0;
   const list = el('div', { id: 'find-list', class: 'found', role: 'listbox', 'aria-label': 'People found' });
   const note = el('p', { class: 'found-note', role: 'status' });
   const input = el('input', { type: 'search', placeholder: 'Name, business, email or phone', autocomplete: 'off', role: 'combobox', 'aria-label': 'Find anyone', 'aria-controls': 'find-list', 'aria-expanded': 'true', oninput: () => { at = 0; draw(); }, onkeydown: keys });
   const box = el('dialog', { class: 'find-box', 'aria-label': 'Find anyone', onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => { document.body.append(document.getElementById('toast')); box.remove(); } },
     el('div', { class: 'find-top' }, input, el('button', { type: 'button', class: 'plain', onclick: () => box.close() }, 'Close')), list, note);
 
-  function pick(person) { box.close(); openPerson(person.table, person.record); }
+  async function load() {
+    const before = changesSoFar();
+    const [clients, leads] = await Promise.all([getFresh('/clients'), getFresh('/leads')]);
+    asOf = before;
+    people = [...clients.map((record) => ({ table: 'clients', record })), ...leads.map((record) => ({ table: 'leads', record }))];
+  }
+  const failed = (error) => { if (box.isConnected) { box.close(); toast(error.message, true); } };
+
+  // If anything was saved since this list was read, what it holds may be old. The form then gets the latest itself.
+  function pick(person) { box.close(); openPerson(person.table, person.record, asOf !== changesSoFar()); }
 
   function keys(event) {
     if (event.isComposing) return;
@@ -46,7 +56,7 @@ export function openFind(openPerson) {
     shown = all.slice(0, MOST);
     list.replaceChildren(...shown.map((person, index) => el('div', { id: `found-${index}`, role: 'option', onclick: () => pick(person) },
       el('span', { class: 'who' }, el('strong', {}, person.record.name), el('span', {}, person.record.business || person.record.email)),
-      el('span', { class: 'kind' }, person.table === 'leads' ? `Lead, ${person.record.stage}` : `Client, ${person.record.status}`))));
+      el('span', { class: 'kind' }, person.table === 'leads' ? `Lead, ${stageOf(person.record).name}` : `Client, ${person.record.status}`))));
     note.textContent = !people ? 'Opening...' : !words ? 'Start typing to look through your leads and clients.' : !all.length ? 'Nobody matches that.' : all.length > MOST ? `${all.length - MOST} more. Keep typing to narrow it down.` : '';
     mark();
   }
@@ -55,8 +65,5 @@ export function openFind(openPerson) {
   box.showModal();
   input.focus();
   draw();
-  Promise.all([get('/clients'), get('/leads')]).then(([clients, leads]) => {
-    people = [...clients.map((record) => ({ table: 'clients', record })), ...leads.map((record) => ({ table: 'leads', record }))];
-    draw();
-  }).catch((error) => { if (box.isConnected) { box.close(); toast(error.message, true); } });
+  load().then(draw).catch(failed);
 }

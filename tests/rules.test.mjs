@@ -4,12 +4,13 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 import { after, before, test } from 'node:test';
-import { ROOT, loadSql, migrationFiles, plainWords, readConfig } from '../scripts/lib.mjs';
+import { ROOT, plainWords, readConfig } from '../scripts/lib.mjs';
+import { migrationFiles } from '../scripts/migrate.mjs';
 import { STAFF_ONLY } from '../src/fields.js';
 import { OTHER_BUSINESS, openApp } from './helpers.mjs';
 
 let app, zed;
-before(async () => { app = await openApp(); await loadSql(app.db, OTHER_BUSINESS); zed = await app.as('zed@example.com'); });
+before(async () => { app = await openApp(); await app.db.query(OTHER_BUSINESS); zed = await app.as('zed@example.com'); });
 after(() => app.close());
 
 test('staff are refused everything that is for the owner, on the server', async () => {
@@ -17,7 +18,7 @@ test('staff are refused everything that is for the owner, on the server', async 
   assert.equal(trash.status, 200);
   const tries = [
     ['post', '/export', {}], ['post', '/import/preview', { csv: 'Name\nX' }], ['post', '/import', { csv: 'Name\nX', expected: 1 }],
-    ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' }],
+    ['post', '/clients/client-5/erase', { version: 2 }], ['post', '/trash/empty', { items: [] }],
     ['get', '/team'], ['post', '/team', { name: 'A', email: 'a@example.com', role: 'owner' }],
     ['patch', '/team/team-sam', { version: 1, changes: { role: 'owner' } }],
   ];
@@ -27,7 +28,7 @@ test('staff are refused everything that is for the owner, on the server', async 
 });
 
 test('one business can never see or touch another', async () => {
-  const before2 = await app.db.prepare("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id").all();
+  const before2 = (await app.db.query("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id")).rows;
   for (const path of ['/clients', '/leads', '/trash', '/history', '/team']) assert.doesNotMatch(JSON.stringify((await app.owner.get(path)).body), /Other |Zed/, path);
   assert.doesNotMatch(JSON.stringify((await app.owner.post('/export', {})).body), /Other |Zed/);
   assert.deepEqual((await zed.get('/clients')).body.map((c) => c.name), ['Other Client']);
@@ -37,9 +38,10 @@ test('one business can never see or touch another', async () => {
   assert.equal((await app.owner.patch('/leads/other-lead', body)).status, 404);
   assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
   for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
-  await app.owner.post('/trash/empty', { as_of: '2099-01-01T00:00:00.000Z' });
+  const theirs = [1, 2, 3].map((version) => ({ type: 'clients', id: 'other-trashed', version }));
+  for (const item of theirs) assert.deepEqual((await app.owner.post('/trash/empty', { items: [item] })).body, { erased: 0, left: 0 });
   assert.deepEqual((await app.owner.get('/history?type=client&id=other-client')).body.items, []);
-  assert.deepEqual((await app.db.prepare("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id").all()).results, before2.results);
+  assert.deepEqual((await app.db.query("SELECT * FROM clients WHERE account_id = 'acct-2' ORDER BY id")).rows, before2);
 });
 
 test('the browser cannot choose the account, or any field that is not on the list', async () => {
@@ -47,26 +49,32 @@ test('the browser cannot choose the account, or any field that is not on the lis
     assert.equal((await app.owner.post('/clients', { name: 'Sneaky', ...extra })).status, 400);
     assert.equal((await app.owner.patch('/leads/lead-1', { version: 1, changes: extra })).status, 400);
   }
-  await assert.rejects(app.db.prepare("UPDATE leads SET client_id = 'other-client' WHERE id = 'lead-1'").run(), /FOREIGN KEY/, 'the database refuses it too');
+  await assert.rejects(app.db.query("UPDATE leads SET client_id = 'other-client' WHERE id = 'lead-1'"), /foreign key/, 'the database refuses it too');
 });
 
 test('only data.js talks to the database', () => {
   for (const name of readdirSync(`${ROOT}src`)) {
     const code = readFileSync(`${ROOT}src/${name}`, 'utf8');
-    if (name !== 'data.js') assert.doesNotMatch(code, /\.prepare\(|\.batch\(|\.exec\(\s*[`'"]\s*(select|insert|update|delete)/i, name);
-    const uses = code.match(/env\.DB/g)?.length ?? 0;
-    assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DB`);
+    if (name !== 'data.js') assert.doesNotMatch(code, /[`'"]\s*(select|insert|update|delete)\s/i, name);
+    const uses = code.match(/env\.DATABASE_URL/g)?.length ?? 0;
+    assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DATABASE_URL`);
+    assert.equal(/from 'pg'/.test(code), name === 'db.js', `${name} uses the database driver`);
   }
 });
 
 test('notes are marked staff only in the database itself', async () => {
-  const columns = async (table) => (await app.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).results.map((c) => c.name);
-  const tables = (await app.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results.map((t) => t.name);
+  const columns = async (table) => (await app.db.query("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1", [table])).rows.map((c) => c.name);
+  const tables = (await app.db.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'")).rows.map((t) => t.name);
   for (const table of tables) for (const name of await columns(table)) if (/note|comment|private/i.test(name)) assert.equal(name, 'staff_notes', `${table}.${name}: say in the name that it is staff only`);
   for (const table of STAFF_ONLY.tables) assert.ok(tables.includes(table), table);
   const clientColumns = await columns('clients');
   for (const name of STAFF_ONLY.clientColumns) assert.ok(clientColumns.includes(name), name);
   assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
+});
+
+test('every table is closed to anyone but the app', async () => {
+  const { rows } = await app.db.query("SELECT relname AS name FROM pg_class WHERE relkind = 'r' AND relnamespace = to_regnamespace('public') AND NOT relrowsecurity");
+  assert.deepEqual(rows, [], 'add ENABLE ROW LEVEL SECURITY for a new table in its migration');
 });
 
 test('there is always an owner who can sign in', async () => {
@@ -85,9 +93,8 @@ test('there is always an owner who can sign in', async () => {
 test('practice and real are separate, and nothing is open by default', () => {
   const config = readConfig();
   const { practice, real } = config.env;
-  const ids = [config, practice, real].map((c) => c.d1_databases[0]);
-  assert.equal(new Set(ids.map((d) => d.database_id)).size, 3);
-  assert.equal(new Set(ids.map((d) => d.database_name)).size, 3);
+  assert.deepEqual([config, practice, real].map((c) => c.vars.COPY), ['local', 'practice', 'real']);
+  assert.doesNotMatch(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8'), /postgres(ql)?:\/\//, 'the database address is a password');
   assert.equal(new Set([config, practice, real].map((c) => c.name)).size, 3);
   assert.notEqual(practice.vars.POLICY_AUD, real.vars.POLICY_AUD);
   assert.equal(config.assets.run_worker_first, true, 'the login check must run before files');
@@ -132,7 +139,7 @@ test('no keys, .env files or strange packages', () => {
     assert.doesNotMatch(readFileSync(`${ROOT}${name}`, 'utf8'), /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|github_pat|xox[bp]|AKIA)[-_A-Za-z0-9]{16,}/, name);
   }
   const { dependencies, devDependencies } = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8'));
-  assert.deepEqual(Object.keys(dependencies), ['jose'], 'adding a package is a choice: update this list and say why in NOTES.md');
+  assert.deepEqual(Object.keys(dependencies), ['jose', 'pg'], 'adding a package is a choice: update this list and say why in NOTES.md');
   for (const version of Object.values({ ...dependencies, ...devDependencies })) assert.match(version, /^\d/, 'versions are pinned');
 });
 
@@ -153,9 +160,8 @@ test("Claude's block list covers the real copy, with both of Cloudflare's tools"
 test("problems from Cloudflare's tool come out in plain words", () => {
   const cases = [
     ['\u2718 [ERROR] You need to register a workers.dev subdomain before publishing to workers.dev\nhttps://dash.cloudflare.com/123/workers/onboarding', /choose one[\s\S]*step 3/],
-    ['[ERROR] In a non-interactive environment, it\'s necessary to set a CLOUDFLARE_API_TOKEN', /npx wrangler login/],
+    ['[ERROR] In a non-interactive environment, it\'s necessary to set a CLOUDFLARE_API_TOKEN', /accept the sign-in/],
     ['getaddrinfo ENOTFOUND api.cloudflare.com', /internet/],
-    ["[ERROR] Couldn't find a D1 DB with the name or binding 'x'", /database_id/],
     ['\u001b[31m\u2718 \u001b[41;31m[\u001b[41;97mERROR\u001b[41;31m]\u001b[0m Odd thing happened', /It said: Odd thing happened/],
   ];
   for (const [output, expected] of cases) assert.match(plainWords(output), expected);
@@ -163,5 +169,5 @@ test("problems from Cloudflare's tool come out in plain words", () => {
 
 test('the first database file is finished: changes go in a new one', () => {
   const hash = createHash('sha256').update(readFileSync(`${ROOT}migrations/0001_start.sql`, 'utf8').replaceAll('\r\n', '\n')).digest('hex');
-  assert.equal(hash, '01970b20c0367d1581f8212854e4289c020e4bb5936818f402a15eddbbe19773', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
+  assert.equal(hash, 'bc2cb4bf324049223bdfa33415d1aab0240d1a361c41adf8974fb2073eb875e2', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
 });

@@ -17,6 +17,7 @@ export async function historyScreen(main) {
 export function historyList(only, size = 50) {
   const list = el('ol', { class: 'history' });
   const box = el('div', {}, list);
+  box.wanted = size; // how many lines someone has asked to see, counting a "Show older" still loading
   // Each record's history comes a page at a time. Take the newest line from any of them, over and over.
   const sources = (only ?? [{}]).map((about) => ({ about, lines: [], more: true, before: '' }));
   const fill = (source) => (source.lines.length || !source.more ? null : get(`/history?${new URLSearchParams({ ...source.about, before: source.before })}`).then((page) => {
@@ -38,6 +39,7 @@ export function historyList(only, size = 50) {
     if (!list.children.length) list.append(el('li', { class: 'quiet' }, 'Nothing yet.'));
     if (sources.some((source) => source.lines.length)) {
       const next = button('Show older', async () => {
+        box.wanted = list.children.length + 50;
         const [first] = await more();
         next.remove();
         if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); } // the button is gone, so carry on from the first new line

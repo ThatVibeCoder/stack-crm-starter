@@ -51,7 +51,7 @@ test('a token in a cookie or a typed-in email header is not enough', async () =>
 
 test('signed in but not on the team, or turned off, is refused', async () => {
   assert.equal(await visit(await token('nico@example.com')), 403);
-  await app.db.prepare("UPDATE team SET active = 0 WHERE id = 'team-sam'").run();
+  await app.db.query("UPDATE team SET active = 0 WHERE id = 'team-sam'");
   assert.equal(await visit(await token('sam@example.com')), 403);
   assert.equal(await visit(await token('sam@example.com'), '/'), 403);
 });
