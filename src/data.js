@@ -653,6 +653,13 @@ function dataFor(db, user, today) {
     return fullCopy(tables, await changesHad(sql), now);
   }, { owner: true });
 
+  // For Settings, which is the owner's. Only copies made in the app are here, not backups made in a Terminal.
+  async function lastFullCopy() {
+    ownerOnly();
+    const [last] = await read("SELECT created_at AS at, actor_name AS by FROM activity WHERE account_id = $1 AND action = 'exported' ORDER BY created_at DESC, id DESC LIMIT 1", account);
+    return last ?? null;
+  }
+
   // ---- team ----
 
   async function listTeam() {
@@ -693,7 +700,7 @@ function dataFor(db, user, today) {
     listLeads, addLead, saveLead,
     listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,
     finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
-    listHistory, previewImport, runImport, exportAll,
+    listHistory, previewImport, runImport, exportAll, lastFullCopy,
     listTeam, addTeammate, saveTeammate,
   };
 }

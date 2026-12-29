@@ -4,6 +4,7 @@ import { get } from './server.js';
 import { icon } from './icons.js';
 import { VIEWS, address, inPlay } from './views.js';
 
+export const signOutLabel = (me) => (me.copy === 'local' ? 'Switch person' : 'Sign out');
 const COPIES = { local: 'On this computer', practice: 'Practice copy' };
 const phone = matchMedia('(max-width: 760px)');
 const side = document.getElementById('side');
@@ -67,9 +68,13 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
-      el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
-      el('span', { class: 'names' }, el('strong', {}, me.name), el('span', {}, me.role === 'owner' ? 'Owner' : 'Staff')),
-      el('a', { class: 'out', href: me.sign_out, 'aria-label': me.copy === 'local' ? 'Switch person' : 'Sign out', title: me.copy === 'local' ? 'Switch person' : 'Sign out' }, icon('out'))));
+      el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        onSame('settings', address('settings', '') === location.hash);
+        closeMenu(main);
+      } }, el('span', { class: 'letter', 'aria-hidden': 'true' }, letter(me.name)),
+      el('span', { class: 'names' }, el('strong', {}, me.name), el('span', {}, me.role === 'owner' ? 'Owner' : 'Staff'))),
+      el('a', { class: 'out', href: me.sign_out, 'aria-label': signOutLabel(me), title: signOutLabel(me) }, icon('out'))));
 
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
@@ -103,7 +108,7 @@ export function closeMenu(focusOn = document.getElementById('open-menu')) {
 
 export function markPlace(name, view, parent = name) {
   const here = address(name, view);
-  for (const link of [...side.querySelectorAll('nav a'), ...bar.querySelectorAll('a')]) {
+  for (const link of [...side.querySelectorAll('nav a, .you'), ...bar.querySelectorAll('a')]) {
     const href = link.getAttribute('href');
     // Inside a shortcut, its parent is marked too. When the menu is folded, that is the only one showing.
     if (href === here) link.setAttribute('aria-current', 'page');

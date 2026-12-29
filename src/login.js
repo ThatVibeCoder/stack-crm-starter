@@ -3,6 +3,7 @@
 // To change login company, replace this file. The app only needs an object with this shape:
 //   who(request, env)    gives back the person's email, or throws a Refusal. Only an email that company has
 //                        PROVED is theirs: the app trusts it to pick the person on the team.
+//   name                 what Settings calls it. Leave it out if it isn't a real login.
 //   signOut              the address of the sign-out link.
 //   signIn               the sign-in page's address, or null if the company shows its own before the app is reached.
 //   pages(request, env)  answers the login's own addresses, or gives back nothing. Only if it has any.
@@ -17,7 +18,7 @@ const TEAM_DOMAIN = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
 const AUD = /^[0-9a-f]{40,128}$/; // the long code Cloudflare gives each protected app
 const keySets = new Map(); // Cloudflare's public keys. jose fetches new ones when they rotate.
 
-export const accessLogin = { who, signIn: null, signOut: '/cdn-cgi/access/logout' };
+export const accessLogin = { who, name: 'Cloudflare Access', signIn: null, signOut: '/cdn-cgi/access/logout' };
 
 async function who(request, env) {
   if (!TEAM_DOMAIN.test(env.TEAM_DOMAIN ?? '') || !AUD.test(env.POLICY_AUD ?? '')) {

@@ -72,6 +72,8 @@ nav a.short { min-height: 32px; padding-left: 41px; font-size: 14px; }
 nav b { margin-left: auto; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--side-quiet); }
 nav a[aria-current=page] b { color: #fff; }
 .person { padding-top: 12px; border-top: 1px solid var(--side-line); }
+.you { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 5px 6px; margin-left: -6px; border-radius: 8px; color: inherit; text-decoration: none; }
+.you:hover { background: var(--side-box); } .you[aria-current=page] { background: var(--side-here); }
 .person .letter { border-radius: 50%; background: #46567f; color: #fff; font-size: 14px; }
 #top, #bar, .shade { display: none; }
 @media (min-width: 761px) {
@@ -79,6 +81,7 @@ nav a[aria-current=page] b { color: #fff; }
   .folded :is(.brand, .person, .quick) { flex-direction: column; padding-left: 0; padding-right: 0; }
   .folded #side .find { flex: none; width: 100%; justify-content: center; }
   .folded .add { width: 100%; }
+  .folded .you { flex: none; margin: 0; }
   .folded :is(nav a.short, nav b, kbd, .names) { display: none; }
   .folded nav a { justify-content: center; }
   /* Still read out loud by a screen reader. */
@@ -238,6 +241,10 @@ p.problem { color: var(--bad); }
 .plan-items > div { display: grid; grid-template-columns: 1fr 90px auto; gap: 8px; }
 form h3 { margin-top: 18px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 16px 0 8px; cursor: pointer; }
+
+/* Settings */
+.part { margin: 24px 0 10px; } div.part { display: flex; align-items: center; justify-content: space-between; }
+.settings .row.still { flex-direction: row; align-items: flex-start; } .settings .who { gap: 2px; }
 
 /* Agent teams */
 .made-up { padding: 10px 14px; border-radius: 8px; background: #fbf3e2; color: #6d4a13; }

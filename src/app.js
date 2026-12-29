@@ -1,6 +1,7 @@
 // Every request comes through here: check the login, then hand over a page or some data.
 // `login` is described in login.js.
 import { handleApi } from './api.js';
+import { connections } from './connections.js';
 import { openData } from './data.js';
 import { openDatabase } from './db.js';
 import { todayFor } from './months.js';
@@ -37,11 +38,12 @@ export function createApp(login) {
         const email = await login.who(request, env);
         if (OWN_FILE.test(pathname)) response = await env.ASSETS.fetch(request);
         else {
-          db = openDatabase(env.HYPERDRIVE ?? env.DATABASE_URL);
+          const address = env.HYPERDRIVE ?? env.DATABASE_URL;
+          db = openDatabase(address);
           const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
           if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
           if (TEAMS_LIST.test(plainly(pathname)) && !(await data.ownedBy(env.TEAMS_FOR))) throw new Refusal(404, 'There is nothing at that address.');
-          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }) : await env.ASSETS.fetch(request);
+          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address })) : await env.ASSETS.fetch(request);
         }
       } catch (error) {
         const wantsPage = request.method === 'GET' && request.headers.get('accept')?.includes('text/html');
