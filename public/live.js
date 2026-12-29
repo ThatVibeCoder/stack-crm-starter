@@ -1,6 +1,7 @@
 // What someone else changes shows up by itself, without a refresh, within a few seconds.
-// It asks the server for one short mark. Only when the mark has moved does the screen fetch its lists again.
+// Ask for lists again when the server's mark moves or a new day changes what's due.
 import { get } from './server.js';
+import { today } from './ui.js';
 
 const OFTEN = 5_000;
 const RESTING = 30_000; // nobody has touched this window for five minutes, so go easy on the free plan
@@ -15,8 +16,9 @@ export function watch(onChange) {
     try {
       if (!document.hidden) {
         const { mark } = await get('/latest');
-        if (missed || (seen !== undefined && mark !== seen)) await onChange();
-        seen = mark; // after the refresh, so one that failed is tried again
+        const now = today() + mark;
+        if (missed || (seen !== undefined && now !== seen)) await onChange();
+        seen = now; // after the refresh, so one that failed is tried again
         missed = false;
       }
     } catch (error) {

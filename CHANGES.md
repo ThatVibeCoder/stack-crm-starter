@@ -2,6 +2,14 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 4. Dashboard (December 29, 2026)
+- **Dashboard** opens first unless you follow a link. It shows clients behind and up to three tasks and three lead steps. Upcoming tasks fill any spare rows. Lead steps match **Leads > Due soon**, including late steps and those due through the next seven days.
+- Open a row to work on it. Staff see their tasks and clients first. **History** has the full list of changes.
+- On an empty copy, add your first lead, client or task from Dashboard.
+
+For Claude, this needs the task list from change 3. No database changes.
+New files are `public/dashboard.js` and `tests/dashboard.test.mjs`. Changes in `public/` are in `app.js`, `views.js`, `sidebar.js`, `icons.js`, `history.js`, `live.js` and `styles.css`.
+
 ## 3. A task list, for people and agents (December 29, 2026)
 - **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
 - Each task says who has it, like "Claude's on it" or "Needs Sam".

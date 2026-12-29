@@ -1,6 +1,7 @@
 // Starts the app and switches between screens.
 import { current, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
+import { dashboardScreen, reload as reloadDashboard } from './dashboard.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { clientScreen, reload as reloadClient } from './client.js';
@@ -19,6 +20,7 @@ import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
 const SCREENS = {
+  dashboard: { label: 'Dashboard', open: dashboardScreen },
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
@@ -44,7 +46,7 @@ async function show() {
 }
 
 // Whichever screen is open gets the latest, keeping its place. History, Team and Settings stay as they are.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show };
+const RELOAD = { dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show };
 const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
@@ -70,7 +72,7 @@ async function start() {
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (['client', 'agents'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['dashboard', 'client', 'agents'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });

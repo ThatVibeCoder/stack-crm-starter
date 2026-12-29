@@ -71,7 +71,7 @@ function row(item, short) {
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
-function sentence({ action, record_type: type, record_name: name }, short) {
+export function sentence({ action, record_type: type, record_name: name }, short) {
   if (short) return action;
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle

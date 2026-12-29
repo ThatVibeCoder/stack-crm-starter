@@ -1,6 +1,6 @@
 // The menu down the side. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { el } from './ui.js';
-import { get } from './server.js';
+import { get, getFresh } from './server.js';
 import { icon } from './icons.js';
 import { VIEWS, address, inPlay } from './views.js';
 
@@ -65,7 +65,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('todo'), group('agents'),
+    el('nav', { 'aria-label': 'Main' }, group('dashboard'), group('leads'), group('clients'), group('month'), group('todo'), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
@@ -119,14 +119,22 @@ export function markPlace(name, view, parent = name) {
 
 // The numbers beside each place. If they can't be fetched, the last ones stay.
 export async function refreshCounts() {
+  // Dashboard already asks for these lists on each visit and refresh.
+  if (!location.hash || location.hash === '#dashboard') return;
+  try { await menuLists(); } catch { /* keep the last counts */ }
+}
+
+export async function menuLists(...extra) {
   const mine = ++asked;
-  try {
-    const [leads, clients, months, { items: todo }] = await Promise.all([get('/leads'), get('/clients'), get('/months'), get('/to_dos')]);
-    if (mine !== asked) return;
+  const paths = ['/leads', '/clients', '/months', '/to_dos'];
+  const lists = extra.length ? await getFresh(...paths, ...extra) : await Promise.all(paths.map(get));
+  if (mine === asked) {
+    const [leads, clients, months, { items: todo }] = lists;
     counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length || '' };
     for (const [name, rows] of Object.entries({ leads, clients, todo })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
     }
-  } catch { return; }
-  for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
+    for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
+  }
+  return lists;
 }

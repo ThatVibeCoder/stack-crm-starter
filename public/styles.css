@@ -362,3 +362,13 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #bar > * { flex-direction: row; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { #side, .menu-open #side { transition: none; } }
+
+/* Dashboard */
+.dashboard .totals .icon { float: right; color: var(--quiet); margin-top: 6px; }
+.dashboard .list { min-width: 0; }
+.dashboard header { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.dashboard header a { padding: 12px 0; font-size: 14px; }
+.dashboard .row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 10px 16px; border-color: var(--line); }
+.dashboard .row:hover { background: var(--page); }
+.dashboard .who > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dashboard .list > p { padding: 16px; margin: 0; }
