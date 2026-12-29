@@ -35,8 +35,10 @@ function draw(items) {
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
       isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
         const { erased, left } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
-        toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
-        await catchUpAfterSave(again);
+        const result = `Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`;
+        toast(result);
+        // The count matters most here, so it stays, even if the list can't load.
+        try { await again(); } catch { toast(`${result} This screen couldn't update. Refresh the page to see it.`, true); }
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
       el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),

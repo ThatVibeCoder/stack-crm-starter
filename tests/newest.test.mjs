@@ -348,8 +348,41 @@ test('Trash: when only the list fails to load, it says the change is saved, and 
   await failOnce();
   await page.getByRole('button', { name: 'Empty Trash' }).click();
   await page.locator('#dialog').getByRole('button', { name: 'Delete forever' }).click();
-  await saved();
+  await page.locator('#toast', { hasText: /^Deleted \d+ forever\. This screen couldn't update\./ }).waitFor({ timeout: 4000 });
   await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 4000 });
   assert.ok((await api(page, 'GET', '/leads')).some((one) => one.name === 'Fail Back'));
   assert.deepEqual((await api(page, 'GET', '/trash')).items.filter((one) => one.name.startsWith('Fail')), []);
+});
+
+test('Empty Trash: how many were deleted and how many stayed is still said when the list fails to load', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  const bin = async (name) => {
+    const { id, version } = await api(page, 'POST', '/leads', { name });
+    return api(page, 'POST', `/leads/${id}/trash`, { version });
+  };
+  const restore = ({ id, version }) => api(page, 'POST', `/leads/${id}/restore`, { version });
+  const said = page.locator('#toast');
+  // Empties a Trash that was restored from after it was opened, with the list failing once.
+  const empty = async (gone) => {
+    await go(page, 'leads');
+    await title(page, 'Leads');
+    await go(page, 'trash');
+    await row(page, gone[0].name).waitFor();
+    for (const one of gone) await restore(one);
+    await page.route(/\/api\/trash$/, (route) => route.abort(), { times: 1 });
+    await page.getByRole('button', { name: 'Empty Trash' }).click();
+    await page.locator('#dialog').getByRole('button', { name: 'Delete forever' }).click();
+    await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 4000 });
+  };
+  for (const item of (await api(page, 'GET', '/trash')).items) await api(page, 'POST', `/${item.type}/${item.id}/erase`, { version: item.version });
+
+  await empty([await bin('Count One'), await bin('Count Two')]);
+  assert.equal(await said.textContent(), "Deleted 0 forever. 2 stayed, because someone changed or restored them after you looked. This screen couldn't update. Refresh the page to see it.");
+
+  const back = await bin('Count Three');
+  await bin('Count Four');
+  await empty([back]);
+  assert.equal(await said.textContent(), "Deleted 1 forever. 1 stayed, because someone changed or restored it after you looked. This screen couldn't update. Refresh the page to see it.");
+  const leads = (await api(page, 'GET', '/leads')).map((one) => one.name);
+  assert.deepEqual(['Count One', 'Count Two', 'Count Three', 'Count Four'].map((name) => leads.includes(name)), [true, true, true, false]);
 });
