@@ -190,6 +190,88 @@ const SHOWN = { departments: [{ name: 'Care', teams: [
   { name: 'Desk', command: '/desk', about: 'Helps.', skills: [], members: [], flow: { ...flow(), nodes: [...flow().nodes, { id: 'three', phase: 'do', label: '<b>Third</b>', detail: '<img src=x onerror=alert(1)>' }] } },
   { name: 'Plain', command: '/plain', about: 'Only folders.', skills: [], members: [{ name: 'Greeter', about: 'Says hello.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }, { name: 'New one', about: '', skills: [] }] },
 ] }, { name: 'Coaching', teams: ['Members Coach', 'Sales Coach'].map((name) => ({ name, command: '', about: '', skills: [], members: [{ name: 'Greeter', about: '', skills: [{ name: 'say-hi', about: 'Says hi.' }] }] })) }] };
+test('totals include shared skills, filters omit empty departments, and the keyboard can preview a team and return to it', { skip }, async () => {
+  const page = await open('owner', 'history');
+  const data = structuredClone(SHOWN);
+  data.departments.push({ name: 'Unused', teams: [] });
+  data.departments[0].teams[1].skills.push({ name: 'shared', about: 'For everyone.' });
+  // Two folder names can be turned into the same label.
+  data.departments.push({ name: 'Care', teams: data.departments[0].teams.splice(1) });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: data }));
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('button', { name: 'Care 2' }).waitFor();
+  assert.deepEqual(await page.locator('.team-totals dt').allTextContents(), ['Agent teams', 'People', 'Skills', 'Departments']);
+  assert.deepEqual(await page.locator('.team-totals dd').allTextContents(), ['4', '4', '4', '2']);
+  assert.equal(await page.locator('.departments button').count(), 3);
+  const filter = page.getByRole('button', { name: 'Care 2' });
+  await filter.press('Space');
+  assert.equal(await page.locator('.agent-team').count(), 2);
+  assert.equal(await page.locator('.agent-team').first().locator('summary').count(), 0, 'no empty roster');
+  const link = page.getByRole('link', { name: 'Plain', exact: true });
+  assert.equal(await link.locator('code').textContent(), '/plain');
+  assert.match(await link.innerText(), /2 skills/);
+  await link.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.locator('.team-roster').getByText('Says hello.').waitFor();
+  assert.deepEqual(await page.locator('.team-roster strong').allTextContents(), ['Greeter', 'New one']);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'How it works' }).press('ArrowRight');
+  await page.locator('.members summary').first().press('Enter');
+  await page.locator('.members').getByText('For everyone.').waitFor();
+  await page.locator('.back').press('Enter');
+  await link.waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+  assert.ok(await link.evaluate((one) => one === document.activeElement));
+  assert.ok(await page.locator('.team-roster ul').isVisible());
+  await link.click();
+  await page.getByRole('tab', { name: 'How it works' }).waitFor();
+  await page.goto(`${base}/#history`);
+  await page.getByRole('heading', { name: 'History', level: 1 }).waitFor();
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('button', { name: 'All 4', pressed: true }).waitFor();
+  assert.deepEqual(await page.locator('.agent-team h2').allTextContents(), ['Desk', 'Members Coach', 'Sales Coach', 'Plain']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('empty, single and twelve-team layouts fit on desktop and phone, including long names', { skip }, async () => {
+  const data = { departments: [{ name: 'Care', teams: [] }] };
+  const page = await open('staff', 'history', { viewport: { width: 1440, height: 900 } });
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: data }));
+  await page.goto(`${base}/#agents`);
+  await page.getByRole('heading', { name: 'No teams yet' }).waitFor();
+  assert.deepEqual(await page.locator('.team-totals dd').allTextContents(), ['0', '0', '0', '0']);
+  assert.equal(await page.locator('.agent-team, .departments button').count(), 0);
+  const teams = data.departments[0].teams;
+  teams.push(SHOWN.departments[0].teams[1]);
+  await page.reload();
+  const cards = page.locator('.agent-team');
+  await cards.first().waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Care 1' }).isVisible());
+  const single = await cards.first().boundingBox();
+  assert.ok(single.width < 400 && Math.abs(single.width - single.height) < 2);
+  const long = 'Long'.repeat(30);
+  data.departments.push({ name: long, teams: Array.from({ length: 11 }, (_, i) => ({
+    name: long + i, command: '/' + long, about: 'A long description. '.repeat(20), skills: [], members: [{ name: long, about: long, skills: [] }],
+  })) });
+  await page.reload();
+  await cards.nth(11).waitFor();
+  const columns = () => cards.evaluateAll((all) => all.filter((one) => one.offsetTop === all[0].offsetTop).length);
+  assert.equal(await columns(), 3);
+  await page.setViewportSize(PHONE.viewport);
+  assert.equal(await columns(), 1);
+  await cards.nth(1).locator('summary').click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await cards.nth(1).locator('a').click();
+  await page.getByRole('heading', { name: long + '0', level: 1 }).waitFor();
+  await page.getByRole('tab', { name: 'Members and skills' }).click();
+  await page.locator('.members summary').click();
+  await page.getByText('No skills listed yet.').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(page.errors, []);
+});
+
 async function openTeam(id, size) {
   const page = await open('owner', 'history', size);
   await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
