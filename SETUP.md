@@ -3,8 +3,8 @@
 Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first. No real client goes in before step 8.
 
 **What has been checked:** on December 29, 2026 one owner did steps 2 to 6 on new, real Supabase and Cloudflare accounts, signed in, and
-saved a lead. The same owner put the real copy online with step 8, signed in, and found it empty and separate from practice. From step 7
-they checked the lead, the Trash and TEST ZEBRA rows online. The second person, the wifi and the full copy rows have only been checked on a computer. Buttons move. If a screen doesn't
+saved a lead. The same owner put the real copy online with step 8, signed in, and found it empty and separate from practice. Every row
+in step 7 passed online too, with a second person signed in as staff. All of it was with made-up people. Buttons move. If a screen doesn't
 match, stop and ask Claude to look up the current page.
 
 **Have ready:** your email open for sign-in codes, your password manager, and a card or PayPal. Cloudflare asks for one in step 5, with a billing

@@ -30,7 +30,7 @@ Your company vault holds your business knowledge, departments, agent teams, memb
 **This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
 What you change or add here won't move over by itself.
 
-**What works today:** the app on your own computer, and a practice copy online with a Supabase database. One owner has signed in there and saved a lead. A second person signing in hasn't been tried online yet.
+**What works today:** the app on your own computer, and a practice copy online with a Supabase database. An owner and a second person on staff have both signed in there, and every check in SETUP.md step 7 passed, with made-up people.
 **Newer, so go slowly:** the real copy, with your clients. It uses the same steps, and one owner has run them on real accounts, with made-up people only. Finish the checks in SETUP.md and START-HERE.md first, then start with five clients.
 
 - **You bring** your own accounts. You need none to try it. GitHub is only for making your own copy of the code there. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
