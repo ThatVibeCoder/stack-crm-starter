@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { adds, checkList, migrate, migrationFiles, tablesComing, takesAway } from '../scripts/migrate.mjs';
@@ -12,6 +13,7 @@ import { changesHad, everyRow, openData } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
 import { TABLES } from '../src/fields.js';
 import { fullCopy } from '../src/full-copy.js';
+import { appCopy, restoreCheck } from './app-copy.mjs';
 import { openApp, token } from './helpers.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-changes-'));
@@ -55,6 +57,58 @@ test('every database change so far keeps everyone in a filled database, and the 
     const data = await openData(db, 'olive@example.com', 'practice');
     assert.equal((await data.listLeads()).length, was.leads.filter((lead) => !lead.deleted_at).length);
     assert.equal((await data.saveLead('many-1', { version: 1, changes: { stage_id: 'stage-won' } })).made_client, 'Lead 1');
+  } finally { await close(); }
+});
+
+const through0004 = Object.fromEntries(migrationFiles().filter((name) => name > FIRST && name < '0005')
+  .map((name) => [name, readFileSync(`${ROOT}migrations/${name}`, 'utf8')]));
+
+test('0005 keeps a filled 0004 database and restores a full copy made before the update', async () => {
+  const { db, close } = await startDatabase();
+  try {
+    const old = only('through-0004', through0004);
+    await migrate(db, 'practice', old);
+    await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+    await db.query("INSERT INTO to_dos (id, account_id, client_id, name, created_at, updated_at) VALUES ('first', 'acct-demo', 'client-1', 'Call back', 'x', 'x')");
+    const was = await everything(db);
+    assert.ok(was.clients.length && was.leads.length && was.to_dos.length && !was.meetings);
+    const copy = await fullCopy(was, migrationFiles(old), new Date().toISOString());
+    const restored = restoreCheck(ROOT, copy);
+    assert.equal(restored.status, 0, restored.output);
+    assert.match(restored.output, /OK +meetings: 0 in the file, 0 restored/);
+    await migrate(db, 'practice');
+    const now = await everything(db);
+    assert.deepEqual(lost(was, now), []);
+    assert.deepEqual(now.meetings, []);
+    assert.equal(now.to_dos[0].meeting_id, null);
+    const data = await openData(db, 'olive@example.com', 'practice');
+    assert.equal((await data.getSetup()).version, 1);
+    await data.addMeeting({ client_id: 'client-1', title: 'After the update', meeting_date: '2026-12-29' });
+    assert.equal((await data.listMeetings()).length, 1);
+  } finally { await close(); }
+});
+
+test('0005 arrives after a member’s 9001 and keeps their table and its rows in full copies', async () => {
+  const own = { '9001_own_zz_visits.sql': `CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), notes TEXT);
+    ALTER TABLE own_zz_visits ENABLE ROW LEVEL SECURITY;` };
+  const updated = appCopy(own, { tables: ['own_zz_visits'] });
+  const changes = await import(pathToFileURL(join(updated, 'scripts/migrate.mjs')).href);
+  const app = await import(pathToFileURL(join(updated, 'src/data.js')).href);
+  const { db, close } = await startDatabase();
+  try {
+    await migrate(db, 'practice', only('with-9001', { ...through0004, ...own }));
+    await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
+    await db.query("INSERT INTO own_zz_visits VALUES ('visit', 'acct-demo', 'Keep this')");
+    assert.equal((await changes.pending(db))[0], '0005_meetings_and_setup.sql');
+    await changes.migrate(db, 'practice');
+    assert.deepEqual(await changes.pending(db), []);
+    const data = await app.openData(db, 'olive@example.com', 'practice');
+    await data.addMeeting({ lead_id: 'lead-3', title: 'New call', meeting_date: '2026-12-29' });
+    const copy = await data.exportAll();
+    assert.deepEqual(copy.tables.own_zz_visits, [{ id: 'visit', account_id: 'acct-demo', notes: 'Keep this' }]);
+    assert.equal(copy.tables.meetings[0].title, 'New call');
+    const restored = restoreCheck(updated, copy);
+    assert.equal(restored.status, 0, restored.output);
   } finally { await close(); }
 });
 

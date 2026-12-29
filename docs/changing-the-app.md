@@ -14,6 +14,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 | **Fine, with a check** | The names of Active, Paused and Past | Only the name people see can change for now. The saved name has to stay |
 | **Do it yourself** | Business name and color on this copy | On Settings, under Business. Only the owner can |
 | **Do it yourself** | Your stages: names, order, adding and removing | On Settings, under Lead stages. Only the owner can |
+| **Do it yourself** | Tasks for new clients when a lead is won | In Settings, under New client setup. Only the owner can change the steps. Leave them blank to turn this off |
 | **Fine, with a check** | A new field, a new screen, a new number on the board | A new field changes the database, so you'll be asked for a yes |
 | **Slow down** | The login, who can see what, how saving works, deleting, importing, anything that emails people or costs money | Ask what could go wrong first, and get a fresh check |
 | **Not in this app** | Clients signing in | It needs its own login and its own rules in the database. That is a separate project |

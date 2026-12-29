@@ -7,12 +7,13 @@ import { clearSearch, clientsScreen, reload as reloadClients } from './clients.j
 import { clientScreen, reload as reloadClient } from './client.js';
 import { monthScreen, reload as reloadMonth } from './month.js';
 import { reload as reloadTodo, todoScreen } from './todo.js';
+import { meetingsScreen, reload as reloadMeetings } from './meetings.js';
 import { trashScreen } from './trash.js';
-import { historyScreen } from './history.js';
-import { teamScreen } from './team.js';
+import { historyScreen, reload as reloadHistory } from './history.js';
+import { teamScreen, reload as reloadTeam } from './team.js';
 import { agentsScreen } from './agents.js';
 import { reload as reloadSettings, settingsScreen } from './settings.js';
-import { guardBusiness } from './business-form.js';
+import { guardSettings } from './business-form.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { watch } from './live.js';
@@ -26,6 +27,7 @@ const SCREENS = {
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
   todo: { label: 'Task list', open: todoScreen },
+  meetings: { label: 'Meetings', open: meetingsScreen },
   agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
@@ -33,7 +35,7 @@ const SCREENS = {
 };
 let me;
 let back = '#leads';
-let leaveBusiness;
+let leaveSettings;
 
 async function show() {
   const { name, view } = readAddress(SCREENS);
@@ -51,15 +53,18 @@ async function show() {
   document.getElementById('main').replaceChildren(box);
   try {
     await SCREENS[name].open(box, me, view, back);
-    const form = box.querySelector('.business-form');
-    if (box.isConnected && form) leaveBusiness = guardBusiness(form, me);
+    const form = box.querySelector('.business-form, .setup-form');
+    if (box.isConnected && form) leaveSettings = guardSettings(form);
   } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
 }
 
-// Whichever screen is open gets the latest, keeping its place. History and Team stay as they are, and Settings only redraws the stages.
-const RELOAD = { dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show, settings: reloadSettings };
+// Whichever screen is open gets the latest, keeping its place.
+const RELOAD = {
+  dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth,
+  todo: reloadTodo, meetings: reloadMeetings, history: reloadHistory, team: reloadTeam, trash: show, settings: reloadSettings,
+};
 // The owner can change the stages at any time, and every screen reads them from here.
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 async function freshStages() {
@@ -76,7 +81,11 @@ async function freshStages() {
   setStages(stages);
   dispatchEvent(new Event('stages')); // an open form has choices to bring up to date
 }
-const catchUp = async () => { await freshStages(); await RELOAD[readAddress(SCREENS).name]?.(); };
+async function catchUp() {
+  await freshStages();
+  await Promise.all([RELOAD[readAddress(SCREENS).name]?.(),
+    document.querySelector('dialog[open] .lead-meetings')?.refresh(), document.querySelector('dialog[open] .lead-tasks')?.refresh()]);
+}
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
 current.refreshLate = async () => { if (readAddress(SCREENS).name === 'trash') await freshStages(); else await catchUp(); };
@@ -98,12 +107,12 @@ async function start() {
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
   });
   addEventListener('hashchange', async () => {
-    if (leaveBusiness && !leaveBusiness()) return;
-    leaveBusiness = null;
+    if (leaveSettings && !leaveSettings()) return;
+    leaveSettings = null;
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (['dashboard', 'client', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['dashboard', 'client', 'meetings', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });

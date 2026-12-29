@@ -2,6 +2,14 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 9. New client setup and meetings (December 29, 2026)
+- When a win makes a new client, their setup tasks appear once. The owner can edit the steps in **Settings > New client setup**. The button on Task list opens that section.
+- **Meetings** keeps calls and notes with each client or lead. Turn a promise into a task and open the meeting from the task. Agents can add meetings on this computer with `npm run crm`.
+- Full copies include meetings. Older copies start with no meetings.
+- History and Team refresh when someone else makes a change. Staff cannot see changes to the team, full copies or setup steps in History.
+
+Make a full copy and ask the owner before updating the database. Use `migrations/0005_meetings_and_setup.sql` and `src/changes.js`. Keep the owner's own changes and numbers as they are.
+
 ## 8. Agent teams and Automations (December 29, 2026)
 - Open a team to explore its flow, use the map to move around, or copy its command with Summon.
 - Automations lists scheduled and event-driven jobs. See docs/your-company-folder.md to add yours.
@@ -35,7 +43,7 @@ New: `public/stage-list.js` and `tests/stage-list.test.mjs`.
 Changed: `src/api.js`, `data.js`, `fields.js`, `public/app.js`, `board.js`, `client.js`, `form.js`, `settings.js`, `stages.js`, `styles.css`, `tests/database.test.mjs`, `START-HERE.md`, `docs/changing-the-app.md` and `docs/how-its-built.md`.
 
 ## 3. A task list, for people and agents (December 29, 2026)
-- **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
+- **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. **My tasks** is the ones with your name on them.
 - Each task says who has it, like "Claude's on it" or "Needs Sam".
 - Ask your agent to "work through the open tasks". It takes one, does it, and hands you anything it's stuck on. Only on the copy on your own computer.
 - What a client's plan owes each month is still under This month, and its counts don't change.

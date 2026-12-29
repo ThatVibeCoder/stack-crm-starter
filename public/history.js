@@ -1,8 +1,8 @@
-import { button, day, el, heading, moment } from './ui.js';
+import { button, day, el, handsOff, heading, keepFocus, moment } from './ui.js';
 import { get } from './server.js';
 
 const LABELS = {
-  color: 'Color', name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
+  steps: 'Setup steps', color: 'Color', name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
   start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
   plan: 'Plan', looked_after: 'Looked after by', end_date: 'End date', work: 'Each month',
   person: 'Who has it', priority: 'Priority', due_date: 'Due', linked_to: 'For',
@@ -12,6 +12,21 @@ const say = (key, value) => (value === null || value === undefined || value === 
 
 export async function historyScreen(main) {
   main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
+}
+
+let asked = 0;
+export async function reload() {
+  const box = document.querySelector('.screen.history .history')?.parentElement;
+  if (!box) return;
+  const mine = ++asked;
+  while (box.isConnected && mine === asked) {
+    const fresh = historyList(null, box.wanted);
+    if (!await fresh.loaded) throw new Error("History couldn't update. Try again in a moment.");
+    await handsOff();
+    if (box.wanted !== fresh.wanted) continue; // Show older was pressed during the refresh
+    if (box.isConnected && mine === asked) keepFocus(box.parentElement, () => box.replaceWith(fresh));
+    return;
+  }
 }
 
 // `only` is the records to show, such as one lead, or a client and all of their leads. Leave it out for everything.
@@ -73,8 +88,10 @@ function row(item, short) {
 
 export function sentence({ action, record_type: type, record_name: name }, short) {
   if (short) return action;
+  if (type === 'setup') return 'changed the setup steps for new clients';
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle
+  if (type === 'meeting' && action.startsWith('had ')) return `${action} the meeting ${name}`;
   if (type === 'to-do' && action.startsWith('had ')) return `${action} the task ${name}`; // an agent did it: "had Claude finish the task ..."
   return [verb, type === 'to-do' ? 'task' : type, name, ...rest].join(' ');
 }

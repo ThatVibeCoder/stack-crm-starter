@@ -61,7 +61,7 @@ export function createApp(login) {
 
 function refuse(error, isApi) {
   const known = error instanceof Refusal;
-  if (!known) console.error('Unexpected error:', error?.stack ?? error);
+  if (!known) console.error('Unexpected error:', error?.code ?? 'no code');
   const status = known ? error.status : 500;
   const message = known ? error.message : 'Something went wrong on our side. Nothing was saved.';
   if (isApi) return Response.json({ error: message, ...error.extra }, { status });

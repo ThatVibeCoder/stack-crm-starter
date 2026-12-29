@@ -1,4 +1,4 @@
-// Settings: who you are, and for the owner, the lead stages and what this copy is connected to.
+// Settings: who you are, and for the owner, business details, lead stages, setup steps and connections.
 // Staff don't get the owner's part from the server either: see lastFullCopy() in src/data.js.
 import { button, el, moment, toast } from './ui.js';
 import { get, patch } from './server.js';
@@ -52,6 +52,7 @@ const sections = {
   you: ['You', 'user', 'Your sign-in and access to this business.'],
   business: ['Business', 'team', 'Choose the name and color your team sees on this copy.'],
   stages: ['Lead stages', 'leads'],
+  setup: ['New client setup', 'todo', 'When a win creates a new client, these steps go on the task list once. Leave this blank to turn them off. Existing tasks stay as they are.'],
   connections: ['Connections', 'route', 'Check how this copy stores data and who can open it.'],
   agents: ['Agent teams', 'agents', 'See where the team list comes from.'],
   backups: ['Backups', 'shield', 'Keep a private copy of your work.'],
@@ -90,13 +91,49 @@ function business(me) {
     finally { save.disabled = name.disabled = color.disabled = false; }
   } }, el('label', {}, 'Business name', name),
   el('label', {}, 'Business color', el('span', { class: 'actions' }, sample, color)), save);
+  form.dirty = () => name.value !== was.name || color.value !== was.color;
+  form.refresh = () => {
+    if (save.disabled || form.dirty() || was === me.account) return;
+    was = me.account;
+    name.value = was.name;
+    color.value = was.color;
+    preview();
+  };
   return el('div', { class: 'business-editor' }, form,
     el('div', { class: 'panel' }, el('h3', {}, 'Menu preview'),
       el('div', { class: me.copy === 'real' ? 'preview-name' : 'preview-name not-real' }, badge, label),
       el('p', { class: 'quiet' }, 'Your team will see the new name and color after you save.')));
 }
 
-export const reload = drawStages;
+function setupEditor(saved) {
+  const steps = el('textarea', { rows: 8, value: saved.steps });
+  const save = el('button', { type: 'submit', class: 'main' }, 'Save');
+  const form = el('form', { class: 'list setup-form', onsubmit: async (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    steps.disabled = save.disabled = true;
+    try {
+      saved = await patch('/setup', { version: saved.version, steps: steps.value });
+      steps.value = saved.steps;
+      toast('Saved for new clients.');
+    } catch (error) { toast(error.message, true); }
+    finally { steps.disabled = save.disabled = false; }
+  } }, el('label', {}, 'Setup steps (one per line)', steps), save);
+  form.dirty = () => steps.value !== saved.steps;
+  form.refresh = async () => {
+    const latest = await get('/setup');
+    if (!steps.disabled && !form.dirty() && latest.version > saved.version) {
+      saved = latest;
+      steps.value = saved.steps;
+    }
+  };
+  return form;
+}
+
+export function reload() {
+  const panel = document.querySelector('.settings-panel');
+  return panel?.refresh ? panel.refresh() : drawStages();
+}
 
 export async function settingsScreen(main, me, view, back) {
   const owner = me.role === 'owner';
@@ -121,6 +158,12 @@ export async function settingsScreen(main, me, view, back) {
       row('Role', owner ? 'Owner' : 'Staff'), el('div', { class: 'row still' }, el('a', { href: me.sign_out }, signOutLabel(me)))));
     return;
   }
+  if (key === 'setup') {
+    const form = setupEditor(await get('/setup'));
+    panel.append(form);
+    panel.refresh = form.refresh;
+    return;
+  }
   if (key === 'business') {
     const fresh = await get('/me');
     if (!panel.isConnected) return;
@@ -128,12 +171,20 @@ export async function settingsScreen(main, me, view, back) {
     me.account = fresh.account;
     showBusiness(me);
     panel.append(business(me));
+    panel.refresh = panel.querySelector('.business-form').refresh;
     return;
   }
   const list = el('div', { class: 'list', 'aria-live': 'polite' });
+  let checks = 0;
+  const refresh = async () => {
+    const mine = ++checks;
+    const found = await get('/connections');
+    if (mine === checks) list.replaceChildren(...rows(found, key));
+  };
+  if (key === 'backups') panel.refresh = refresh;
   const check = async () => {
     list.replaceChildren(el('p', { class: 'empty' }, 'Checking...'));
-    try { list.replaceChildren(...rows(await get('/connections'), key)); }
+    try { await refresh(); }
     catch (error) { list.replaceChildren(el('p', { class: 'empty' }, error.message)); }
   };
   const retry = button('Check again', check);

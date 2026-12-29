@@ -217,6 +217,25 @@ tr.repeat, tr.problem { color: var(--quiet); }
 .next-up p { margin: 0; }
 .next-up ol:not(:empty) + *, .next-up p ~ button { margin-top: 12px; }
 .step { display: flex; flex-direction: column; flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.meetings > .list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(350px, 30%)), 1fr)); gap: 16px;
+  border: 0; background: none; overflow: visible;
+}
+.meetings .meeting {
+  display: flex; flex-direction: column; min-width: 0; padding: 20px; gap: 8px;
+  border: 1px solid var(--line); background: var(--card); border-radius: 12px;
+}
+.meetings .meeting > strong { font-size: 18px; }
+.meetings .meeting > button { align-self: start; margin-top: auto; }
+.meetings .meeting > p { margin: 0 0 8px; max-width: 75ch; }
+.meeting .actions { justify-content: space-between; }
+.meeting .actions span { min-width: 0; }
+.meeting { padding: 14px 16px; overflow-wrap: anywhere; }
+.meeting + .meeting { border-top: 1px solid var(--line); }
+.meeting p, .meeting .actions { margin: 8px 0; }
+.meeting > button, .lead-meetings button { margin-top: 8px; }
+.meeting button { min-height: 44px; }
+.lead-meetings .list, [aria-label="Meetings"] .list { margin-top: 12px; }
 .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; gap: 8px; }
 dl > div { display: grid; grid-template-columns: 84px 1fr; gap: 12px; }
@@ -579,11 +598,12 @@ main:has(.settings-menu) { padding: 0; }
 .business-editor h3 { margin: 0 0 14px; font-size: 16px; }
 .preview-name { display: flex; align-items: center; gap: 10px; background: var(--side); color: white; padding: 14px; border-radius: 8px; margin-bottom: 16px; }
 .preview-name strong { overflow-wrap: anywhere; }
-.business-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 24px; }
-.business-form label { display: grid; gap: 6px; font-weight: 600; }
+.setup-form { max-width: 760px; }
+:is(.business-form, .setup-form) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 24px; }
+:is(.business-form, .setup-form) label { display: grid; gap: 6px; font-weight: 600; }
 .business-form :is(input,select) { font-weight: 400; min-height: 44px; }
 .business-form select { width: min(220px, 75%); }
-.business-form button { justify-self: start; min-height: 44px; }
+:is(.business-form, .setup-form) button { justify-self: start; min-height: 44px; }
 .business-dot { width: 24px; height: 24px; border-radius: 50%; }
 @media (max-width: 760px) {
   .screen.settings { display: block; }
