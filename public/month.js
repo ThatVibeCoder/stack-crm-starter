@@ -59,7 +59,7 @@ function draw() {
       isOwner ? button('Make a plan', () => plansDialog([], again, true), 'main') : el('p', { class: 'quiet' }, 'The owner makes the plans.'))]
       : !clients.length ? [el('p', { class: 'empty' }, 'No clients yet. Add one, and put them on a plan.')]
         : [mine.length > 0 && el('h2', { class: 'whose' }, 'Your clients'), mine.length > 0 && list(mine), mine.length > 0 && rest.length > 0 && el('h2', { class: 'whose' }, "Everyone else's"), rest.length > 0 && list(rest),
-          el('p', { class: 'quiet key' }, "The dark line is where an even pace would be today. Red means work is left from an earlier month, or the month is almost over and it's under that line.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never red.')].filter(Boolean));
+          el('p', { class: 'quiet key' }, "The dark line is where an even pace through their plan would be today. Red means work is left from an earlier month, or the month is almost over and it's under that line.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never red.')].filter(Boolean));
 }
 
 const again = () => reload();
@@ -70,6 +70,7 @@ const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
 function look(client) {
   if (client.state === 'under pace') return ['', `${client.month.under} under pace`];
   if (client.state === 'not started') return ['', `Starts ${short(client.start_date)}`];
+  if (client.state === 'not opened') return ['', 'Starts tomorrow']; // someone further east has already started it
   if (client.state === 'not set up') return ['', client.plan ? 'No start date' : 'No plan yet'];
   return { behind: ['late', 'Behind'], 'all done': ['good', 'All done'] }[client.state] ?? ['', client.state[0].toUpperCase() + client.state.slice(1)];
 }
@@ -100,7 +101,7 @@ function bar(month) {
   const fill = el('div', { class: 'fill' });
   const mark = month.kind === 'full' && month.done < month.owed && el('i', {});
   fill.style.width = `${(100 * month.done) / month.owed}%`;
-  if (mark) mark.style.left = `${(100 * month.due) / month.owed}%`;
+  if (mark) mark.style.left = `${(100 * month.even_pace) / month.owed}%`;
   return el('div', { class: 'track', 'aria-hidden': 'true' }, fill, mark);
 }
 
@@ -118,7 +119,7 @@ function inside(client) {
     old.length > 0 && el('h3', {}, 'From an earlier month'),
     old.length > 0 && el('ul', {}, old.map((task) => line(client, task))),
     !takesWork && !old.length && el('p', { class: 'quiet' }, client.state === 'paused' ? 'Nothing is owed while they are paused.'
-      : client.state === 'not started' ? 'Their tasks show up here on their first day.'
+      : client.state === 'not opened' ? 'Their next month starts tomorrow.' : client.state === 'not started' ? 'Their tasks show up here on their first day.'
         : client.state === 'ended' ? `Their last day was ${short(client.end_date)}.` : client.plan ? 'Add the date they started, and their tasks show up here.' : 'Put them on a plan, and their tasks show up here.'),
     el('div', { class: 'actions' },
       takesWork && button('Add tasks', () => addDialog(client)),

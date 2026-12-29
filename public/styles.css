@@ -152,7 +152,7 @@ dialog::backdrop { background: rgb(28 37 54 / .4); }
 .form-end.stay { position: sticky; bottom: 0; margin: 14px -22px 0; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--line); }
 .push { flex: 1; }
 .warning { background: var(--bad-pale); border: 1px solid #ecc9c6; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; overflow-wrap: anywhere; }
-.warning p { margin: 6px 0 0; } .warning ul { margin: 2px 0 10px; padding-left: 20px; }
+.warning p { margin: 6px 0 0; } .warning p + .actions { margin-top: 10px; } .warning ul { margin: 2px 0 10px; padding-left: 20px; }
 .preview { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 input[type=file] { margin-bottom: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }

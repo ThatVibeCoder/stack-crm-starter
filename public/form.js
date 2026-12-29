@@ -95,8 +95,20 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
   // If they closed this form and opened another while it was saving, leave the other one alone.
   const close = () => { if (form.isConnected) closeDialog(); };
 
+  // Pausing takes the month they are in out of the count, even if they are unpaused a minute later. So it asks.
+  let mayPause = false;
+  const pausing = () => table === 'clients' && !isNew && record.plan_id && base.status === 'Active' && changes().status === 'Paused' && !mayPause;
+  function askToPause() {
+    warning.replaceChildren(el('strong', {}, `Pause ${record.name}?`), el('p', {}, 'This month will stop counting, so it can\'t show as behind, even if you switch them back. Months after it owe nothing until they are active again.'),
+      el('div', { class: 'actions' }, button('Pause them', async () => { mayPause = true; try { await save(); } finally { mayPause = false; } }), button('Keep them active', () => { inputs.status.value = 'Active'; warning.hidden = true; inputs.status.focus(); })));
+    warning.hidden = false;
+    warning.scrollIntoView({ block: 'nearest' });
+    warning.querySelector('button').focus({ preventScroll: true });
+  }
+
   async function save(retry = true) {
     warning.hidden = true;
+    if (pausing()) { askToPause(); return; }
     const before = base;
     try {
       const saved = isNew

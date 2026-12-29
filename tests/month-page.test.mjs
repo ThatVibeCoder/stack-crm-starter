@@ -163,9 +163,26 @@ test('editing a client never loses their plan, even when the list of plans can\'
   await page.locator('#field-plan_id option', { hasText: "Couldn't load the list" }).waitFor({ state: 'attached' });
   await page.getByLabel('Phone').fill('555-0199');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('555-0199').waitFor();
+  await page.getByRole('link', { name: '555-0199' }).waitFor();
   const saved = (await api(page, 'GET', '/clients')).find((one) => one.id === 'late');
   assert.deepEqual([saved.plan_id, saved.looked_after_by], ['plan-old', 'team-olive']);
+});
+
+test('pausing someone on a plan asks first, and says the month stops counting', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Tina Today');
+  await box(page, 'Blog 1').check();
+  await row(page, 'Tina Today').getByText('1 of 3 done').waitFor();
+  const pause = async () => { await page.getByRole('button', { name: 'Plan and dates' }).click(); await page.getByLabel('Status').selectOption('Paused'); await page.getByRole('button', { name: 'Save' }).click(); await page.getByText('This month will stop counting').waitFor(); };
+  await pause();
+  await page.getByRole('button', { name: 'Keep them active' }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await state(page, 'Tina Today'), 'On pace', 'nothing was saved');
+  await pause();
+  await page.getByRole('button', { name: 'Pause them' }).click();
+  await row(page, 'Tina Today').locator('.state', { hasText: 'Paused' }).waitFor();
+  assert.deepEqual(page.errors, []);
 });
 
 test('on a phone everything fits, opens and ticks', { skip }, async () => {
