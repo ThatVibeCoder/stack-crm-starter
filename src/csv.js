@@ -16,6 +16,8 @@ const HEADINGS = {
   status: ['status'],
   start_date: ['start date', 'start', 'started'],
   renewal_date: ['renewal date', 'renewal', 'renews'],
+  next_step: ['next step', 'next action'],
+  next_step_date: ['next step date', 'next action date', 'follow up date', 'follow-up date'],
   staff_notes: ['staff notes', 'notes', 'note', 'comments'],
 };
 
@@ -63,7 +65,7 @@ export function readClients(source) {
     if (client.status !== undefined) {
       client.status = STATUSES.find((s) => s.toLowerCase() === client.status.toLowerCase()) ?? (client.status || 'Active');
     }
-    for (const field of ['start_date', 'renewal_date']) if (client[field]) client[field] = usDate(client[field]);
+    for (const field of ['start_date', 'renewal_date', 'next_step_date']) if (client[field]) client[field] = usDate(client[field]);
     try {
       if (line.length > heads.length && line.slice(heads.length).some((v) => v.trim())) throw new Refusal(400, 'This row has more columns than the first row.');
       return { row: index + 1, client: Object.fromEntries(Object.entries(client).map(([k, v]) => [k, CLIENT[k](v)])) };

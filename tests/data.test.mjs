@@ -178,3 +178,122 @@ test('back to Won with the client in Trash says so, and makes no second client',
 test('import refuses text that is already damaged', async () => {
   assert.equal((await owner.post('/import/preview', { csv: 'Name\nRen\ufffde' })).status, 400);
 });
+
+test('a client has a next step too: added, edited with the version check, in the history, and back from Trash', async () => {
+  const added = (await staff.post('/clients', { name: 'Step Client', next_step: ' Send the plan ', next_step_date: '2027-03-01' })).body;
+  assert.deepEqual([added.next_step, added.next_step_date], ['Send the plan', '2027-03-01']);
+  assert.deepEqual([(await client('client-1')).next_step, (await client('client-1')).next_step_date], ['', ''], 'everyone from before has none');
+  assert.equal((await staff.patch(`/clients/${added.id}`, { version: 1, changes: { next_step_date: '2027-02-30' } })).status, 400);
+  assert.equal((await staff.patch(`/clients/${added.id}`, { version: 1, changes: { next_step: 'Call' } })).body.version, 2);
+  const late = await owner.patch(`/clients/${added.id}`, { version: 1, changes: { next_step: 'Late' } });
+  assert.deepEqual([late.status, late.body.current.next_step], [409, 'Call']);
+  const [line] = await past('client', added.id);
+  assert.deepEqual([line.action, line.before, line.after], ['changed', { next_step: 'Send the plan' }, { next_step: 'Call' }]);
+  await staff.post(`/clients/${added.id}/trash`, { version: 2 });
+  const back = (await staff.post(`/clients/${added.id}/restore`, { version: 3 })).body;
+  assert.deepEqual([back.next_step, back.next_step_date], ['Call', '2027-03-01']);
+});
+
+test('finishing a step, on a lead and on a client: its own line in the history, and the next one in the same save', async () => {
+  for (const [table, type, id] of [['leads', 'lead', 'lead-1'], ['clients', 'client', 'client-1']]) {
+    const finish = (body, who = staff) => who.post(`/${table}/${id}/finish-step`, body);
+    const [step, blank] = [{ next_step: 'Call', next_step_date: '2027-03-01' }, { next_step: '', next_step_date: '' }];
+    let { version } = (await staff.patch(`/${table}/${id}`, { version: 1, changes: step })).body;
+
+    const planned = await finish({ version, next_step: 'Send it', next_step_date: '2027-04-01' });
+    assert.equal(planned.status, 200, JSON.stringify(planned.body));
+    assert.deepEqual([planned.body.id, planned.body.next_step, planned.body.next_step_date, planned.body.version, planned.body.account_id], [id, 'Send it', '2027-04-01', version + 1, undefined]);
+    let [line] = await past(type, id);
+    assert.deepEqual([line.action, line.actor_name, line.before, line.after], ['finished', 'Sam Staff', step, { next_step: 'Send it', next_step_date: '2027-04-01' }]);
+
+    // An old screen gets the record as it is now, so it can tell a moved card from a changed step.
+    const lines = (await past(type, id)).length;
+    const old = await finish({ version }, owner);
+    assert.deepEqual([old.status, old.body.current.id, old.body.current.next_step, old.body.current.version], [409, id, 'Send it', version + 1]);
+    assert.equal((await finish({})).status, 400, 'the version is required');
+    for (const bad of [{ next_step_date: 'soon' }, { next_step: 5 }, { name: 'Sneaky' }, { stage_id: 'stage-won' }]) assert.equal((await finish({ version: version + 1, ...bad })).status, 400, JSON.stringify(bad));
+    assert.equal((await past(type, id)).length, lines, 'refusing leaves no line');
+
+    // Only a date, no words: that is a step too. Planning nothing leaves none.
+    ({ version } = (await staff.patch(`/${table}/${id}`, { version: version + 1, changes: { next_step: '' } })).body);
+    const done = await finish({ version });
+    assert.deepEqual([done.status, done.body.next_step, done.body.next_step_date], [200, '', '']);
+    [line] = await past(type, id);
+    assert.deepEqual([line.action, line.before, line.after], ['finished', { next_step: '', next_step_date: '2027-04-01' }, blank]);
+    const none = await finish({ version: version + 1 });
+    assert.deepEqual([none.status, /no next step to finish/.test(none.body.error)], [400, true]);
+
+    // Taking one away by hand is still an ordinary edit.
+    ({ version } = (await staff.patch(`/${table}/${id}`, { version: version + 1, changes: step })).body);
+    await staff.patch(`/${table}/${id}`, { version, changes: blank });
+    assert.equal((await past(type, id))[0].action, 'changed');
+  }
+});
+
+test('two people finish the same step at the same moment: it counts once', async () => {
+  await staff.patch('/leads/lead-1', { version: 1, changes: { next_step: 'Call' } });
+  const both = await Promise.all([owner, staff].map((who) => who.post('/leads/lead-1/finish-step', { version: 2 })));
+  assert.deepEqual(both.map((one) => one.status).sort(), [200, 409]);
+  assert.equal((await past('lead', 'lead-1')).filter((line) => line.action === 'finished').length, 1);
+});
+
+test('delete forever leaves no word of a finished or planned step anywhere', async () => {
+  for (const [table, id] of [['leads', 'lead-1'], ['clients', 'client-5']]) {
+    await staff.patch(`/${table}/${id}`, { version: 1, changes: { next_step: 'Secret first' } });
+    await staff.post(`/${table}/${id}/finish-step`, { version: 2, next_step: 'Secret second' });
+    assert.match(JSON.stringify((await app.db.query('SELECT * FROM activity')).rows), /Secret first.*Secret second/, 'it is there to begin with');
+    await staff.post(`/${table}/${id}/trash`, { version: 3 });
+    assert.equal((await owner.post(`/${table}/${id}/erase`, { version: 4 })).status, 200);
+    for (const place of ['activity', 'leads', 'clients']) assert.doesNotMatch(JSON.stringify((await app.db.query(`SELECT * FROM ${place}`)).rows), /Secret/, `${table} ${place}`);
+  }
+});
+
+test('import: the next step is optional, and an older spreadsheet without it still comes in', async () => {
+  const csv = 'Name,Next step,Next step date\nWith Step,Call them,3/1/2027\nBad Date,Call,soon';
+  const preview = (await owner.post('/import/preview', { csv })).body;
+  assert.deepEqual([preview.counts, preview.ignored], [{ new: 1, repeat: 0, problem: 1 }, []]);
+  assert.equal((await owner.post('/import', { csv, expected: 1 })).body.added, 1);
+  assert.equal((await owner.post('/import', { csv: 'Name,Email\nNo Step,nostep@example.com', expected: 1 })).body.added, 1);
+  const found = Object.fromEntries((await owner.get('/clients')).body.map((one) => [one.name, [one.next_step, one.next_step_date]]));
+  assert.deepEqual([found['With Step'], found['No Step']], [['Call them', '2027-03-01'], ['', '']]);
+});
+
+test('a lead can have a phone, and winning them carries it to the client, never over one the client already has', async () => {
+  const win = async (fields) => {
+    const { id } = (await staff.post('/leads', { name: 'Phone Lead', ...fields })).body;
+    const won = await staff.patch(`/leads/${id}`, { version: 1, changes: { stage_id: 'stage-won' } });
+    assert.equal(won.status, 200, JSON.stringify(won.body));
+    return { lead: won.body, client: await client(won.body.client_id) };
+  };
+  assert.equal((await staff.post('/leads', { name: 'Too long', phone: '5'.repeat(41) })).status, 400);
+  assert.equal((await lead('lead-1')).phone, '', 'everyone from before has none');
+
+  const fresh = await win({ email: 'phone@example.com', phone: ' 555-0301 ' });
+  assert.deepEqual([fresh.lead.phone, fresh.client.phone], ['555-0301', '555-0301']);
+
+  // The same person again, with another number: the client's own stays, and the client isn't touched at all.
+  const again = await win({ email: 'phone@example.com', phone: '555-0302' });
+  assert.deepEqual([again.client.id, again.client.phone, again.client.version], [fresh.client.id, '555-0301', 1]);
+
+  // A client who has no phone gets it, as an edit people can see, and an old screen then has to look again.
+  const bare = (await staff.post('/clients', { name: 'Bare', email: 'bare@example.com' })).body;
+  await win({ email: 'bare@example.com', phone: '555-0303' });
+  assert.deepEqual([(await client(bare.id)).phone, (await client(bare.id)).version], ['555-0303', 2]);
+  const [line] = await past('client', bare.id);
+  assert.deepEqual([line.action, line.before, line.after], ['changed', { phone: '' }, { phone: '555-0303' }]);
+  assert.equal((await staff.patch(`/clients/${bare.id}`, { version: 1, changes: { phone: '1' } })).status, 409);
+
+  // Won before, brought back, given a phone, and won again.
+  const { lead: first, client: theirs } = await win({ email: 'later@example.com' });
+  assert.equal(theirs.phone, '');
+  const back = (await staff.patch(`/leads/${first.id}`, { version: first.version, changes: { stage_id: 'stage-talking', phone: '555-0304' } })).body;
+  await staff.patch(`/leads/${first.id}`, { version: back.version, changes: { stage_id: 'stage-won' } });
+  assert.equal((await client(theirs.id)).phone, '555-0304');
+
+  // Won, with that client in Trash: nothing in Trash changes.
+  const { lead: gone, client: trashed } = await win({ email: 'gone@example.com' });
+  await staff.post(`/clients/${trashed.id}/trash`, { version: 1 });
+  const reopened = (await staff.patch(`/leads/${gone.id}`, { version: gone.version, changes: { stage_id: 'stage-talking', phone: '555-0305' } })).body;
+  assert.equal((await staff.patch(`/leads/${gone.id}`, { version: reopened.version, changes: { stage_id: 'stage-won' } })).body.client_in_trash.id, trashed.id);
+  assert.equal((await owner.get('/trash')).body.items.find((one) => one.id === trashed.id).phone, '');
+});

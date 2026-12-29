@@ -36,6 +36,7 @@ test('one business can never see or touch another', async () => {
   const body = { version: 1, changes: { name: 'Taken' } };
   assert.equal((await app.owner.patch('/clients/other-client', body)).status, 404);
   assert.equal((await app.owner.patch('/leads/other-lead', body)).status, 404);
+  for (const path of ['/clients/other-client', '/leads/other-lead']) assert.equal((await app.owner.post(`${path}/finish-step`, { version: 1 })).status, 404);
   assert.equal((await app.owner.patch('/team/team-zed', { version: 1, changes: { active: false } })).status, 404);
   for (const act of ['trash', 'restore', 'erase']) for (const id of ['other-client', 'other-trashed']) assert.equal((await app.owner.post(`/clients/${id}/${act}`, { version: 1 })).status, 404);
   const theirs = [1, 2, 3].map((version) => ({ type: 'clients', id: 'other-trashed', version }));
@@ -55,7 +56,9 @@ test('the browser cannot choose the account, or any field that is not on the lis
 test('only data.js talks to the database', () => {
   for (const name of readdirSync(`${ROOT}src`)) {
     const code = readFileSync(`${ROOT}src/${name}`, 'utf8');
-    if (name !== 'data.js') assert.doesNotMatch(code, /[`'"]\s*(select|insert|update|delete)\s/i, name);
+    // An owner's own list may name a statement word for word, but it is only a list: nothing in it can run.
+    if (name === 'own-changes.js') assert.doesNotMatch(code, /^\s*import\b|import\(|=>|\bfunction\b/m, name);
+    else if (name !== 'data.js') assert.doesNotMatch(code, /[`'"]\s*(select|insert|update|delete)\s/i, name);
     const uses = code.match(/env\.DATABASE_URL/g)?.length ?? 0;
     assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DATABASE_URL`);
     assert.equal(/from 'pg'/.test(code), name === 'db.js', `${name} uses the database driver`);
@@ -69,7 +72,7 @@ test('notes are marked staff only in the database itself', async () => {
   for (const table of STAFF_ONLY.tables) assert.ok(tables.includes(table), table);
   const clientColumns = await columns('clients');
   for (const name of STAFF_ONLY.clientColumns) assert.ok(clientColumns.includes(name), name);
-  assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
+  assert.ok(STAFF_ONLY.clientColumns.includes('staff_notes') && STAFF_ONLY.clientColumns.includes('next_step') && STAFF_ONLY.tables.includes('activity') && STAFF_ONLY.tables.includes('leads'));
 });
 
 test('every table is closed to anyone but the app', async () => {
@@ -103,8 +106,8 @@ test('practice and real are separate, and nothing is open by default', () => {
 });
 
 test('commands for the real copy stop when no person is typing', () => {
-  for (const job of ['db', 'owner', 'deploy']) {
-    const run = spawnSync(process.execPath, ['scripts/online.mjs', 'real', job, 'a@example.com', 'A', 'B'], { cwd: ROOT, input: 'yes, change the real one\n', encoding: 'utf8' });
+  for (const job of ['db', 'owner', 'deploy', 'new-address']) {
+    const run = spawnSync(process.execPath, ['scripts/online.mjs', 'real', job, ...(job === 'owner' ? ['a@example.com', 'A', 'B'] : [])], { cwd: ROOT, input: 'yes, change the real one\n', encoding: 'utf8' });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /only be changed by the owner/);
   }
@@ -114,12 +117,12 @@ test('commands for the real copy stop when no person is typing', () => {
 function checkNumbers(names) {
   const own = names.filter((name) => /^9\d{3}_[a-z0-9_]+\.sql$/.test(name) && !name.startsWith('9000'));
   names.filter((name) => !own.includes(name)).forEach((name, i) => assert.match(name, new RegExp(`^${String(i + 1).padStart(4, '0')}_[a-z0-9_]+\\.sql$`),
-    `migrations/${name}: is this your own change? Number it from 9001, like 9001_own_last_call.sql. The template's own go 0001, 0002 and so on, with none missing.`));
+    `migrations/${name}: is this your own change? Number it from 9001, like 9001_own_zz_last_call.sql. The template's own go 0001, 0002 and so on, with none missing.`));
   own.forEach((name, i) => assert.notEqual(name.slice(0, 4), own[i - 1]?.slice(0, 4), `migrations/${name}: that number is used twice. Give it the next one.`));
 }
 test('database changes are numbered files in order, and an owner\'s own start at 9001', () => {
   checkNumbers(migrationFiles());
-  for (const good of [['0001_a.sql', '9001_own.sql'], ['0001_a.sql', '0002_b.sql', '9001_own.sql', '9004_own_b.sql']]) checkNumbers(good);
+  for (const good of [['0001_a.sql', '9001_own.sql'], ['0001_a.sql', '0002_b.sql', '9001_own.sql', '9004_own_zz_b.sql']]) checkNumbers(good);
   for (const bad of [['0001_a.sql', '0003_b.sql'], ['0002_a.sql'], ['0001_a.sql', '0001_b.sql'], ['0001_a.sql', '0500_own.sql'], ['0001_a.sql', '9000_own.sql'], ['0001_a.sql', '10001_own.sql']]) {
     assert.throws(() => checkNumbers(bad), /Number it from 9001/, bad.join());
   }
@@ -132,7 +135,7 @@ test('no keys, .env files or strange packages', () => {
     ? spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').filter((name) => existsSync(ROOT + name))
     : readdirSync(ROOT, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
       .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
-      .filter((name) => !/^(node_modules|\.wrangler|\.tmp|backups)\//.test(name));
+      .filter((name) => !/^(node_modules|\.wrangler|\.tmp|\.online|backups)\//.test(name));
   assert.ok(files.length > 20);
   assert.deepEqual(files.filter((name) => /(^|\/)\.(env|dev\.vars)/.test(name)), []);
   for (const name of files.filter((f) => f !== 'package-lock.json')) {
@@ -151,10 +154,10 @@ test("Claude's block list covers the real copy, with both of Cloudflare's tools"
   const blocked = (command) => rules.some((rule) => rule.test(command));
   for (const command of ['cf deploy', 'cf d1 query 2222 --sql="DROP TABLE clients"', 'cf d1 migrations apply 2222', 'cf d1 time-travel restore 2222', 'cloudflare deploy',
     'npx cf deploy', 'npx cf@latest d1 query 2222', 'npx --yes cf d1 list', 'npm exec cf deploy', 'npm exec -- cf deploy', './node_modules/.bin/cf deploy',
-    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
+    'npx wrangler deploy --env real', 'npx wrangler deploy -e real', 'npx wrangler d1 execute client-board-real --remote', 'npm run real:deploy', 'node scripts/online.mjs real db', 'npm run practice:deploy', 'npm run practice:new-address', 'node scripts/online.mjs practice new-address', 'npm run real:new-address', 'node scripts/online.mjs practice deploy', 'CLOUDFLARE_ENV=real npx wrangler deploy']) {
     assert.ok(blocked(command), command);
   }
-  for (const command of ['npm start', 'npm test', 'npm run practice:deploy', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);
+  for (const command of ['npm start', 'npm test', 'npm run practice:db', 'npx wrangler whoami', 'git commit -m "Tidy the Cloudflare notes"', 'git status']) assert.ok(!blocked(command), command);
 });
 
 test("problems from Cloudflare's tool come out in plain words", () => {

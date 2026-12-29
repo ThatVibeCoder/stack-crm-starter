@@ -9,10 +9,12 @@ const ROUTES = [
   ['GET', '/api/clients', ({ data }) => data.listClients()],
   ['POST', '/api/clients', ({ data, body }) => data.addClient(body)],
   ['PATCH', '/api/clients/:id', ({ data, id, body }) => data.saveClient(id, body)],
+  ['POST', '/api/clients/:id/finish-step', ({ data, id, body }) => data.finishStep('clients', id, body)],
 
   ['GET', '/api/leads', ({ data }) => data.listLeads()],
   ['POST', '/api/leads', ({ data, body }) => data.addLead(body)],
   ['PATCH', '/api/leads/:id', ({ data, id, body }) => data.saveLead(id, body)],
+  ['POST', '/api/leads/:id/finish-step', ({ data, id, body }) => data.finishStep('leads', id, body)],
 
   ['GET', '/api/trash', ({ data }) => data.listTrash()],
   ['POST', '/api/trash/empty', ({ data, body }) => data.emptyTrash(body)],

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
-import { PORT, base, newWindow, open, skip, startApp, stopApp } from './browser.mjs';
+import { base, newWindow, open, otherPort, skip, startApp, stopApp } from './browser.mjs';
 
 before(() => startApp({ portTaken: true })); // ours must move over and open itself
 after(stopApp);
@@ -29,7 +29,8 @@ test('nobody gets in without signing in', { skip }, async () => {
 });
 
 test('npm start moves over when another app has the port', { skip }, async () => {
-  assert.notEqual(new URL(base).port, String(PORT));
+  assert.equal(await (await fetch(`http://127.0.0.1:${otherPort}`)).text(), 'another app');
+  assert.notEqual(new URL(base).port, String(otherPort));
   assert.equal(new URL(base).hostname, '127.0.0.1');
   assert.match(await (await fetch(`${base}/made-up-login`)).text(), /Who are you today/);
 });
@@ -148,6 +149,56 @@ test('import reads accents from an older Windows file, and refuses a damaged one
   await choose(Buffer.from('Name,Email\r\nRen\ufffde,renee@example.com\r\n', 'utf8'));
   await page.getByText("can't be read safely").waitFor();
   assert.equal(await page.getByRole('button', { name: /^Add \d/ }).count(), 0);
+});
+
+test('a very full Trash is emptied in groups, leads first, and says how far it got if it stops', { skip }, async () => {
+  const page = await open('owner');
+  const items = Array.from({ length: 2_100 }, (_, i) => ({ type: i % 2 ? 'leads' : 'clients', id: crypto.randomUUID(), version: 2, name: `Gone ${i}`, stage_id: 'stage-new', deleted_by: 'Sam Staff', deleted_at: '2026-12-01T15:00:00.000Z' }));
+  let sent = [];
+  let stopAt = 1;
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { items } }));
+  await page.route('**/api/trash/empty', (route) => {
+    if (sent.length === stopAt) return route.abort();
+    const body = route.request().postData();
+    assert.ok(JSON.parse(body).items.length <= 2000 && body.length < 1_500_000, 'the server refuses anything too big');
+    sent.push(JSON.parse(body).items);
+    return route.fulfill({ json: { erased: sent.at(-1).length - 1, left: 1 } });
+  });
+  await page.goto(`${base}/#trash`);
+  await page.getByRole('button', { name: 'Empty Trash' }).click();
+  const yes = page.locator('dialog').getByRole('button', { name: 'Delete forever' });
+  await yes.click();
+  await page.getByText(/Deleted 1999 forever, then it stopped\. Couldn't reach the app.*Try again to delete the rest/).waitFor();
+  sent = [];
+  stopAt = -1;
+  await yes.click();
+  await page.getByText(/^Deleted \d+ forever\. \d+ stayed/).waitFor();
+  const all = sent.flat();
+  assert.deepEqual(all.map((item) => item.id).sort(), items.map((item) => item.id).sort());
+  // Erasing a client changes the leads linked to it, so those leads have to be gone by then.
+  assert.ok(all.findLastIndex((item) => item.type === 'leads') < all.findIndex((item) => item.type === 'clients'));
+});
+
+test('Delete forever says that records in the owner\'s own tables go along, only when they do', { skip }, async () => {
+  const page = await open('owner');
+  const items = [['clients', 'Cleo Client'], ['leads', 'Lee Lead']].map(([type, name]) => ({ type, id: name, version: 2, name, stage_id: 'stage-new', deleted_by: 'Sam Staff', deleted_at: '2026-12-01T15:00:00.000Z' }));
+  const warning = /This also deletes their records in tables you added\./;
+  let takesAlong;
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { items, takesAlong } }));
+  for (const [along, expected] of [[[], [false, false, false]], [['clients'], [true, false, true]], [['clients', 'leads'], [true, true, true]]]) {
+    takesAlong = along;
+    await page.goto(`${base}/#history`);
+    await page.goto(`${base}/#trash`);
+    const says = async (button) => {
+      await button.click();
+      const text = await page.locator('dialog[open]').textContent();
+      assert.match(text, /can't be undone/);
+      await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+      return warning.test(text);
+    };
+    const one = (name) => page.locator('.row', { hasText: name }).getByRole('button', { name: 'Delete forever' });
+    assert.deepEqual([await says(one('Cleo Client')), await says(one('Lee Lead')), await says(page.getByRole('button', { name: 'Empty Trash' }))], expected, along.join());
+  }
 });
 
 test('back to Won with the client in Trash: it offers to restore them', { skip }, async () => {

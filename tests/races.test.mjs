@@ -9,6 +9,7 @@ import { ROOT } from '../scripts/lib.mjs';
 import { copyOf, migrate } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
+import { TABLES } from '../src/fields.js';
 import { Refusal } from '../src/refusal.js';
 import { newDatabase } from './helpers.mjs';
 
@@ -28,7 +29,7 @@ before(async () => {
       throw new Error('That database is not empty. These tests wipe what they use, so give them a new, empty one.');
     }
     stop = async () => {
-      await db.query('DROP TABLE activity, leads, clients, stages, team, accounts, this_copy, schema_changes');
+      await db.query(`DROP TABLE ${TABLES.join(', ')}, this_copy, schema_changes`);
       await db.close();
     };
     await migrate(db, 'practice');
@@ -42,7 +43,7 @@ before(async () => {
 });
 // Every test starts with its own people and leads, so one that fails can't make the next ones fail too.
 beforeEach(async () => {
-  await db.query('TRUNCATE activity, leads, clients, stages, team, accounts');
+  await db.query(`TRUNCATE ${TABLES.join(', ')}`);
   await db.query(readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'));
   await db.query("INSERT INTO team (id, account_id, email, name, role, created_at, updated_at) VALUES ('team-uma', 'acct-demo', 'uma@example.com', 'Uma Two', 'owner', 'x', 'x')");
 });

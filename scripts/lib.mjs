@@ -69,10 +69,13 @@ export function neverShow(address) {
   }
 }
 export const neverShowWord = (word) => { if (word) pieces.add(word); };
+const hidden = (text) => [...pieces].sort((a, b) => b.length - a.length).reduce((safe, piece) => safe.replaceAll(piece, '(hidden)'),
+  text.replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)'));
 export function hideAddresses(text) {
-  let safe = String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
-  for (const piece of [...pieces].sort((a, b) => b.length - a.length)) safe = safe.replaceAll(piece, '(hidden)');
-  return safe;
+  const safe = hidden(String(text));
+  // JSON may also write any letter as \u and its number, and / as \/. Written the usual way again, is there something to hide?
+  const usual = safe.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16))).replaceAll('\\/', '/');
+  return hidden(usual) === usual ? safe : hidden(usual);
 }
 
 export function stopPlainly(error) {

@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord } from './lib.mjs';
 import { openDoor, stillRunning } from './one-at-a-time.mjs';
 
@@ -52,15 +52,15 @@ export async function askCloudflare(path, method = 'GET', body = undefined) {
 // Cancels a sign-in and deletes its folder, and says only what really happened.
 function cancel(home) {
   const signedIn = existsSync(join(home, '.wrangler', 'config', 'default.toml'));
-  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails if Cloudflare can't be reached
+  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails unless Cloudflare says yes (own-folder.mjs)
   try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); } catch { /* checked below */ }
   if (existsSync(home)) {
     console.error(`\nIMPORTANT: this publish's Cloudflare sign-in could not be deleted, and it may still work. Delete this folder yourself: ${home}`);
     process.exitCode = 1;
   } else if (told) console.log('The Cloudflare sign-in for this publish was deleted from this computer, and Cloudflare was told to cancel it.');
   else if (signedIn) {
-    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare could NOT be told to cancel it.
-To cancel it there too, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
+    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare did not confirm that it is cancelled.
+To be sure, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
   }
 }
 
@@ -104,10 +104,19 @@ export async function signIn(choose) {
   return undefined;
 }
 
-// Is the person's own sign-in on this computer too? Only looks whether the file is there, never inside it.
+// Is another sign-in on this computer, one that could change this app? Gives back what the person can do about it, or
+// nothing. Only looks whether the files are there, never inside them. The person signs out. We never do it for them.
 export function otherSignIn() {
   const { XDG_CONFIG_HOME: xdg, APPDATA: appData } = process.env;
   const places = [homedir(), xdg, join(homedir(), 'Library', 'Preferences'), join(homedir(), '.config'), join(appData ?? join(homedir(), 'AppData', 'Roaming'), 'xdg.config')];
-  return places.filter(Boolean).map((place) => join(place, '.wrangler', 'config'))
-    .some((place) => existsSync(place) && readdirSync(place).some((name) => /\.(toml|enc)$/.test(name)));
+  const files = (tool, kinds, where = places) => where.filter(Boolean).map((place) => join(place, tool, 'config')).filter((place) => existsSync(place))
+    .flatMap((place) => readdirSync(place).filter((name) => kinds.test(name)).map((name) => join(place, name)));
+  const wrangler = files('.wrangler', /\.(toml|enc)$/);
+  const cf = files('cloudflare', /\.(json|enc)$/, places.slice(1)); // Cloudflare's newer tool keeps its own, and never straight in the home folder
+  if (!wrangler.length && !cf.length) return undefined;
+  const names = [...new Set(wrangler.map((file) => parse(file).name))];
+  const commands = [...(names.includes('default') ? ['npx wrangler logout'] : []),
+    ...names.filter((name) => name !== 'default').map((name) => `npx wrangler auth delete ${name}`), ...(cf.length ? ['cf auth logout'] : [])];
+  return `Run ${commands.join(', and ')}, then try again. You'll sign in again next time another project needs it.
+If it still stops here after that, delete what is left yourself: ${[...wrangler, ...cf].join(', ')}`;
 }

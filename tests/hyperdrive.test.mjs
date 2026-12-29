@@ -18,6 +18,7 @@ const CERTIFICATE = '2458ce5a-0c35-4c7f-82c7-8e9487d3ff60';
 const folder = mkdtempSync(join(tmpdir(), 'client-board-hyperdrive-'));
 const temporary = join(folder, 'temporary');
 const [asked, commands] = [join(folder, 'asked.txt'), join(folder, 'commands.txt')];
+const live = join(folder, 'live.json'); // the bindings of each version that people are using now
 const older = certificate({ of: 'Made-up Older Signer' });
 const signer = certificate({ of: 'Made-up Signer' });
 let database, server;
@@ -44,14 +45,23 @@ before(async () => {
     if (args[0] === 'auth') console.log('{"type":"oauth","token":"publish-only"}');
     if (args[0] === 'logout') fs.rmSync(state, { force: true });
     if (args[0] === 'deploy' && process.env.FAIL) { console.error('[ERROR] No luck with deploy'); process.exit(1); }
-    if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
+    // Like the real one: a secret stays with the app until it's changed, and anything else is only what this publish names.
+    const now = fs.existsSync(${JSON.stringify(live)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(live)})).flat() : [];
+    const secret = { type: 'secret_text', name: 'DATABASE_URL' };
+    const save = (bindings) => fs.writeFileSync(${JSON.stringify(live)}, JSON.stringify([bindings]));
+    if (args[1] === 'put') save([...now.filter((one) => one.type === 'hyperdrive'), secret]);
+    if (args[0] === 'deploy') {
+      const named = args.includes('--config') ? JSON.parse(fs.readFileSync(args[args.indexOf('--config') + 1])).env.practice.hyperdrive : [];
+      save([...now.filter((one) => one.type === 'secret_text'), ...named.map(({ binding, id }) => ({ type: 'hyperdrive', name: binding, id }))]);
+      console.log('https://made-up.workers.dev');
+    }`);
   // Cloudflare itself: writes down each question, and answers in the shape its own API pages show.
   writeFileSync(join(folder, 'cloudflare.mjs'), `
     import dns from 'node:dns';
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
     dns.lookup = (host, options, done) => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4));
     const START = 'https://api.cloudflare.com/client/v4/accounts/account-one';
-    const { HAS = '[]', REFUSE, CHANGE } = process.env;
+    const { HAS = '[]', REFUSE, FULL, CHANGE, NEW = 'a-new-one' } = process.env;
     let binds = 0;
     globalThis.fetch = async (url, { method, headers, body } = {}) => {
       if (!String(url).startsWith(START)) return new Response('', { status: 401 });
@@ -60,21 +70,31 @@ before(async () => {
       appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ method, path, said, signedIn: headers.authorization === 'Bearer publish-only', checks: process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' }) + '\\n');
       const answer = (result) => Response.json({ success: true, errors: [], messages: [], result, ...(Array.isArray(result) && { result_info: { total_count: result.length } }) });
       if (REFUSE && path.startsWith(REFUSE)) return Response.json({ success: false, errors: [{ code: 2008, message: 'No luck with secret-word at ${HOST} for publish-only: ' + body + encodeURIComponent(said?.origin?.password ?? '') }], messages: [], result: null }, { status: 400 });
+      if (FULL && method === 'POST' && path === '/hyperdrive/configs') return Response.json({ success: false, errors: [{ code: 1, message: 'Too many' }], messages: [], result: null }, { status: 400 });
+      if (path.startsWith('/workers/scripts/')) {
+        if (!existsSync(${JSON.stringify(live)})) return Response.json({ success: false, errors: [{ code: 10007, message: 'This Worker does not exist on your account.' }] }, { status: 404 });
+        const versions = JSON.parse(readFileSync(${JSON.stringify(live)}, 'utf8'));
+        if (path.endsWith('/deployments')) return answer({ deployments: [{ versions: versions.map((_, i) => ({ version_id: String(i), percentage: 100 / versions.length })) }, { versions: [{ version_id: 'long-gone', percentage: 100 }] }] });
+        return answer({ resources: { bindings: versions[Number(path.split('/').at(-1))] } });
+      }
       if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS !== '[]' ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
       if (path === '/hyperdrive/mtls/bind') return answer({ mtls_certificate_id: said.mtls_certificate_id, binding_status: ++binds < 3 ? 'pending_deployment' : 'active' });
       if (method === 'GET') return answer(JSON.parse(HAS));
       if (method === 'DELETE') return answer(null);
       const { password, ...origin } = said.origin;
-      return answer({ ...said, id: 'a-new-one', origin, ...(CHANGE && JSON.parse(CHANGE)) });
+      return answer({ ...said, id: NEW, origin, ...(CHANGE && JSON.parse(CHANGE)) });
     };`);
 });
 after(async () => { server.close(); await database.close(); rmSync(folder, { recursive: true, force: true }); });
-beforeEach(() => { for (const file of [asked, commands]) rmSync(file, { force: true }); });
+beforeEach(() => { for (const file of [asked, commands, live, join(folder, '.online')]) rmSync(file, { recursive: true, force: true }); });
 
 const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []);
-async function publish(env = {}, address = `postgresql://postgres.ref:secret-word@${HOST}:${server.port}/postgres`) {
-  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLOUDFLARE_ACCOUNT_ID: _c, ...clean } = cleanEnv();
-  const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'cloudflare.mjs')).href, 'scripts/online.mjs', 'practice', 'deploy'], {
+const inUse = () => JSON.parse(readFileSync(live, 'utf8')).map((bindings) => bindings.find(({ name }) => name === 'HYPERDRIVE')?.id);
+// Runs one publish. What was asked and run before it is forgotten first. No address means nothing is pasted.
+async function publish(env = {}, address = `postgresql://postgres.ref:secret-word@${HOST}:${server.port}/postgres`, job = 'deploy') {
+  for (const file of [asked, commands]) rmSync(file, { force: true });
+  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLOUDFLARE_ACCOUNT_ID: _c, CLAUDECODE: _d, CODEX_THREAD_ID: _e, CLIENT_BOARD_ONLINE: _f, ...clean } = cleanEnv();
+  const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'cloudflare.mjs')).href, 'scripts/online.mjs', 'practice', job], {
     cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, PRACTICE_DATABASE_URL: address, WAIT_MS: '1', NO_OPEN: '1', TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; });
@@ -111,21 +131,102 @@ const changes = (questions) => questions.filter((one) => one.method !== 'GET' &&
 const OLDER = ['older', 'client-board-practice-20260101000000'];
 const LAST = ['last', 'client-board-practice-20260202000000'];
 
-test("publishing again makes a new Hyperdrive, and never changes one that's there", async () => {
-  const HAS = there(OLDER, LAST, ['by-hand', 'client-board-practice', { user: 'postgres.other' }], ['another-app', 'client-board-practice-two-20260101000000', { user: 'postgres.other' }]);
-  const { status, output, questions } = await publish({ HAS });
+const NOW = ['a-new-one', 'client-board-practice-20260303000000']; // what the first publish of a test made
+const FAILED = ['failed', 'client-board-practice-20260404000000']; // newer, but its publish failed
+const settled = async () => { const { status, output } = await publish(); assert.equal(status, 0, output); };
+
+test("publishing again with an address makes a new Hyperdrive, keeps the last one that worked, and never changes one that's there", async () => {
+  await settled();
+  const justMade = ['just-made', `client-board-practice-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`];
+  const HAS = there(OLDER, NOW, FAILED, justMade, ['by-hand', 'client-board-practice', { user: 'postgres.other' }], ['another-app', 'client-board-practice-two-20260101000000', { user: 'postgres.other' }]);
+  const { status, output, questions } = await publish({ HAS, NEW: 'newer' });
   assert.equal(status, 0, output);
+  assert.deepEqual(inUse(), ['newer']);
   assert.ok(!questions.some((one) => one.method === 'POST' && one.path === '/mtls_certificates'), 'the certificate is only uploaded once');
-  assert.deepEqual(changes(questions), ['POST /hyperdrive/configs', 'DELETE /hyperdrive/configs/older'], 'the last one stays, for a way back');
-  rmSync(asked);
+  assert.deepEqual(changes(questions), ['POST /hyperdrive/configs', 'DELETE /hyperdrive/configs/older', 'DELETE /hyperdrive/configs/failed'], 'the last one that worked stays, and so does one another window may be about to use');
   const failed = await publish({ HAS, FAIL: '1' });
   assert.equal(failed.status, 1);
   assert.deepEqual(changes(failed.questions), ['POST /hyperdrive/configs'], 'nothing goes until the new one is in use');
 });
 
+test('publishing again with nothing pasted: the app keeps the same Hyperdrive, also when an old address is still stored', async () => {
+  assert.equal((await publish({}, database.url)).status, 0); // connected directly at first, so its address is stored
+  const moved = await publish({}, undefined, 'new-address');
+  assert.equal(moved.status, 0, moved.output);
+  assert.deepEqual(inUse(), ['a-new-one']);
+  for (const time of ['second', 'third']) {
+    const { status, output, questions, commands: ran } = await publish({ HAS: there(NOW), NEW: 'not-this-one' }, '');
+    assert.equal(status, 0, output);
+    assert.match(output, /Nothing to paste/);
+    assert.deepEqual(inUse(), ['a-new-one'], time);
+    assert.deepEqual(changes(questions), [], 'no Hyperdrive is made, changed or deleted');
+    assert.ok(!ran.some((line) => line.startsWith('secret')), 'and no address is stored');
+  }
+  const kept = readFileSync(join(folder, '.online', 'practice.json'), 'utf8');
+  assert.doesNotMatch(kept, /postgres|secret-word|supabase/);
+});
+
+test("an app published from the start on a Hyperdrive never gets its address stored as a secret, and a failed publish leaves it as it was", async () => {
+  await settled();
+  assert.equal((await publish({ FAIL: '1' }, '')).status, 1);
+  assert.deepEqual(inUse(), ['a-new-one']);
+  assert.equal((await publish({}, '')).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(live, 'utf8')), [[{ type: 'hyperdrive', name: 'HYPERDRIVE', id: 'a-new-one' }]]);
+  // Made a new one, but the publish on it failed. Whether the app has it can't be known here, so only new-address goes on.
+  assert.equal((await publish({ HAS: there(NOW), NEW: 'failed', FAIL: '1' })).status, 1);
+  const { status, output } = await publish({ HAS: there(NOW, FAILED) });
+  assert.equal(status, 1);
+  assert.match(output, /doesn't know which one[^]*npm run practice:new-address/);
+  assert.equal((await publish({ HAS: there(NOW, FAILED), NEW: 'newer' }, undefined, 'new-address')).status, 0);
+  assert.deepEqual(inUse(), ['newer']);
+});
+
+test("published from another computer since, or split between two versions: nothing pasted isn't enough", async () => {
+  await settled();
+  const door = (id) => [{ type: 'hyperdrive', name: 'HYPERDRIVE', id }];
+  for (const versions of [[door('theirs')], [door('a-new-one'), door('theirs')], [[{ type: 'secret_text', name: 'DATABASE_URL' }]]]) {
+    writeFileSync(live, JSON.stringify(versions));
+    const { status, output, questions, commands: ran } = await publish({}, '');
+    assert.equal(status, 1);
+    assert.match(output, /doesn't know which one, so nothing was published[^]*npm run practice:new-address/);
+    assert.deepEqual(changes(questions), []);
+    assert.ok(!ran.some((line) => /^(deploy|secret)/.test(line)));
+  }
+});
+
+test('new-address moves the app to another database: a new Hyperdrive, and the old one is left alone', async () => {
+  await settled();
+  const old = { user: 'postgres.old' };
+  const HAS = there([...OLDER, old], [...NOW, old]);
+  const moved = await publish({ HAS, NEW: 'newer' }, undefined, 'new-address');
+  assert.equal(moved.status, 0, moved.output);
+  assert.deepEqual(inUse(), ['newer']);
+  assert.deepEqual(changes(moved.questions), ['POST /hyperdrive/configs']);
+  assert.match(moved.output, new RegExp(`${NOW[1]}, the Hyperdrive this app used until now, still leads to the old database`));
+  // The old ones are still there, and don't stop the publishes after it.
+  const after = await publish({ HAS: there([...OLDER, old], [...NOW, old], ['newer', LAST[1]]), NEW: 'newest' });
+  assert.equal(after.status, 0, after.output);
+  assert.deepEqual(changes(after.questions), ['POST /hyperdrive/configs']);
+});
+
+test("at Cloudflare's limit, it says which Hyperdrives can go, and that the one in use can't", async () => {
+  await settled();
+  const others = Array.from({ length: 7 }, (_, i) => [`other-${i}`, `other-${i}`, { user: 'postgres.other' }]);
+  const { status, output, commands: ran } = await publish({ HAS: there(OLDER, NOW, FAILED, ...others), FULL: '1' });
+  assert.equal(status, 1);
+  assert.match(output, /It said: Too many[^]*has 10 Hyperdrives, and its free plan allows 10/);
+  assert.match(output, new RegExp(`Never delete this one, the app that's online uses it: ${NOW[1]}\n`));
+  assert.match(output, new RegExp(`delete them, then run the same command again: ${OLDER[1]}, ${FAILED[1]}\n`));
+  assert.doesNotMatch(output, /other-\d/);
+  assert.ok(!ran.some((line) => line.startsWith('deploy')));
+  assert.deepEqual(inUse(), ['a-new-one']);
+  const none = await publish({ HAS: there(NOW, ...others, ['x', 'x', {}], ['y', 'y', {}]), FULL: '1' });
+  assert.match(none.output, /None of them is a spare one of this app\. Before you delete any, find out which app uses it/);
+  assert.doesNotMatch((await publish({ HAS: there(NOW), FULL: '1' })).output, /free plan/, 'any other refusal is only what Cloudflare said');
+});
+
 test("a name that's taken by an app with another database stops it, before anything is changed", async () => {
   for (const elsewhere of [{ user: 'postgres.other' }, { host: 'aws-1-made-up.pooler.supabase.com' }, { port: 1 }, { database: 'other' }]) {
-    rmSync(asked, { force: true });
     const { status, output, questions, commands: ran } = await publish({ HAS: there(['taken', LAST[1], elsewhere]) });
     assert.equal(status, 1, JSON.stringify(elsewhere));
     assert.match(output, /Nothing was changed or published\..*client-board-practice is already used by an app with a different database/);
@@ -150,7 +251,6 @@ test("an app with its own name is fine beside it, and the computer's settings ca
 test('if Cloudflare refuses, or saves something else, nothing is published and nothing secret is shown', async () => {
   const wrong = [{ caching: { disabled: false } }, { caching: {} }, { mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'require' } }, { mtls: {} }, { origin: { ...origin(), user: 'postgres.other' } }, { id: null }];
   for (const env of [{ REFUSE: '/mtls_certificates' }, { REFUSE: '/hyperdrive/mtls' }, { REFUSE: '/hyperdrive/configs' }, ...wrong.map((one) => ({ CHANGE: JSON.stringify(one) }))]) {
-    for (const file of [asked, commands]) rmSync(file, { force: true });
     const { status, output, questions, commands: ran } = await publish(env);
     assert.equal(status, 1, JSON.stringify(env));
     assert.match(output, env.REFUSE ? /It said: No luck/ : /didn't save the new Hyperdrive.*Nothing was published, and an app that's already online wasn't changed/);
@@ -174,7 +274,7 @@ test('a password with odd characters is hidden too, however it is written', asyn
 test('any other address still connects directly, and Hyperdrive is never asked', async () => {
   const { status, output, questions, commands: ran } = await publish({}, database.url);
   assert.equal(status, 0, output);
-  assert.deepEqual(questions, []);
+  assert.ok(!questions.some((one) => /hyperdrive|mtls/.test(one.path)));
   assert.ok(ran.includes('secret put DATABASE_URL --env practice') && ran.includes('deploy --env practice'), ran.join('\n'));
   assert.deepEqual(['postgresql://a:b@ep-made-up.neon.tech/x', 'postgresql://a:b@supabase.co.example.com/x', 'nonsense', undefined].filter(atSupabase), []);
 });

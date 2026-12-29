@@ -41,9 +41,10 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Data shown to someone not signed in, or any way around `src/login.js`.
 - An account id, role or email taken from the browser. New tables get `account_id`, and
   `client_id` if a client might see that data one day. `STAFF_ONLY` in `src/fields.js` never reaches one.
-- You running anything on the real copy, or asking for its database address. `real:*` commands refuse to run inside Claude Code
-  or Codex. Give the owner the command, for their own Terminal window, and wait. Never work around that.
+- You running anything on the real copy, or asking for its database address. `real:*` commands,
+  `practice:deploy` and `practice:new-address` refuse to run inside Claude Code or Codex. Give the owner the command, for their own Terminal window, and wait. Never work around that.
 - Signing this computer in to Cloudflare (`wrangler login`), or using its `cf` tool. Publishing signs itself in and out.
+- Opening `client-board-backups` in the owner's home folder, or a downloaded full copy. They have real clients in them.
 - Real people in tests, GitHub or a chat, except the team's first names in BUSINESS.md. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
 - Clients signing in here. That is a separate project.
@@ -51,7 +52,8 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, at phone size too.
 - Database changes are a new numbered file in `migrations/`, yours from 9001, in plain Postgres that any company runs. They add. They
-  never remove or rename. A new table gets ENABLE ROW LEVEL SECURITY.
+  never remove, rename or alter. A new table gets ENABLE ROW LEVEL SECURITY. Copy the example in docs/changing-the-app.md, and list
+  the change and the table in `src/own-changes.js`. Your names start with `own_`. Anything else is refused, and the message says what to write.
 - Have someone who didn't make the change check it: the `checker` agent in Claude Code. In Codex, a new session told
   "Read .claude/agents/checker.md and do what it says". A color or a word only needs the tests and a look.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.
