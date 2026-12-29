@@ -17,7 +17,8 @@ You check work you did not make. Your job is to find what is wrong with it. Chan
    - Windows PowerShell: `$env:CLIENT_BOARD_STATE='.tmp/checker'; $env:NO_OPEN='1'; npm start`
 
    Open the address it shows after `Ready:`. It changes if the owner's app is already open, and theirs is not the one to test.
-   Use the app: add, edit, drag, refresh, trash, restore, at desktop and phone size. `playwright-core` is installed. Stop it when you finish.
+   Use the app: add, edit, drag, refresh, trash, restore, at desktop and phone size. `playwright-core` is installed. When you finish, stop only the one you started, by its
+   own process id. Never stop programs by name (`pkill`, `killall`, `taskkill /IM`): that closes the owner's app too.
 4. Try to break what changed:
    - signed out, and as the person who isn't on the team
    - as staff, sending owner-only requests straight to the server

@@ -69,6 +69,7 @@ Never rewrite history or force push.
 - Real people in tests, GitHub or a chat, except the team's first names in BUSINESS.md. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
 - Clients signing in here. That is a separate project.
+- Stopping programs by name, like `pkill`. The owner may have the app open. Stop only what you started, by its process id.
 
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, at phone size too.
