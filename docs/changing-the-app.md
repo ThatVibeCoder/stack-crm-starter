@@ -58,14 +58,12 @@ A full copy has to load back in exactly, so the scripts allow only what is known
 | `SERIAL`, `IDENTITY` or another kind of id | `id TEXT PRIMARY KEY`, as above |
 | A field worked out from others (`GENERATED ALWAYS AS`) | Nothing. The app works it out when it shows it |
 | `REFERENCES` to its own table, like a parent, or added to a table that is there already | A `TEXT` field that holds the id, without `REFERENCES` |
-| A link that doesn't say what happens on delete | `ON DELETE CASCADE` after it, as above. "Delete forever" then deletes these rows too, and the app says so first |
+| A link without `ON DELETE CASCADE`, or with `ON DELETE SET NULL` | `ON DELETE CASCADE` after it, as above. "Delete forever" then deletes these rows too, and the app says so first |
 | `NOT VALID`, or a `CHECK` with a date, a sum or something like `now()` in it | Let the app check it, in `src/fields.js` |
 | `CREATE INDEX` | Nothing, for now. A small team's lists are fast without it, and on long text it stops notes from saving |
 | `INSERT` | Let the app add the rows |
 
 Names have small letters, numbers and `_` only, up to 63 long. A table of your own starts with `own_`, and so does a field you add to one of the app's tables.
-
-`ON DELETE SET NULL` keeps the rows and only empties the link, like `client_id TEXT REFERENCES clients (id) ON DELETE SET NULL`. **Anything personal in those rows stays**
-after the client is deleted forever, so use it only for a table with nothing about the person in it.
+To keep a row after its client is deleted forever, hold the client's id in a `TEXT` field without `REFERENCES`. **Anything personal in that row stays too.**
 
 Which kinds of field there are: `TYPE` in `scripts/migrate.mjs`.

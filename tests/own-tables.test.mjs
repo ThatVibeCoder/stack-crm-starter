@@ -30,17 +30,16 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
     [table('parent_id TEXT REFERENCES OWN_ZZ_V'), /same table/],
     [table('parent_id TEXT, FOREIGN KEY (parent_id, account_id) REFERENCES own_zz_v (id, account_id)'), /same table/],
     // A link has to say what happens on delete, or a client with such a row can't be deleted forever.
-    [table('client_id TEXT REFERENCES clients (id)'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE".*ON DELETE SET NULL"/],
+    [table('client_id TEXT REFERENCES clients (id)'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE".*TEXT field that holds the id/],
     [table("client_id TEXT DEFAULT 'x' REFERENCES clients ON UPDATE CASCADE ON DELETE RESTRICT UNIQUE"), /^Write "client_id TEXT DEFAULT 'x' REFERENCES clients \(id\) ON DELETE CASCADE UNIQUE"/],
     [table('client_id TEXT REFERENCES clients ON DELETE CASCADE'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE"/],
     [table('made_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP'), /DEFAULT now\(\)/],
     ['ALTER TABLE clients ADD own_x TEXT', /^Write ADD COLUMN/],
     ['CREATE UNIQUE INDEX own_one ON leads (email)', /The app's own tables can't have one/],
     [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id)'), /^Write "FOREIGN KEY \(client_id, account_id\) REFERENCES clients \(id, account_id\) ON DELETE CASCADE"/],
-    [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/], // it would empty account_id too
-    [table('client_id TEXT NOT NULL REFERENCES clients (id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/],
-    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL CHECK (client_id IS NOT NULL)'), /ON DELETE CASCADE|CHECK/],
-    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, CHECK (client_id IS NOT NULL)'), /Let the app check the rest/],
+    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE"/], // their details would stay behind
+    [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE SET NULL'), /account_id\) ON DELETE CASCADE"/],
+    [table('FOREIGN KEY (id) REFERENCES clients (id) ON DELETE SET NULL'), /\(id\) ON DELETE CASCADE"/], // an id can't be emptied, so it would block the delete
     // Names: plain ones, and own_ at the start.
     ["ALTER TABLE clients ADD COLUMN type TEXT NOT NULL DEFAULT ''", /^Write "own_type"/], // Trash has its own "type"
     [`CREATE TABLE zz_v (${START})`, /^Write "own_zz_v"/],
@@ -85,9 +84,27 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
   assert.match(refused(table("name TEXT CHECK (name > 'It''s')")).found, /^name TEXT CHECK \(name > 'It''s'\)$/, 'it names the part that is wrong, word for word');
 });
 
+test('a new table without its own ENABLE ROW LEVEL SECURITY is refused, and the message has the line to add', async () => {
+  const [make, lock] = [(name) => `CREATE TABLE ${name} (${START});`, (name) => `ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY;`];
+  for (const [what, sql, open] of [
+    ['left out', make('own_zz_v'), 'own_zz_v'],
+    ['only in a comment', `${make('own_zz_v')} -- ${lock('own_zz_v')}`, 'own_zz_v'],
+    ['for a different table', make('own_zz_v') + lock('clients'), 'own_zz_v'],
+    ['two tables, one line', make('own_zz_v') + make('own_zz_w') + lock('own_zz_v'), 'own_zz_w'],
+  ]) for (const own of [true, false]) { // the owner's changes and the template's
+    const { found, instead } = refused(sql, [], own) ?? {};
+    assert.equal(found, `CREATE TABLE ${open}, without ENABLE ROW LEVEL SECURITY`, what);
+    assert.equal(instead, `Add this line to the same file: ${lock(open)}`, what);
+  }
+  assert.equal(takesAway(make('own_zz_v') + make('own_zz_w') + lock('own_zz_w') + lock('OWN_ZZ_V').toLowerCase()), undefined, 'each has its own');
+  const { status, output } = restoreCheck(appCopy({ '9998_own_zz_v.sql': make('own_zz_v') }), await fullCopyNow());
+  assert.equal(status, 1);
+  assert.match(output, /without ENABLE ROW LEVEL SECURITY" in it\. People outside the app might be able to read that table\. Add this line to the same file: ALTER TABLE own_zz_v ENABLE ROW LEVEL SECURITY;/);
+});
+
 test('ordinary tables and fields are allowed', () => {
   for (const sql of [table(''), table("kind TEXT NOT NULL DEFAULT 'a, (b' CHECK (kind IN ('a, (b', 'c')) UNIQUE, CONSTRAINT own_zz_one UNIQUE (kind, account_id)"),
-    table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),
+    table('client_id TEXT REFERENCES clients (id) ON DELETE CASCADE, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),
     `-- caf\u00e9\u00a0\n${table("name TEXT DEFAULT 'caf\u00e9\u00a0'")}`, `ALTER TABLE own_zz_v ADD COLUMN size INTEGER; ALTER TABLE clients ADD COLUMN own_${'x'.repeat(59)} TEXT`,
     table('low INTEGER, high INTEGER, on_it BOOLEAN DEFAULT TRUE, CONSTRAINT own_zz_order CHECK ((low <= high AND low BETWEEN -5 AND 10) OR high IS NULL), CHECK (on_it = TRUE OR on_it IS NULL)'),
     table('made_at TIMESTAMPTZ NOT NULL DEFAULT now(), price numeric( 12 , 2 ) default 0 not null').toLowerCase().replaceAll(' text', '\n  text'),
@@ -161,8 +178,8 @@ test('every kind of field on the list comes back exactly, and then it takes a ne
 });
 
 test('one table of theirs that points at another: listed in the order they are made, it comes back. The other way round is refused', async () => {
-  const plans = 'CREATE TABLE own_zz_plans (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL UNIQUE)';
-  const both = `${plans}; CREATE TABLE own_zz_jobs (${START}, plan_id TEXT NOT NULL REFERENCES own_zz_plans (id) ON DELETE CASCADE)`;
+  const plans = 'CREATE TABLE own_zz_plans (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL UNIQUE); ALTER TABLE own_zz_plans ENABLE ROW LEVEL SECURITY';
+  const both = `${plans}; CREATE TABLE own_zz_jobs (${START}, plan_id TEXT NOT NULL REFERENCES own_zz_plans (id) ON DELETE CASCADE); ALTER TABLE own_zz_jobs ENABLE ROW LEVEL SECURITY`;
   await thereAndBack(both, "INSERT INTO own_zz_plans VALUES ('b', 'acct-demo', 'Big'), ('a', 'acct-demo', 'Small'); INSERT INTO own_zz_jobs VALUES ('1', 'acct-demo', 'b'), ('2', 'acct-demo', 'a')", (db) => db.query("INSERT INTO own_zz_jobs VALUES ('3', 'acct-demo', 'a')"));
   const full = await fullCopyNow();
   const check = (tables) => restoreCheck(appCopy({ '9998_own_zz_v.sql': both }, { tables }), full);
@@ -172,35 +189,29 @@ test('one table of theirs that points at another: listed in the order they are m
   assert.match(wrong.output, /OWN_TABLES in src\/own-changes\.js.*in the order.*own_zz_plans, own_zz_jobs\./);
 });
 
-test('deleting a client forever: a row that points at them goes along, or stays without the link, as its table says', async () => {
+test('deleting a client forever: the rows that point at them go along, and Trash says so first', async () => {
   const app = await openApp();
   try {
     const { db, owner } = app;
     const trash = async () => (await owner.get('/trash')).body;
-    const link = (name, then) => `CREATE TABLE ${name} (${START}, client_id TEXT REFERENCES clients (id) ON DELETE ${then}, said TEXT); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY`;
-    const add = async (name, then) => {
-      assert.equal(takesAway(link(name, then)), undefined);
-      await db.query(link(name, then));
-      await db.query(`INSERT INTO ${name} VALUES ('1', 'acct-demo', 'client-1', 'one'), ('2', 'acct-demo', 'client-2', 'two')`);
-    };
+    const rows = async () => (await db.query('SELECT id FROM own_zz_v ORDER BY id')).rows.map(({ id }) => id).join();
     if (!OWN_TABLES.length) assert.deepEqual((await trash()).takesAlong, [], 'no table of theirs, so nothing to warn about');
-    await add('own_zz_stays', 'SET NULL');
-    if (!OWN_TABLES.length) assert.deepEqual((await trash()).takesAlong, [], 'nothing goes along');
-    await add('own_zz_goes', 'CASCADE');
+    const sql = table('client_id TEXT REFERENCES clients (id) ON DELETE CASCADE');
+    assert.equal(takesAway(sql), undefined);
+    await db.query(sql);
+    await db.query("INSERT INTO own_zz_v VALUES ('1', 'acct-demo', 'client-1'), ('2', 'acct-demo', 'client-2'), ('3', 'acct-demo', 'client-3')");
     assert.ok((await trash()).takesAlong.includes('clients'));
 
-    const rows = async (name) => (await db.query(`SELECT id, client_id, said FROM ${name} ORDER BY id`)).rows.map((row) => Object.values(row).join());
     assert.equal((await owner.post('/clients/client-1/trash', { version: 1 })).status, 200);
-    assert.equal((await rows('own_zz_goes')).length, 2, 'Trash alone deletes nothing');
+    assert.equal(await rows(), '1,2,3', 'Trash alone deletes nothing');
     const [{ version }] = (await trash()).items;
     assert.deepEqual(await owner.post('/clients/client-1/erase', { version }), { status: 200, body: { erased: 1 } });
-    assert.deepEqual(await rows('own_zz_goes'), ['2,client-2,two']);
-    assert.deepEqual(await rows('own_zz_stays'), ['1,,one', '2,client-2,two']);
+    assert.equal(await rows(), '2,3');
 
     // The same when Trash is emptied.
     await owner.post('/clients/client-2/trash', { version: 1 });
     const { items } = await trash();
     assert.equal((await owner.post('/trash/empty', { items: items.map(({ type, id, version: seen }) => ({ type, id, version: seen })) })).body.erased, 1);
-    assert.deepEqual([await rows('own_zz_goes'), await rows('own_zz_stays')], [[], ['1,,one', '2,,two']]);
+    assert.equal(await rows(), '3');
   } finally { await app.close(); }
 });

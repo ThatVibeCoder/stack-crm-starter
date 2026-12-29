@@ -186,7 +186,7 @@ test('a database change may only add, so the app from before it keeps working', 
     "CREATE TABLE a (b TEXT DEFAULT E'\\'); DROP TABLE leads; --')", "CREATE TABLE a (b TEXT DEFAULT '\\'); DROP TABLE leads; --')", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads', "/* it's */ DROP TABLE leads; -- it's", "CREATE TABLE a (b TEXT DEFAULT 'never closed)"]) for (const own of [true, false]) assert.ok(takesAway(sql, [], own), sql);
   for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", "alter table leads\n  add column phone text default 'DROP; it''s -- fine' not null;", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email',
     'ALTER TABLE leads ADD COLUMN size NUMERIC(10, 2) NOT NULL DEFAULT 0, ADD COLUMN big BOOLEAN DEFAULT FALSE', 'CREATE INDEX leads_phone ON leads (phone, id DESC)', '/* DELETE */ ALTER TABLE tags ENABLE ROW LEVEL SECURITY',
-    "CREATE TABLE tags (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql, [], false), undefined, sql);
+    "CREATE TABLE tags (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE); ALTER TABLE tags ENABLE ROW LEVEL SECURITY", '-- nothing yet\n']) assert.equal(takesAway(sql, [], false), undefined, sql);
 });
 
 test('an exception is named word for word, with a reason, and can never delete, drop or overwrite', () => {

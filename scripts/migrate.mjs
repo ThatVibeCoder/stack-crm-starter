@@ -17,8 +17,8 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/${isOwn(name) ? 'own-changes' : 'changes'}.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
-    const { found, instead } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name], isOwn(name)) ?? {};
-    if (instead) throw new Refusal(500, `${name} has "${found}" in it. A full copy with that in it might not load back in exactly, so it isn't allowed. ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
+    const { found, instead, why = 'A full copy with that in it might not load back in exactly, so it isn\'t allowed.' } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name], isOwn(name)) ?? {};
+    if (instead) throw new Refusal(500, `${name} has "${found}" in it. ${why} ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
     if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. docs/changing-the-app.md has an example that works. Nothing was changed.`);
   }
   // A full copy goes back in this order, and a table can only point at one that is there already.
@@ -55,9 +55,9 @@ const MORE = [`CREATE UNIQUE INDEX ${NAME} ON ${NAME} ?${NAMES}`, `ALTER TABLE $
 // A new table: its name, and what is in the brackets.
 const NEW_TABLE = new RegExp(`^CREATE TABLE (${NAME}) ?(\\(.*\\))$`, 'i');
 const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accounts (id)']; // the same as the app's own tables
-// A link says what happens when the row it points at is deleted. Without that, a client with such a row couldn't be deleted forever.
-const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE (CASCADE|SET NULL)`;
-const LINK = whole(`FOREIGN KEY ?(${NAMES}) ${POINTS_AT}`);
+// A link's rows are deleted along with the row they point at. Any other way, a client with such a row couldn't be deleted forever, or their details would stay behind.
+const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE CASCADE`;
+const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
 const ONCE = whole(`UNIQUE ?${NAMES}`);
 const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
 // What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
@@ -71,25 +71,21 @@ const withoutName = (part) => part.replace(new RegExp(`^CONSTRAINT ${NAME} `, 'i
 function badPart(table, brackets) {
   const parts = atCommas(brackets.slice(1, -1));
   const fields = parts.map((part) => FIELD.exec(part)).filter(Boolean);
-  const links = [...fields.map(([, name, , rest]) => [name, / ON DELETE SET NULL\b/i.test(rest)]), ...parts.map((part) => LINK.exec(withoutName(part))).filter(Boolean).map(([, names, , then]) => [names, /^SET/i.test(then)])];
-  // The fields that such a link empties by itself. Each must be able to be empty, or the row it points at couldn't be deleted after all.
-  const emptied = links.filter(([, empties]) => empties).flatMap(([names]) => names.toLowerCase().match(/\w+/g));
-  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind]).filter(([name]) => !emptied.includes(name))); // what a CHECK may be about
-  const stuck = fields.filter(([, name, , rest]) => emptied.includes(name.toLowerCase()) && /\bNOT NULL\b/i.test(rest)).map(([, name]) => name.toLowerCase());
+  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind])); // what a CHECK may be about
   const another = (name) => name.toLowerCase() !== table.toLowerCase(); // in its own table, a row could go back in before the one it points at
   const fine = (part) => {
     if (NEEDS.some((need) => same(part, need))) return true;
     const rule = withoutName(part);
     if (ONCE.test(rule)) return true;
     const link = LINK.exec(rule);
-    if (link) return another(link[2]) && !(/^SET/i.test(link[3]) && link[1].toLowerCase().match(/\w+/g).some((name) => stuck.includes(name)));
+    if (link) return another(link[1]);
     if (/^CHECK ?\(/i.test(rule)) return isSteady(rule.replace(/^CHECK ?/i, ''), kinds);
     const [, name, , rest] = FIELD.exec(part) ?? [];
     if (!name || NEEDS.some((need) => need.startsWith(`${name.toLowerCase()} `))) return false;
     for (let left = rest.trim(); left;) {
       const point = POINT.exec(left);
       const check = /^CHECK ?(?=\()/i.exec(left);
-      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) && !(/^SET/i.test(point[2]) && stuck.includes(name.toLowerCase())) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
+      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
       if (!piece || (check && !isSteady(piece.slice(check[0].length), kinds))) return false;
       left = left.slice(piece.length).trim();
     }
@@ -128,6 +124,11 @@ export function refused(sql, also = [], own = true) {
     const part = badPart(table, brackets);
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
+  // Without this line, a database with its own web address, like Supabase, can show the table to people outside the app.
+  const tables = (pattern) => statements.map(({ plain }) => pattern.exec(plain)?.[1].toLowerCase()).filter(Boolean);
+  const locked = tables(whole(`ALTER TABLE (${NAME}) ENABLE ROW LEVEL SECURITY`));
+  const open = tables(NEW_TABLE).find((table) => !locked.includes(table));
+  if (open) return { found: `CREATE TABLE ${open}, without ENABLE ROW LEVEL SECURITY`, why: 'People outside the app might be able to read that table.', instead: `Add this line to the same file: ALTER TABLE ${open} ENABLE ROW LEVEL SECURITY;` };
   return undefined;
 }
 
@@ -157,7 +158,7 @@ const INSTEAD = [
   [/\bGENERATED\b/i, 'Leave that field out, and let the app work it out when it shows it.'],
   [/\bNOT VALID\b/i, 'Leave the rule out, and let the app check it, in src/fields.js.'],
   [/\bDEFAULT CURRENT_TIMESTAMP\b/i, 'In a new table, write DEFAULT now(). On a table that is there already, leave it out and let the app fill in the time.'],
-  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE or ON DELETE SET NULL after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
+  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
   [/\bCHECK\b/i, 'Only a new table can have CHECK, and it only compares that table\'s fields with each other or with fixed values: more and less for numbers, = and IN for words too. Let the app check the rest, in src/fields.js.'],
   [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table of your own that is there already, it has to be in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason. The app\'s own tables can\'t have one.'],
   [/./, 'A field can be TEXT, INTEGER, BIGINT, NUMERIC(12, 2), BOOLEAN, DATE, TIMESTAMPTZ, JSONB or TEXT[]. The rest of the list is TYPE in scripts/migrate.mjs. One added to a table that is there already needs a fixed DEFAULT to be NOT NULL.'],
@@ -166,7 +167,7 @@ const INSTEAD = [
 function linkAdvice(table, brackets, part) {
   const line = part.replace(/\b(REFERENCES \w+)(?: ?(\([^()]*\)))?(?: ON (?:DELETE|UPDATE) (?:CASCADE|RESTRICT|NO ACTION|SET NULL|SET DEFAULT))*/i, (_, link, names = '(id)') => `${link} ${names} ON DELETE CASCADE`);
   if (line === part || !brackets.includes(part) || badPart(table, brackets.replace(part, () => line)) === line) return undefined;
-  return `Write "${line}", so these rows are deleted along with the one they point at. Or, to keep them and only empty the link, use one field that may be empty: "client_id TEXT REFERENCES clients (id) ON DELETE SET NULL".`;
+  return `Write "${line}", so these rows are deleted along with the one they point at. To keep them, use a TEXT field that holds the id, without REFERENCES.`;
 }
 const advice = (found) => INSTEAD.find(([looks]) => looks.test(found))[1];
 
