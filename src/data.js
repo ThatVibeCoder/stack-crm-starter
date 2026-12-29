@@ -9,12 +9,12 @@
 // The change and its history row are in one transaction, so you never get one without the other.
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { AGENT_STEP, CLIENT, LEAD, PLAN, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskNames } from './fields.js';
+import { AGENT_STEP, CLIENT, LEAD, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
-const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -538,6 +538,79 @@ function dataFor(db, user, today) {
     return stage;
   }
 
+  // The owner's changes to the list. A stage has no version number, so each change says what the screen showed (the name, or
+  // the order), and is refused if someone else has changed that since.
+  async function stageAsSeen(sql, id, was) {
+    const stages = await listStages(sql);
+    const stage = stages.find((one) => one.id === id);
+    if (!stage) throw new Refusal(404, "That stage isn't here any more.", { gone: true });
+    if (was !== undefined && stage.name !== was) throw new Refusal(409, 'Someone else renamed this stage after you opened it. Nothing was changed.', { current: stage });
+    return { stage, stages };
+  }
+  async function stageName(sql, input, id = '') {
+    const { name } = clean(STAGE, input);
+    if (!name) throw new Refusal(400, "Stage name can't be empty.");
+    const [same] = await sql('SELECT id FROM stages WHERE account_id = $1 AND lower(name) = lower($2) AND id <> $3', account, name, id);
+    if (same) throw new Refusal(409, 'Another stage already has that name.');
+    return name;
+  }
+  // Numbers them again in this order, with Won and Lost after every open one.
+  const placeStages = (sql, stages) => sql('UPDATE stages SET position = array_position(CAST($2 AS TEXT[]), id) WHERE account_id = $1',
+    account, ['open', 'won', 'lost'].flatMap((kind) => stages.filter((one) => one.kind === kind).map((one) => one.id)));
+
+  // A color no other open stage has, while there is one. Green and gray stay with Won and Lost.
+  function nextColor(stages) {
+    const used = (color) => stages.filter((one) => one.color === color).length;
+    return ['purple', 'pink', 'red', 'blue', 'teal', 'amber'].sort((a, b) => used(a) - used(b))[0];
+  }
+
+  const addStage = (input) => write(async (sql, now) => {
+    const name = await stageName(sql, input);
+    const stages = await listStages(sql);
+    const [stage] = await insert(sql, 'stages', [{ id: crypto.randomUUID(), account_id: account, name, kind: 'open', color: nextColor(stages), position: 0 }]);
+    await placeStages(sql, [...stages, stage]);
+    await history(sql, now, 'added', 'stages', [stage], null, { name });
+    return listStages(sql);
+  }, { owner: true });
+
+  const renameStage = (id, { was, ...input }) => write(async (sql, now) => {
+    const { stage } = await stageAsSeen(sql, id, String(was));
+    const name = await stageName(sql, input, id);
+    if (name === stage.name) return listStages(sql);
+    await sql('UPDATE stages SET name = $3 WHERE id = $1 AND account_id = $2', id, account, name);
+    await history(sql, now, 'changed', 'stages', [stage], { name: stage.name }, { name });
+    return listStages(sql);
+  }, { owner: true });
+
+  // One place up or down among the open stages. `order` is the open stages as the screen showed them.
+  const moveStage = (id, { up, order }) => write(async (sql, now) => {
+    const { stage, stages } = await stageAsSeen(sql, id);
+    if (stage.kind !== 'open') throw new Refusal(400, 'Won and Lost always stay last.');
+    const open = stages.filter((one) => one.kind === 'open');
+    if (String(order) !== String(open.map((one) => one.id))) throw new Refusal(409, 'Someone else changed the stages after this page loaded. Nothing was moved.');
+    const from = open.findIndex((one) => one.id === id);
+    const to = from + (up === true ? -1 : 1);
+    if (typeof up !== 'boolean' || !open[to]) throw new Refusal(400, "That stage can't move any further.");
+    [open[from], open[to]] = [open[to], open[from]];
+    await placeStages(sql, [...open, ...stages.filter((one) => one.kind !== 'open')]);
+    await history(sql, now, up ? 'moved up' : 'moved down', 'stages', [stage]);
+    return listStages(sql);
+  }, { owner: true });
+
+  const removeStage = (id, { was }) => write(async (sql, now) => {
+    const { stage, stages } = await stageAsSeen(sql, id, String(was));
+    if (stage.kind !== 'open') throw new Refusal(400, "Won and Lost can't be removed. You can rename them.");
+    if (stages.filter((one) => one.kind === 'open').length === 1) throw new Refusal(400, 'There has to be at least one stage besides Won and Lost. Add another one first.');
+    const [{ all, trashed }] = await sql('SELECT CAST(count(*) AS INTEGER) AS all, CAST(count(deleted_at) AS INTEGER) AS trashed FROM leads WHERE account_id = $1 AND stage_id = $2', account, id);
+    if (all) {
+      const count = `${all} ${all === 1 ? 'lead is' : 'leads are'} still in ${stage.name}${trashed ? `, ${trashed} of them in Trash` : ''}.`;
+      throw new Refusal(409, `${count} Move ${all === 1 ? 'it' : 'them'} to another stage first.${trashed ? ' For one in Trash, restore it and move it, or delete it forever.' : ''}`);
+    }
+    await sql('DELETE FROM stages WHERE id = $1 AND account_id = $2', id, account);
+    await history(sql, now, 'removed', 'stages', [stage]);
+    return listStages(sql);
+  }, { owner: true });
+
   // ---- leads ----
 
   const listLeads = async () => (await read(
@@ -831,6 +904,7 @@ function dataFor(db, user, today) {
     // Is this the business that owner is in?
     ownedBy: async (email) => Boolean(email) && (await read("SELECT 1 FROM team WHERE email = $1 AND account_id = $2 AND role = 'owner' AND active = 1", email, account)).length > 0,
     listClients, addClient, saveClient,
+    listStages: () => listStages(read), addStage, renameStage, moveStage, removeStage,
     listLeads, addLead, saveLead,
     listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,
     listToDos, addToDo, saveToDo, agentStep,

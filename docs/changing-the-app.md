@@ -12,7 +12,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 |---|---|---|
 | **Go ahead** | Colors, words, the order of things, a new shortcut in the menu | Quick. Look at it on your computer, at phone size too: the app doesn't open on a phone yet |
 | **Fine, with a check** | The names of Active, Paused and Past | Only the name people see can change for now. The saved name has to stay |
-| **Fine, with a check** | The names of your stages | The app can hold your own names, but there's no screen to change them yet, so ask for one |
+| **Do it yourself** | Your stages: names, order, adding and removing | On Settings, under Lead stages. Only the owner can |
 | **Fine, with a check** | A new field, a new screen, a new number on the board | A new field changes the database, so you'll be asked for a yes |
 | **Slow down** | The login, who can see what, how saving works, deleting, importing, anything that emails people or costs money | Ask what could go wrong first, and get a fresh check |
 | **Not in this app** | Clients signing in | It needs its own login and its own rules in the database. That is a separate project |
@@ -27,7 +27,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - Active, Paused and Past are saved with each client, and the database only accepts those. Change what the screens show, never the saved name.
   They're shown straight from the saved name in many places, so changing one leaves a mix. Put the new names in one shared place and have every screen ask it:
   the menu (`public/views.js`), the add and edit form, the clients list, a client's page and its history, and search. Then look at each one.
-- A stage's name is only a name: code asks about its kind, through `public/stages.js`. There's no screen to rename one yet.
+- A stage's name is only a name: code asks about its kind, through `public/stages.js`. The owner changes them on Settings, so don't edit `STARTING_STAGES` in `src/fields.js`: it is only what a new business starts with.
 - A small file of your own is easier to keep through updates than edits spread over many template files.
 - Something the owner decided goes in NOTES.md, with the reason.
 

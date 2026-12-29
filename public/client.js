@@ -50,7 +50,7 @@ export async function reload() {
   keepFocus(main, () => before.replaceWith(fresh));
 }
 
-const state = () => today() + JSON.stringify([client, leads, tasks, trashed]);
+const state = () => today() + JSON.stringify([me.stages, client, leads, tasks, trashed]);
 
 // They may have pressed Back, or gone to another client, while a form was open or saving.
 const here = (which) => main.isConnected && id === which;

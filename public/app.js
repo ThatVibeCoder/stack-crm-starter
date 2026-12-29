@@ -10,7 +10,7 @@ import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
 import { agentsScreen } from './agents.js';
-import { settingsScreen } from './settings.js';
+import { reload as reloadSettings, settingsScreen } from './settings.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { watch } from './live.js';
@@ -43,12 +43,22 @@ async function show() {
   }
 }
 
-// Whichever screen is open gets the latest, keeping its place. History, Team and Settings stay as they are.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show };
-const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
+// Whichever screen is open gets the latest, keeping its place. History and Team stay as they are, and Settings only redraws the stages.
+const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show, settings: reloadSettings };
+// The owner can change the stages at any time, and every screen reads them from here.
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
+async function freshStages() {
+  const mine = ++asked;
+  const stages = await get('/stages');
+  if (mine < newest) return;
+  newest = mine;
+  me.stages = stages;
+  setStages(stages);
+}
+const catchUp = async () => { await freshStages(); await RELOAD[readAddress(SCREENS).name]?.(); };
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
-current.refreshLate = async () => { if (readAddress(SCREENS).name !== 'trash') await catchUp(); };
+current.refreshLate = async () => { if (readAddress(SCREENS).name === 'trash') await freshStages(); else await catchUp(); };
 const openPerson = (table, record, stale) => openRecord(table, record, { stages: me.stages, onSaved: catchUp, stale });
 const find = () => openFind((table, record, stale) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record, stale); });
 

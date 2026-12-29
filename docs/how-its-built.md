@@ -19,7 +19,7 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted and never saved here (Cloudflare keeps it for the app), and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
 - Leads and clients each have one next step: words, a date, or both. Finishing it gets its own line in the history ("finished"). Taking it away by hand is an ordinary edit.
 - Winning a lead gives the client the lead's phone, but only if the client has none.
-- Stages have a kind (open, won, lost). Exactly one won and one lost.
+- Stages have a kind (open, won, lost). Exactly one won and one lost. The owner renames, adds, moves and removes them on Settings (`public/stage-list.js`). Won and Lost can only be renamed, and stay last. A stage has no version number, so each change sends what the screen showed and is refused if that has changed.
 - Monthly work: a client's months run from their own start date, and the rules are all in `src/months.js`. When a month opens, the plan's tasks are copied into it, so a plan changed later counts from the next month.
 - Nothing runs on a timer. A month opens when someone looks at the page, and just before any change to the client or plan. Months nobody opened are "not recorded" and owe nothing.
 - Behind means work left from an earlier month, or under an even pace in the last 7 days. A part month (set up, paused or brought back partway) is never behind.

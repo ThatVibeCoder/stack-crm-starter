@@ -102,7 +102,7 @@ at a time. A new field changes the database, so it needs their yes.
 
 **Goal:** the board matches how they sell.
 
-Ask what their stages are called. There's no screen to rename one yet, so different names are a small build. Say so, and build it only on a yes. Don't polish here: step 5 matters more.
+Ask what their stages are called. The owner sets them on Settings (their name, at the bottom of the menu), under Lead stages: rename, add, move and remove. Nothing to build. Don't polish here: step 5 matters more.
 
 **Prove it:** drag a card and refresh. Move a lead to Won, and there's one client, not two.
 

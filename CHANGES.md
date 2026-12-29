@@ -2,6 +2,14 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 4. Change your lead stages on Settings (December 29, 2026)
+- The owner can rename any stage, and add, move or remove the ones besides Won and Lost. Under your name, then Lead stages.
+- A stage with leads in it, Trash included, can't be removed until they are moved.
+
+For Claude: no database change.
+New: `public/stage-list.js` and `tests/stage-list.test.mjs`.
+Changed: `src/api.js`, `data.js`, `fields.js`, `public/app.js`, `board.js`, `client.js`, `settings.js` and `styles.css`.
+
 ## 3. A task list, for people and agents (December 29, 2026)
 - **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
 - Each task says who has it, like "Claude's on it" or "Needs Sam".
