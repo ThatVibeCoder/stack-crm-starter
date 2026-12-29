@@ -1,5 +1,5 @@
 # When more than one person or agent changes the app
-Only for that. Working alone, one change at a time? AGENTS.md is enough.
+Only for that. One agent, one change at a time? "How every change gets made" in AGENTS.md is enough.
 
 ```
   you      change  ->  npm test  ->  pull request
@@ -13,8 +13,7 @@ Only for that. Working alone, one change at a time? AGENTS.md is enough.
   the owner                puts it live, when they choose
 ```
 
-**What changes from AGENTS.md:** you no longer work on main. "Save" means save to your own branch and push it. Only the
-merger adds things to main. Still don't ask the owner about branches: say "it's ready, and waiting to be added".
+**What changes from AGENTS.md:** "Save" means save to your own branch and push it. Only the merger adds things to main. Still don't ask the owner about branches: say "it's ready, and waiting to be added".
 
 **This is a habit, not a lock.** GitHub's free plan can't lock main on a private repo, so nothing stops someone who skips it.
 
@@ -44,4 +43,4 @@ merger adds things to main. Still don't ask the owner about branches: say "it's 
 wrong, and tells the owner in a few words what to do instead.
 
 ## Going live
-Not ready yet. When it is: only from the newest main, with nothing unsaved in the folder, and only by the owner. In main is not live.
+Practice only for now. Only from the newest main, with nothing unsaved in the folder, and only by the owner. In main is not live.

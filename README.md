@@ -1,15 +1,33 @@
 # Stack CRM
 
+**Setting this up for your business? Open [START-HERE.md](START-HERE.md).** It has every step in order, for you and your Claude.
+
 A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
 **This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
 What you change or add here won't move over by itself.
 
 **What works today:** trying it on your own computer with made-up people.
-**Not ready yet:** the guided setup, and putting it online for your team. Don't put real clients in it yet.
+**Not ready yet:** real clients. You can put a practice copy online with made-up people, but nobody has tried those steps on real accounts yet.
 
-- **You bring** your own accounts. To try it, that's only GitHub, for your copy of the code. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
+- **You bring** your own accounts. You need none to try it. GitHub is only for making your own copy of the code there. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
 - **GitHub holds** the code and the made-up people. Never put clients or passwords there.
+
+## Already downloaded it? Try it on your computer
+
+Install Node first (step 1 below), and open a terminal in the app's folder (step 5 below). You don't need GitHub for this.
+
+1. Type `npm start`. The first time, it installs what it needs. The app opens in your browser with made-up people. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board.
+2. To see this month's work, choose **This month** in the menu. Or leave the app running, open a second terminal in the same folder, and type one of these:
+   - `npm run crm -- month` shows everyone, whoever is behind first.
+   - `npm run crm -- month "Ben Moss"` shows one client's tasks.
+   - `npm run crm -- done "Ben Moss" "Blog 5"` marks one done.
+   - `npm run crm -- add "Ben Moss" "Fix contact form"` adds one.
+
+   If it says there are 2 tasks with that name, add `--month` and the first date it shows for the one you mean, like `npm run crm -- done "Ben Moss" "Blog 5" --month 2026-12-17`.
+3. To stop the app, press Control and C in the first terminal.
+
+If the app can't use its usual address, it takes the next free one and says so.
 
 ## Try it
 
@@ -23,7 +41,7 @@ You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
    - **Windows:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
    - **Claude Code or Codex:** open the folder in it and ask it to run the app. You can skip step 6.
-6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If it doesn't, open the address shown after `Ready:`.
+6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board.
 
 Leave that window open while you use the app. To stop it, press Control and C.
 
@@ -42,11 +60,11 @@ For now, everything you add is saved on your computer, inside the app's own fold
 
 ## Checking it
 
-Run `npm start` once first, because it installs what the tests need. Stop the app, then type `npm test`.
+Run `npm start` once first, because it installs what the tests need. Stop the app, then type `npm test`. Expect `fail 0` at the end.
 
-The tests that click through the screens need Google Chrome or Microsoft Edge. If neither one opens, they're skipped, and the end of the list says how many.
+Some tests can be skipped, and the end of the list says how many. Windows always skips one, because it's only for Macs. The tests that click through the screens need Google Chrome or Microsoft Edge, and a few need Git, so without those more are skipped.
 
-[SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
+[SETUP.md](SETUP.md) has the steps for going online. Do the practice steps only, with made-up people, and stop before the real one. Nobody has tried them on real accounts yet.
 
 ## Using it and sharing it
 

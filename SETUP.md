@@ -1,7 +1,7 @@
 # Putting it online
 
-**Going online isn't ready yet. Use this on your own computer, with made-up people.** Do step 1, then stop. Nobody has tried the
-other steps, and the database they set up is about to be replaced.
+**Use made-up people only for now.** Steps 1 to 7 set up a practice copy online, with your own database. Nobody has tried them on
+real accounts yet, so stop before step 8 and don't put real clients in.
 
 Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first.
 
@@ -13,12 +13,16 @@ and ask Claude to look up the current page.
 card, even on the free plan. If a screen shows a price, stop and read it before you agree.
 
 ## 1. Try it on your computer
-Run `npm start`, then `npm test` in a second window.
-**You should see:** the board opens with made-up leads, and the tests end with `fail 0` and `skipped 0`.
+Run `npm start` and look around. Stop it with Control and C, then run `npm test`.
+**You should see:** the board, with made-up leads. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board. The tests end with `fail 0`. Windows always skips one test, because it's only for Macs. Without Google Chrome or Microsoft Edge, or without Git, more are skipped.
 
 ## 2. Make a Cloudflare account
 Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,
 asks you to allow it, and deletes that sign-in when it ends.
+
+**Put only one copy of this app in a Cloudflare account.** Setting it up for another business? Use a different Cloudflare account.
+Two copies start out with the same names there. If a publish ever says "already has a database" about an app that isn't this one, stop.
+Don't run `practice:new-address` or `real:new-address`: it would replace that app.
 
 ## 3. Choose your workers.dev name, then make two databases
 Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
@@ -49,7 +53,7 @@ GitHub or in a chat.
 
 **Before real clients go in,** read what the free plan leaves out. On December 28, 2026, [Supabase's](https://supabase.com/pricing) had no
 automatic backups and paused a project after a week without use. [Neon's](https://neon.com/docs/introduction/plans) could go back 6 hours at most,
-and stopped for the rest of the month if its hours ran out.
+and stopped until the next billing period if that project's free computing time ran out.
 
 ## 4. Fill the practice database and publish it, closed
 ```
@@ -113,7 +117,8 @@ npm run real:db
 npm run real:owner
 npm run real:deploy
 ```
-Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag. Save to git, run
+Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag: in
+`wrangler.jsonc`, put it in place of `PASTE-REAL-AUD`. The team name is already filled in. Save to git, run
 `npm run real:deploy` again, and do the first five checks in step 7 on the real address.
 
 **Only now add real clients.** Start with five.

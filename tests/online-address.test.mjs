@@ -40,7 +40,9 @@ test('cut off while the address is stored: neither address can go on by itself, 
   const other = await newDatabase('practice', true);
   try {
     assert.equal((await online(['practice', 'deploy'])).status, 0);
-    assert.equal((await online(['practice', 'new-address'], { PRACTICE_DATABASE_URL: other.url, FAIL: 'secret put' })).status, 1);
+    const cutOff = await online(['practice', 'new-address'], { PRACTICE_DATABASE_URL: other.url, FAIL: 'secret put' });
+    assert.equal(cutOff.status, 1);
+    assert.match(cutOff.output, /may already be using the database you just gave[^]*run npm run practice:new-address again with the same address/);
     for (const env of [{}, { PRACTICE_DATABASE_URL: other.url }]) {
       rmSync(log, { force: true });
       const { status, output } = await online(['practice', 'deploy'], env);

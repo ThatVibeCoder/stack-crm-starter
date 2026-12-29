@@ -51,7 +51,11 @@ async function everyOne(path) {
 export async function inUse(copy) {
   const app = `/workers/scripts/${readConfig().env[copy].name}`;
   // Anything but a full answer stops the publish. Taken for "nothing there", it could cost the app its database.
-  const full = (list) => { if (!Array.isArray(list)) throw new CloudflareError("[ERROR] It didn't say what the published app uses, so nothing was changed or published."); return list; };
+  const full = (list, ...parts) => {
+    const whole = Array.isArray(list) && list.every((one) => one && parts.every((part) => typeof one[part] === 'string' && one[part]));
+    if (!whole) throw new CloudflareError("[ERROR] It didn't say what the published app uses, so nothing was changed or published.");
+    return list;
+  };
   let deployments;
   try { ({ deployments } = (await askCloudflare(`${app}/deployments`)).result ?? {}); } catch (error) {
     if (error.codes?.length === 1 && error.codes[0] === 10007) return []; // Cloudflare's code for: no such app in this account
@@ -60,10 +64,10 @@ export async function inUse(copy) {
   const uses = new Set();
   const [live] = full(deployments);
   if (!live) return []; // made at Cloudflare, but never published
-  for (const { version_id: version } of full(live.versions?.length ? live.versions : undefined)) {
-    const bindings = full((await askCloudflare(`${app}/versions/${version}`)).result?.resources?.bindings);
+  for (const { version_id: version } of full(live.versions?.length ? live.versions : undefined, 'version_id')) {
+    const bindings = full((await askCloudflare(`${app}/versions/${version}`)).result?.resources?.bindings, 'name', 'type');
     const door = bindings.find(({ type, name }) => type === 'hyperdrive' && name === 'HYPERDRIVE');
-    if (door) uses.add(door.id); // the app takes this one first (src/app.js)
+    if (door) uses.add(full([door], 'id')[0].id); // the app takes this one first (src/app.js)
     else if (bindings.some(({ name }) => name === 'DATABASE_URL')) uses.add('DATABASE_URL');
   }
   return [...uses];

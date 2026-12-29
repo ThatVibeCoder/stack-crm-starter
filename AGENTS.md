@@ -1,12 +1,13 @@
 # Stack CRM
-**Going online isn't ready yet. Use this on your own computer, with made-up people.** If the owner asks to publish it or add
-real clients, say so and stop: no SETUP.md steps past step 1, no `practice:` or `real:` commands, no Cloudflare sign-in.
-Tell them too: this is an early version, the first full release will be a fresh copy, and what they put in this one won't move over by itself.
+**Made-up people only for now, on this computer or online.** If the owner wants it online, help with SETUP.md steps 2 to 7, the
+practice copy. Nobody has tried those on real accounts yet, so say that first. Stop before step 8: no `real:` commands and no real clients yet.
+Tell them too: this is an early version, and newer versions don't add themselves to their copy.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Start here
+- Setting this up for the first time, or the owner says "next step"? START-HERE.md has the steps, in order.
 - BUSINESS.md says whose app this is. Not filled in? Offer to do it, after what they asked for.
 - If BUSINESS.md names someone who merges, or someone else is changing the app too, read docs/working-together.md first.
 - Before a change bigger than a color or a word, read docs/how-its-built.md, docs/changing-the-app.md and NOTES.md
@@ -18,25 +19,44 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   Every save goes through its `write()`, which takes the lock first.
 - A stage has a kind: open, won or lost. Code asks about the kind, never the name.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
-- `npm start` runs it here with made-up people. `npm test` checks everything. In a new folder, run `npm ci` first.
+- `npm start` runs it here with made-up people. The first time in a new folder, it also installs what the app and the tests need. `npm test` runs all the tests.
 - `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
-- Going online: SETUP.md, not ready yet.
+- Going online: SETUP.md, practice only for now.
+- The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses
-- "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
+- "Save": finish the steps in "How every change gets made", then push if there is a GitHub repo. It never changes the live app.
   No git here? Say so, and offer to set it up.
   Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
   pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
-- "Put it live": not ready yet, so say so. Later, this runs the go-live skill.
+- "Put it live" or "publish it": the practice copy only for now. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
 
-## Git is your job
-- Work on main, one change at a time. Get the latest first. Never ask the owner about branches.
-- Never rewrite history or force push.
+## How every change gets made
+Do this by yourself, every time, without being asked. The owner never has to know its name or think about branches.
+
+```
+  build it on its own branch -> npm test -> a fresh agent checks it -> join main -> npm test again -> tell the owner
+            ^                                       |
+            +--------------- FIX -------------------+
+```
+
+1. **Say what done looks like** in one or two lines, before you build. A big ask gets split into small pieces under "Next" in NOTES.md.
+   That's your task list: add your own, tick them off, and do one at a time.
+2. **Build one piece on its own branch:** from the newest main, `git switch -c short-name`. Add a test, run `npm test`, try it on screen, commit.
+3. **The checking line.** Someone who didn't build it checks that exact commit: the `checker` agent in Claude Code. In Codex, a new
+   session told "Read .claude/agents/checker.md and do what it says, for commit" and the commit's id. FIX goes back to step 2, and the new commit gets a
+   new check. After three FIXes, stop and tell the owner what was tried and what you'd do instead.
+4. **The merging line.** The owner asking for the change is the yes to merge it, except for what needs its own yes below. Only a commit with a PASS joins main, one at a time: `git switch main`, then `git merge --no-ff short-name`. If main moved since the
+   check, bring main into the branch and check again first. Then run `npm test` on main. If it broke, undo it with `git revert -m 1 <the merge's id>`.
+5. **Tell the owner** what changed, who checked it, what wasn't checked, and whether it's saved, on practice or live.
+
+A color or a word needs only the tests and a look. Several agents or people at once: docs/working-together.md.
+Never rewrite history or force push.
 
 ## Must never happen
 - Data shown to someone not signed in, or any way around `src/login.js`.
@@ -49,12 +69,11 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Real people in tests, GitHub or a chat, except the team's first names in BUSINESS.md. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
 - Clients signing in here. That is a separate project.
+- Stopping programs by name, like `pkill`. The owner may have the app open. Stop only what you started, by its process id.
 
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, at phone size too.
 - Database changes are a new numbered file in `migrations/`, yours from 9001, in plain Postgres that any company runs. They add. They
   never remove, rename or alter. A new table gets ENABLE ROW LEVEL SECURITY. Copy the example in docs/changing-the-app.md, and list
   the change and the table in `src/own-changes.js`. Your names start with `own_`. Anything else is refused, and the message says what to write.
-- Have someone who didn't make the change check it: the `checker` agent in Claude Code. In Codex, a new session told
-  "Read .claude/agents/checker.md and do what it says". A color or a word only needs the tests and a look.
-- Say what changed, what you didn't check, and whether it is saved, on practice or live.
+- It went through every step of "How every change gets made".
