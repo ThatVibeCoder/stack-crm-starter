@@ -77,5 +77,9 @@ test('stopping ends everything it started, so starting again right away works th
     for (let tries = 0; outright && tries < 50 && !(await portIsFree(port)); tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.ok(await portIsFree(port), `nothing is left behind after ${how}`);
   }
+  // Saving a recording of every request made pages very slow on a busy disk (issue #35).
+  const saved = readdirSync(join(folder, 'again'), { recursive: true }).map(String);
+  assert.ok(saved.some((name) => name.startsWith('engine')), `this looks where Cloudflare's tool saves things: ${saved.join(' ')}`);
+  assert.deepEqual(saved.filter((name) => /observability|trace/i.test(name)), [], 'requests are not recorded');
   rmSync(join(folder, 'again'), { recursive: true }); // Windows refuses this while anything still has a file open
 });

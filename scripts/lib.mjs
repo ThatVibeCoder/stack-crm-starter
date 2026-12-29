@@ -12,7 +12,9 @@ export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what 
 // it says it is. That one is said out loud, not only left out, because Cloudflare's tool also reads settings from a .env file.
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', NODE_TLS_REJECT_UNAUTHORIZED: '1', ...extra };
+  // X_LOCAL_OBSERVABILITY: Cloudflare's tool saves a recording of every request to disk. Nothing here reads it, and on a
+  // busy disk it made pages take over 5 seconds (issue #35).
+  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', X_LOCAL_OBSERVABILITY: 'false', NODE_TLS_REJECT_UNAUTHORIZED: '1', ...extra };
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
