@@ -23,6 +23,13 @@ test("if Cloudflare's answer can't be read, or the Hyperdrive is gone: nothing i
     await stops({ HAS, NOT_FOUND: '[10007,1]' }, /It said: Something else/, address); // the same code, but not only that
     writeFileSync(live, versions);
   }
+  // Lists with something missing inside. Once each, because every publish here takes a while.
+  for (const DEPLOYMENTS of ['{"deployments":[null]}', '{"deployments":[{"versions":[{"percentage":100}]}]}']) await stops({ HAS, DEPLOYMENTS }, /didn't say what the published app uses/, '');
+  for (const binding of ['null', '{"type":"secret_text"}', '{"name":"DATABASE_URL"}', '{"type":"hyperdrive","name":"HYPERDRIVE"}']) {
+    writeFileSync(live, `[[${binding}]]`);
+    await stops({ HAS }, /didn't say what the published app uses/, '');
+  }
+  writeFileSync(live, versions);
   await stops({ HAS, DEPLOYMENTS: '{"deployments":[]}' }, /Paste the practice database's address/, '');
   await stops({ HAS: there(OLDER, ['a-new-one', 'not-made-by-publishing']) }, /isn't in this Cloudflare account any more[^]*npm run practice:new-address/, '');
   writeFileSync(live, '[[]]'); // the app is there, but has no database at all

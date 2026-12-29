@@ -113,7 +113,8 @@ npm run real:db
 npm run real:owner
 npm run real:deploy
 ```
-Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag. Save to git, run
+Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets its own, different AUD tag: in
+`wrangler.jsonc`, put it in place of `PASTE-REAL-AUD`. The team name is already filled in. Save to git, run
 `npm run real:deploy` again, and do the first five checks in step 7 on the real address.
 
 **Only now add real clients.** Start with five.

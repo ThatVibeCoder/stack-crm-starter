@@ -95,6 +95,12 @@ test('a Cloudflare key saved on the computer stops it, in the settings or in a .
     writeFileSync(join(folder, file), 'export CLOUDFLARE_API_TOKEN="made-up-key"\n');
     try { await stopped({}, 'CLOUDFLARE_API_TOKEN'); } finally { rmSync(join(folder, file)); }
   }
+  writeFileSync(join(folder, '.env'), 'CLOUDFLARE_API_TOKEN=\nCLOUDFLARE_API_KEY=""\n');
+  try {
+    const { status, output } = await online(['practice', 'deploy'], { CF_API_TOKEN: '' });
+    assert.equal(status, 0, output);
+    assert.doesNotMatch(output, /has settings for Cloudflare's tool/, "an empty one isn't a key, or a setting");
+  } finally { rmSync(join(folder, '.env')); }
 });
 
 test("a setting that sends Cloudflare's tool somewhere else, or to another account, is left out, and said out loud", async () => {
