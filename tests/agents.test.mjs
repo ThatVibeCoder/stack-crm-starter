@@ -89,7 +89,7 @@ test('everyday words with a slash stay when paths to files come out', () => {
     assert.equal(purpose('Read ' + path + ', then check 24/7.'), 'Read a file, then check 24/7.');
   assert.equal(purpose('Read /example/My Files/Call Notes.md and/or email.'), 'Read a file and/or email.');
   assert.equal(purpose('Check C:\\Example\\My Files\\x.md and 24/7.'), 'Check a file and 24/7.');
-  assert.equal(purpose('Check C:\\Example\\My Files\\x and more. Available 24/7.'), 'Check a file. Available 24/7.');
+  assert.equal(purpose('Check C:\\Example\\My Files\\x and more. Available 24/7.'), 'Check a file');
   assert.equal(purpose('Read ~/Acme Dental Group\n  then check 24/7.'), 'Read a file then check 24/7.');
   assert.equal(purpose('Reads clients/jane-doe.md, then /Users/jane/notes.txt.'), 'Reads a file, then a file.');
   assert.equal(purpose('Opens https://example.test/private?key=1 first.'), 'Opens a link first.');
@@ -97,15 +97,16 @@ test('everyday words with a slash stay when paths to files come out', () => {
 
 test('a folder with spaces at the end of an absolute path stays out of the generated list', () => {
   const to = { remembered: join(folder, 'absolute-folder'), shown: join(folder, 'absolute.json') };
-  const paths = ['/Users/example/', '/home/example/', '/Volumes/My Files/', '~/', 'C:\\Example\\'];
-  const steps = paths.map((path, i) => (i + 1) + '. **Guide** Read ' + path + 'Acme Dental Group for details. Next step.');
+  const paths = ['/Users/example/', '/home/example/', '/Volumes/My Files/', '~/', 'C:\\Example\\', '/tmp/', '/private/tmp/']
+    .flatMap((path) => ['Acme Dental Group', 'Acme.Co Dental Group', 'Acme Inc. Dental Group'].map((name) => path + name));
+  const steps = paths.map((path, i) => (i + 1) + '. **Guide** Read ' + path + ' for details. Next step.');
   put('absolute/care/desk/team.md', ['---', 'purpose: Read ~/Acme Dental Group', '---', '# Desk', '## Workflow: Read', '### Start', ...steps].join('\n'));
   updateTeams(join(folder, 'absolute'), to);
   const saved = readFileSync(to.shown, 'utf8');
   assert.doesNotMatch(saved, /Acme|Dental|Group/);
   const [desk] = JSON.parse(saved).departments[0].teams;
   assert.equal(desk.about, 'Read a file');
-  assert.deepEqual(desk.workflows[0].nodes.map((one) => one.detail), paths.map(() => 'Read a file. Next step.'));
+  assert.deepEqual(desk.workflows[0].nodes.map((one) => one.detail), paths.map(() => 'Read a file'));
 });
 
 test('paths can start in the vault or in departments, even without a file ending', () => {

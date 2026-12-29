@@ -41,9 +41,9 @@ function wordsOnly(text = '', exists) {
     .replace(/<?(?:mailto:)?[^\s<>()\[\],;:@]+@[^\s<>()\[\],;:]*[\p{L}\d]>?/gu, '')
     .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>()[\]\x60]*(?<![.,;!?])/gi, 'a link')
     .replace(/(["'\x60])(?=[^"'\x60\n]*[/\\])[^"'\x60\n]*\.[A-Za-z]\w{0,5}\1/g, 'a file')
-    // An unquoted folder can have spaces right up to the end of the sentence or line.
-    .replace(/(["'\x60])(?:\/(?:Users|home|Volumes)\/|(?:~|[a-z]:)[/\\]).*?\1/gi, 'a file')
-    .replace(/(?<![\w/\\.~:-])(?:\/(?:Users|home|Volumes)\/|(?:~|[a-z]:)[/\\]).*?(?:\.[a-z]\w{0,5}(?=[\s,;.!?)]|$)|(?=[.!?](?:\s|$)|$))/gim, 'a file')
+    // An unquoted folder can have spaces and dots, so nothing marks its end. Drop the rest of the line, unless it ends in a usual file type.
+    .replace(/(["'\x60])(?:\/[^\s\x60\"'/]+\/|(?:~|[a-z]:)[/\\]).*?\1/gi, 'a file')
+    .replace(/(?<![\w/\\.~:-])(?:\/[^\s"'<>()[\]\x60/]+\/|(?:~|[a-z]:)[/\\]).*?(?:\.(?:md|txt|csv|tsv|json|ya?ml|html?|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|mp[34]|mov|zip|m?js|ts|py|sh|sql)(?=[\s,;.!?)]|$)|$)/gim, 'a file')
     // Follow the same separator through folders with spaces. Stop at a file ending before more words.
     .replace(/(?<![\w/\\.~:-])(?:(?:~|\.{1,2}|[A-Za-z]:)|\/[^\s"'<>()[\]\x60/]+)([/\\])(?:\.?[^\n"'<>()[\]\x60/\\.,;!?]+\1)*(?:[^\n"'<>()[\]\x60/\\.,;!?]+\.[A-Za-z]\w{0,5}(?![\w/\\])|[^\s"'<>()[\]\x60]*)(?<![.,;!?])/g, 'a file')
     .replace(/(?<![\w/\\.~:-])([^\s"'<>()[\]\x60/\\]+)[/\\][^\s"'<>()[\]\x60]*(?<![.,;!?])/g, (path, first) =>
