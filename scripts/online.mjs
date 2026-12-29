@@ -24,7 +24,7 @@ import { startingStages } from '../src/fields.js';
 import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
-import { adds, checkList, checkStages, copyOf, migrate, pending } from './migrate.mjs';
+import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
 
@@ -187,7 +187,7 @@ if (job === 'db') {
 async function backUp(waiting) {
   const [tables, changes] = await db.transaction(async (tx) => {
     const sql = async (text) => (await tx.query(text)).rows;
-    return [await everyRow(sql, adds(waiting).tables), await changesHad(sql)];
+    return [await everyRow(sql, tablesComing(waiting)), await changesHad(sql)];
   });
   const now = new Date().toISOString();
   return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify(await fullCopy(tables, changes, now)));

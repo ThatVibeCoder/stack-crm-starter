@@ -59,14 +59,15 @@ export async function openData(db, email, copy, needed = CHANGES) {
 // change this app needs? If not, or if we can't tell, the app is closed. One that is AHEAD is fine: changes only add, so
 // the app from before them still works.
 async function checkDatabase(db, email, copy, needed) {
-  const { rows: [found] } = await db.query('SELECT (SELECT max(copy) FROM this_copy) AS copy, ARRAY(SELECT name FROM schema_changes) AS changes').catch((error) => {
+  const { rows: [found] } = await db.query('SELECT (SELECT max(copy) FROM this_copy) AS copy, (SELECT string_agg(name, chr(10)) FROM schema_changes) AS changes').catch((error) => {
     if (error instanceof Refusal) throw error; // not reached, and it already says so plainly
     if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
     console.error('Could not check the database:', error.code ?? 'no code');
     throw new Refusal(503, "The app couldn't check its database, so it is closed. Being closed loses nothing. Try again in a minute. If it stays closed, tell the owner.");
   });
   if (found.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
-  if (needed.every((name) => found.changes.includes(name))) return;
+  const had = found.changes?.split('\n') ?? [];
+  if (needed.every((name) => had.includes(name))) return;
   // Closed either way. This only decides who is shown the fix, and if we can't tell, it isn't shown.
   const { rows: [user] } = await db.query('SELECT role FROM team WHERE email = $1 AND active = 1', [email]).catch(() => ({ rows: [] }));
   if (user?.role !== 'owner') throw new Refusal(503, 'The app is closed for now, because an update isn\'t finished. Being closed loses nothing, but nothing new can be saved yet. Please tell the owner.');
@@ -90,10 +91,11 @@ function dataFor(db, user) {
       const sql = asker(tx);
       await sql('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', account);
       // We may have waited for someone else's save. It may have been the one that turned this person off.
-      const [me] = await sql('SELECT role, active, clock_timestamp() AS now FROM team WHERE id = $1 AND account_id = $2', user.id, account);
+      const [me] = await sql(`SELECT role, active, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now
+        FROM team WHERE id = $1 AND account_id = $2`, user.id, account);
       if (!me?.active) throw new Refusal(403, 'You were just taken off this team. Nothing was saved.');
       if (owner) ownerOnly(me.role);
-      return work(sql, me.now.toISOString());
+      return work(sql, me.now);
     }).catch(explain);
   }
 

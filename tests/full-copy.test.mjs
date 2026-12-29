@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
+import { fullCopy } from '../src/full-copy.js';
 import { appCopy, changed, olderKind, restoreCheck, runOwn } from './app-copy.mjs';
 import { openApp } from './helpers.mjs';
 
@@ -86,4 +87,38 @@ test('very big numbers in the owner\'s own fields come back exactly', async () =
       assert.deepEqual(await inWords(other.db), await inWords(mine.db));
     } finally { await other.close(); }
   } finally { await mine.close(); }
+});
+
+test('dates, times, JSON and lists in the owner\'s own fields come back exactly, wherever the server is', async () => {
+  const fields = ['own_at TIMESTAMPTZ', 'own_seen TIMESTAMP', 'own_day DATE', 'own_wait INTERVAL', 'own_more JSONB', 'own_tags TEXT[]'].map((field) => `ALTER TABLE clients ADD COLUMN ${field}`);
+  const own = { '9998_own_a.sql': fields.join('; ') };
+  const mine = await openApp();
+  try {
+    await runOwn(mine.db, own);
+    await mine.db.query(`UPDATE clients SET own_at = '2026-12-28 19:00:00.123456-05', own_seen = '2026-12-28 19:00:00.123456', own_day = '2026-12-28', own_wait = '1 day 02:03:04',
+      own_more = '{"by": "O''Brien", "ad": 120210000000000123}', own_tags = ARRAY['a, b', 'say "hi"', NULL] WHERE id <> 'client-1'`);
+    await mine.db.query("SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'");
+    const copy = (await mine.owner.post('/export', {})).body;
+    assert.equal(copy.tables.clients.find((row) => row.id === 'client-2').own_at, '2026-12-29 00:00:00.123456+00');
+    const folder = appCopy(own, { '9998_own_a.sql': fields.map((statement) => ({ statement, why: 'it only adds' })) });
+    const { status, output, sql } = restoreCheck(folder, copy);
+    assert.equal(status, 0, output);
+    const other = await openApp({ madeUpData: false });
+    try {
+      await runOwn(other.db, own);
+      await other.db.query(sql);
+      const inWords = async (db) => { await db.query("SET TimeZone = 'UTC'; SET DateStyle = 'ISO'"); return (await db.query('SELECT row_to_json(clients)::text AS words FROM clients ORDER BY id')).rows; };
+      assert.deepEqual(await inWords(other.db), await inWords(mine.db));
+    } finally { await other.close(); }
+  } finally { await mine.close(); }
+});
+
+test('no full copy is made of a database that lost its list of changes', async () => {
+  await assert.rejects(fullCopy({ clients: [] }, [], 'now'), /lost its list of the changes it had.*nothing was saved/);
+  await assert.rejects(fullCopy({ clients: [] }, ['9001_own_a.sql'], 'now'), /lost its list/);
+});
+
+test('a file that an editor saved again, with a mark at the start, is still read', () => {
+  const { status, output } = restoreCheck(ROOT, full, '\uFEFF');
+  assert.equal(status, 0, output);
 });
