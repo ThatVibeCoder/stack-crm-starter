@@ -103,8 +103,20 @@ test('commands for the real copy stop when no person is typing', () => {
   }
 });
 
-test('database changes are numbered files in order', () => {
-  migrationFiles().forEach((name, i) => assert.match(name, new RegExp(`^${String(i + 1).padStart(4, '0')}_[a-z0-9_]+\\.sql$`)));
+// Ours go 0001, 0002 and so on, with none missing. An owner's own start at 9001, so an update never brings the same number.
+function checkNumbers(names) {
+  const own = names.filter((name) => /^9\d{3}_[a-z0-9_]+\.sql$/.test(name) && !name.startsWith('9000'));
+  names.filter((name) => !own.includes(name)).forEach((name, i) => assert.match(name, new RegExp(`^${String(i + 1).padStart(4, '0')}_[a-z0-9_]+\\.sql$`),
+    `migrations/${name}: is this your own change? Number it from 9001, like 9001_own_last_call.sql. The template's own go 0001, 0002 and so on, with none missing.`));
+  own.forEach((name, i) => assert.notEqual(name.slice(0, 4), own[i - 1]?.slice(0, 4), `migrations/${name}: that number is used twice. Give it the next one.`));
+}
+test('database changes are numbered files in order, and an owner\'s own start at 9001', () => {
+  checkNumbers(migrationFiles());
+  for (const good of [['0001_a.sql', '9001_own.sql'], ['0001_a.sql', '0002_b.sql', '9001_own.sql', '9004_own_b.sql']]) checkNumbers(good);
+  for (const bad of [['0001_a.sql', '0003_b.sql'], ['0002_a.sql'], ['0001_a.sql', '0001_b.sql'], ['0001_a.sql', '0500_own.sql'], ['0001_a.sql', '9000_own.sql'], ['0001_a.sql', '10001_own.sql']]) {
+    assert.throws(() => checkNumbers(bad), /Number it from 9001/, bad.join());
+  }
+  assert.throws(() => checkNumbers(['0001_a.sql', '9001_a.sql', '9001_b.sql']), /used twice/);
 });
 
 test('no keys, .env files or strange packages', () => {
