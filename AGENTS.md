@@ -18,7 +18,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   Every save goes through its `write()`, which takes the lock first.
 - A stage has a kind: open, won or lost. Code asks about the kind, never the name.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
-- `npm start` runs it here with made-up people. `npm test` checks everything. In a new folder, run `npm ci` first.
+- `npm start` runs it here with made-up people. The first time in a new folder, it also installs what the app and the tests need. `npm test` runs all the tests.
 - `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
