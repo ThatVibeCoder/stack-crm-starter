@@ -20,7 +20,7 @@ test('it reads departments, teams, members and skills, and only their names and 
   put('departments/client-care/help-desk/flows/start.md', 'not a member');
   put('departments/client-care/help-desk/skills/shared/SKILL.md', 'no top part');
   put('departments/empty/nothing/note.txt', 'x');
-  const to = { remembered: join(folder, 'remembered'), shown: join(folder, 'shown.json'), say: () => {}, changed: () => {} };
+  const to = { remembered: join(folder, 'remembered'), shown: join(folder, 'shown.json'), say: () => {} };
   assert.equal(updateTeams(undefined, to), null, 'nothing happens until it is told where');
   assert.equal(updateTeams(join(folder, 'departments'), to), '1 department, 1 team, 1 member, 2 skills');
   const shown = readFileSync(to.shown, 'utf8');
@@ -47,7 +47,7 @@ test("a team's flow.json is used, and a wrong one gets a plain note and leaves t
   const shownWith = (text) => {
     const said = [];
     put('flows/care/desk/flow.json', text);
-    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note), changed: () => {} }), '1 department, 1 team, 0 members, 0 skills');
+    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note) }), '1 department, 1 team, 0 members, 0 skills');
     return { said, flow: JSON.parse(readFileSync(to.shown, 'utf8')).departments[0].teams[0].flow };
   };
   const extra = flow();
@@ -114,22 +114,23 @@ test('the folder above is turned down and not remembered, and the page is only w
   put('company/tools/care/SKILL.md', '---\nname: care\n---');
   assert.throws(() => updateTeams(join(folder, 'company'), to), /departments folder inside/);
   assert.ok(!existsSync(to.remembered) && !existsSync(to.shown));
-  const changes = [];
-  const run = () => updateTeams(join(folder, 'company/departments'), { ...to, changed: (note) => changes.push(note) });
+  const run = () => updateTeams(join(folder, 'company/departments'), to);
   run();
   utimesSync(to.shown, 1, 1);
   run();
   assert.equal(statSync(to.shown).mtimeMs, 1000, 'left alone');
-  assert.equal(changes.length, 1);
-  assert.match(changes[0], /Save it in git/);
+  assert.match(readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'), /^public\/agent-teams\.json$/m, 'npm start may write it without leaving anything unsaved');
 });
 
 test('everyone on the team can see the teams, pick a department and open one, also on a phone', { skip }, async () => {
   for (const [who, size] of [['owner'], ['staff', PHONE]]) {
     const page = await open(who, 'agents', size);
-    const real = await page.evaluate(() => fetch('/agent-teams.json').then((answer) => answer.json()));
-    for (const team of real.departments.flatMap((one) => one.teams)) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
-    assert.equal(await page.locator('.agent-team').count(), real.departments.flatMap((one) => one.teams).length);
+    await page.route('**/agent-teams.json', (route) => route.fulfill({ status: 404 }));
+    await page.reload();
+    await page.getByText('These teams are examples').waitFor();
+    const examples = await page.evaluate(() => fetch('/agent-teams-example.json').then((answer) => answer.json()));
+    for (const team of examples.departments.flatMap((one) => one.teams)) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
+    await page.unroute('**/agent-teams.json');
     await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
     await page.reload();
     await page.getByRole('button', { name: 'Coaching 2', exact: true }).click();
@@ -145,7 +146,7 @@ test('everyone on the team can see the teams, pick a department and open one, al
     await page.getByRole('heading', { name: 'Agent teams', level: 1 }).waitFor();
     assert.deepEqual(page.errors, []);
   }
-  assert.notEqual((await fetch(`${base}/agent-teams.json`, { redirect: 'manual' })).status, 200, 'not without signing in');
+  assert.notEqual((await fetch(`${base}/agent-teams-example.json`, { redirect: 'manual' })).status, 200, 'not without signing in');
 });
 
 // The screen tests use their own made-up teams, so they still pass once an owner's teams are on the page.
@@ -223,8 +224,8 @@ test('with no flow.json it is drawn from the folders, and says so', { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
-test('on a phone, in the dark, the words can be read and a step is not hidden by its panel', { skip }, async () => {
-  const page = await openTeam('care-desk', { ...PHONE, colorScheme: 'dark' });
+test('on a phone, a step is not hidden by its panel', { skip }, async () => {
+  const page = await openTeam('care-desk', PHONE);
   const step = page.getByRole('button', { name: '<b>Third</b>' });
   await step.tap();
   await page.locator('.flow-panel').waitFor();
@@ -232,8 +233,5 @@ test('on a phone, in the dark, the words can be read and a step is not hidden by
   assert.ok(box.y + box.height <= panel.y && await inSight(page, step));
   assert.ok((await place(page)).zoom >= 0.8);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  const light = (color) => color.match(/[\d.]+/g).slice(0, 3).reduce((sum, one) => sum + Number(one), 0);
-  const look = await page.locator('.flow-panel').evaluate((one) => [getComputedStyle(one).color, getComputedStyle(one).backgroundColor]);
-  assert.ok(light(look[0]) > 600 && light(look[1]) < 200, look.join(' on '));
   assert.deepEqual(page.errors, []);
 });

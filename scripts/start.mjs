@@ -49,7 +49,7 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
 
 // The Agent teams page follows your departments folder, once `npm run teams` has been told where it is.
 const { updateTeams } = await import('./teams.mjs');
-// A test's own copy (CLIENT_BOARD_STATE) leaves the page alone, so running the tests never changes a file git keeps.
+// A test's own copy (CLIENT_BOARD_STATE) leaves the page alone.
 const notes = [];
 try { if (!process.env.CLIENT_BOARD_STATE) updateTeams(undefined, { say: (note) => notes.push(note) }); } catch (error) { console.log(`The Agent teams page wasn't updated. ${error.message}`); }
 if (notes.length) console.log(`Agent teams: ${notes.length} thing${notes.length === 1 ? '' : 's'} in your teams folder couldn't be shown. To see which: npm run teams`);

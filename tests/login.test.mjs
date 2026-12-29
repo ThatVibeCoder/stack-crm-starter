@@ -89,8 +89,8 @@ test('opening a page asks the database about the person once, not again for ever
     const files = readdirSync(`${ROOT}public`).filter((name) => !/\.(html|csv|json)$/.test(name));
     assert.ok(files.length >= 19 && files.includes('app.js'), files.join(' '));
     for (const name of files) assert.equal(await questions(`/${name}`), 0, name);
-    // agent-teams.json is about the owner's own business, so it asks like the data does.
-    for (const path of ['/', '/agent-teams.json', '/api/me', '/api/leads']) assert.equal(await questions(path), 1, path);
+    // The list of agent teams is about the owner's own business, so it asks like the data does.
+    for (const path of ['/', '/agent-teams-example.json', '/api/me', '/api/leads']) assert.equal(await questions(path), 1, path);
   } finally { await counted.close(); between.close(); await database.close(); }
 });
 

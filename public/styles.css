@@ -240,19 +240,18 @@ form h3 { margin-top: 18px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 16px 0 8px; cursor: pointer; }
 
 /* Agent teams */
-.agents { --tint: #eef2f8; --over: #f8fafc; --on-main: #fff; --note: #fbf3e2; --note-ink: #6d4a13; }
-.made-up { padding: 10px 14px; border-radius: 8px; background: var(--note); color: var(--note-ink); }
+.made-up { padding: 10px 14px; border-radius: 8px; background: #fbf3e2; color: #6d4a13; }
 .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 18px; }
 .totals div { padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .totals b { display: block; font-size: 28px; line-height: 1.2; color: var(--main); font-variant-numeric: tabular-nums; } .totals span { color: var(--quiet); font-size: 14px; }
 .departments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
-.departments [aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main); }
+.departments [aria-pressed=true] { background: var(--main); border-color: var(--main); color: #fff; }
 .agent-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 14px; }
 .agent-team { display: flex; flex-direction: column; gap: 8px; min-height: 230px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.agent-team:hover { background: var(--over); border-color: #aab6c8; }
+.agent-team:hover { background: #f8fafc; border-color: #aab6c8; }
 .agent-team h2 { font-size: 17px; } .agent-team h2::after { content: '\203a' / ''; float: right; color: var(--quiet); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; color: var(--quiet); font-size: 14px; }
-.agents code { padding: 2px 7px; border-radius: 6px; background: var(--tint); color: var(--main-dark); font: 13px ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.agents code { padding: 2px 7px; border-radius: 6px; background: #eef2f8; color: var(--main-dark); font: 13px ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .agent-team .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .has { margin-top: auto; color: var(--quiet); font-size: 14px; }
 /* One team's page: the picture needs the room. */
@@ -287,22 +286,13 @@ button.flow-head:hover strong { text-decoration: underline; }
 .flow-words { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
 .flow-words > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .flow-words > span { -webkit-line-clamp: 1; margin-top: 1px; color: var(--quiet); font-size: 13px; }
 .flow-step:has(.flow-badge) strong { padding-right: 44px; }
-.flow-badge { position: absolute; top: 6px; right: 8px; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--main-dark); font-size: 12px; font-weight: 600; }
+.flow-badge { position: absolute; top: 6px; right: 8px; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 6px; background: #eef2f8; color: var(--main-dark); font-size: 12px; font-weight: 600; }
 .flow-label { position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: 100px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--quiet); font-size: 13px; line-height: 1.3; text-align: center; pointer-events: none; }
 .flow-label.beside { transform: translateY(-50%); max-width: 105px; padding: 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-panel { position: absolute; top: 14px; right: 14px; width: 300px; max-height: calc(100% - 28px); overflow: auto; padding: 14px 16px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 32px rgb(28 37 54 / .22); overflow-wrap: anywhere; cursor: auto; touch-action: auto; user-select: text; -webkit-user-select: text; }
 .flow-panel-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 6px; } .flow-panel h2 { font-size: 17px; } .flow-panel-top button { margin: -8px -10px 0 0; }
 .flow-panel p { margin-bottom: 10px; } .flow-panel p:empty { display: none; }
 .drawn { margin: 12px 2px 0; font-size: 14px; }
-/* This screen follows a computer or phone set to dark. The other screens are light only, for now. */
-@media (prefers-color-scheme: dark) {
-  body:has(.screen.agents), body:has(.screen.agents) > #bar, main:has(> .agents) {
-    --page: #131927; --card: #1d2536; --line: #35415a; --ink: #e8ecf5; --quiet: #a9b4ca; --main: #9db4f0; --main-dark: #c3d1f7;
-    --blue: #8ea4da; --teal: #62a9d2; --green: #6bb381; --amber: #d6a04f; --red: #dd8079; --purple: #aa91d8; --pink: #d888b3; --gray: #a3abba;
-  }
-  main:has(> .agents) { min-height: 100dvh; color: var(--ink); color-scheme: dark; }
-  .agents { --tint: #2b364f; --over: #232c40; --on-main: #131927; --note: #3a2f1a; --note-ink: #f0d9a8; }
-}
 
 details.past { margin-top: 12px; }
 details.past summary { cursor: pointer; color: var(--quiet); }

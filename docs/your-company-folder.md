@@ -22,7 +22,8 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run `npm run teams -- ` and the path to the folder
 that holds the departments. It expects `department/team/member/skills/skill/SKILL.md`, and shows only names, descriptions and each team's `flow.json`. Everyone who can sign in sees them, so look through
 them first. After that, `npm start` keeps the page current on this computer, and the online copy catches up at the next publish.
-**For the agent:** when it says `public/agent-teams.json` changed, look it over and commit it. The checker and publishing need a folder with nothing unsaved. If it says something wasn't shown, `npm run teams` names it and says why.
+**For the agent:** the list is in `public/agent-teams.json`. Git leaves it out, so there's nothing to commit, but publishing does send it: publish from the computer where
+`npm run teams` was set up, or the online page shows the examples. If it says something wasn't shown, `npm run teams` names it and says why.
 
 **Show how a team works.** Without a `flow.json`, the page draws a team from its folders: where it starts, its members and their skills. To show the
 work itself, put a `flow.json` in the team's folder, next to its `SKILL.md`, then run `npm run teams` again. **For the agent:** read that team's own

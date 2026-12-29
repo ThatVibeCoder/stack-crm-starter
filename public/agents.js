@@ -1,5 +1,5 @@
 // Your agent teams: departments, their teams, how each one works, who is on it and what they can do.
-// It shows what is in agent-teams.json. `npm run teams` writes that file from your departments folder.
+// It shows what is in agent-teams.json. `npm run teams` writes that file from your departments folder. Until then, it shows the examples.
 import { el, heading } from './ui.js';
 import { icon } from './icons.js';
 import { colorOf, flowPicture } from './flow.js';
@@ -22,7 +22,8 @@ function withAddresses(teams) {
 }
 
 export async function agentsScreen(main, me, view) {
-  const answer = await fetch('/agent-teams.json').catch(() => null);
+  let answer = await fetch('/agent-teams.json').catch(() => null);
+  if (answer?.status === 404) answer = await fetch('/agent-teams-example.json').catch(() => null);
   if (!answer?.ok) throw new Error("Your agent teams couldn't be loaded. Check your internet and try again.");
   const { example, departments } = await answer.json();
   const teams = withAddresses(departments.flatMap((one, i) => one.teams.map((team) => ({ ...team, department: one.name, color: colorOf('', i) }))));

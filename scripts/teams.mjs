@@ -9,6 +9,7 @@ import { ROOT, stopPlainly } from './lib.mjs';
 import { Refusal } from '../src/refusal.js';
 
 const REMEMBERED = `${ROOT}.teams-folder`;
+// Git leaves this one out, so npm start can refresh it and a publish still finds nothing unsaved.
 const SHOWN = `${ROOT}public/agent-teams.json`;
 
 const inWords = (name) => name.replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
@@ -143,7 +144,7 @@ const count = (departments) => {
 };
 
 // With no folder given, uses the remembered one. Gives null if there is none yet.
-export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log, changed = console.log } = {}) {
+export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log } = {}) {
   const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
   if (!folder) return null;
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: npm run teams -- ../my-company/departments`);
@@ -152,11 +153,7 @@ export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say
   const departments = readTeams(folder, say);
   if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
   const text = `${JSON.stringify({ departments }, null, 1)}\n`;
-  const same = existsSync(shown) && readFileSync(shown, 'utf8').replaceAll('\r\n', '\n') === text; // git on Windows can change the line ends
-  if (!same) {
-    writeFileSync(shown, text);
-    changed('Your agent teams changed, so public/agent-teams.json did too. Save it in git: checking and publishing need a folder with nothing unsaved.');
-  }
+  if (!existsSync(shown) || readFileSync(shown, 'utf8') !== text) writeFileSync(shown, text);
   if (given) writeFileSync(remembered, `${folder}\n`);
   return count(departments);
 }
