@@ -61,7 +61,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       'aria-controls': shortcuts.id, onclick: () => {
         if (folded()) {
           // Reveal the links in the full menu, including the current group's links.
-          setFolded(false);
+          chooseWidth(false);
           if (arrow.disabled) {
             shortcuts.querySelector('a').focus();
             return;
@@ -96,9 +96,12 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   const fold = el('button', { type: 'button', class: 'fold', onclick: () => {
     if (phone.matches) { closeMenu(); return; }
-    setFolded(!document.body.classList.contains('folded'));
-    remember(key('width'), folded() ? 'folded' : 'open');
+    chooseWidth(!folded());
   } }, icon('fold'));
+  function chooseWidth(value) {
+    setFolded(value);
+    remember(key('width'), value ? 'folded' : 'open');
+  }
   function setFolded(value) {
     document.body.classList.toggle('folded', value);
     updateMenu();
@@ -181,8 +184,9 @@ export async function menuLists(...extra) {
   const mine = ++asked;
   const paths = ['/leads', '/clients', '/months', '/to_dos'];
   const lists = extra.length ? await getFresh(...paths, ...extra) : await Promise.all(paths.map(get));
+  const [leads, clients, months, { items: todo }] = lists;
+  if (months.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
   if (mine === asked) {
-    const [leads, clients, months, { items: todo }] = lists;
     counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length };
     for (const [name, rows] of Object.entries({ leads, clients, todo })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;

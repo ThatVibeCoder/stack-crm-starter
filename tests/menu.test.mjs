@@ -323,3 +323,16 @@ test('the ten CRM screens fit phones and use the space next to the menu on wide 
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });
+
+test('opening Clients views with the keyboard keeps the full menu after reload', { skip }, async () => {
+  const page = await open('staff', 'dashboard', { viewport: { width: 1440, height: 900 } });
+  await page.getByRole('button', { name: 'Fold the menu' }).press('Enter');
+  const arrow = page.getByRole('button', { name: 'Clients views' });
+  await arrow.press('Enter');
+  await page.locator('#views-clients').waitFor();
+  await page.reload();
+  await page.locator('.dashboard h1').waitFor();
+  assert.equal(await arrow.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Fold the menu' }).isVisible(), true);
+  assert.deepEqual(page.errors, []);
+});

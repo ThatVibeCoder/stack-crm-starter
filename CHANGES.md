@@ -6,7 +6,8 @@ folder and say: "Bring change 1 into my copy, keep anything we changed ourselves
 - Pages start beside the menu. On bigger screens you can compare clients and tasks in columns and see more cards side by side.
 - Use the arrows beside Leads, Clients and Task list to hide or show their views. Your browser remembers each person's choices. The section you're in stays open.
 - Dashboard shows open leads by stage, progress on monthly work and clients renewing soon. Add a lead, client or task from the top.
-- Settings shows a preview of the business name and color before you save.
+- Dashboard counts work due even before you open This month. Only owners see who made a full copy and when in History.
+- Settings previews the business name and color, warns before you leave unsaved changes and keeps the keyboard on the form after a save. Back to CRM remembers your place through a reload.
 
 This uses changes 4 to 6. No database change.
 

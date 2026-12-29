@@ -97,11 +97,13 @@ export function button(label, run, className = '') {
   return node;
 }
 
+export const mayDiscard = () => confirm('Close without saving what you typed?');
+
 // Opens a dialog. `isDirty` can ask before typed text is thrown away.
 export function openDialog(title, content, isDirty = () => false) {
   const dialog = document.getElementById('dialog');
   document.body.append(document.getElementById('toast'));
-  const mayClose = () => !isDirty() || confirm('Close without saving what you typed?');
+  const mayClose = () => !isDirty() || mayDiscard();
   dialog.mayClose = mayClose;
   dialog.oncancel = (event) => { if (!mayClose()) event.preventDefault(); };
   dialog.replaceChildren(

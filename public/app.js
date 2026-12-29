@@ -12,6 +12,7 @@ import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
 import { agentsScreen } from './agents.js';
 import { reload as reloadSettings, settingsScreen } from './settings.js';
+import { guardBusiness } from './business-form.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { watch } from './live.js';
@@ -32,17 +33,27 @@ const SCREENS = {
 };
 let me;
 let back = '#leads';
+let leaveBusiness;
 
 async function show() {
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
   if (name !== 'settings') back = location.hash;
+  else {
+    // Keep the return link with this Settings visit, even across a reload.
+    back = history.state?.back ?? back;
+    history.replaceState({ back }, '');
+  }
   markPlace(name, view, SCREENS[name].under);
   document.title = `${SCREENS[name].label} - ${me.account.name}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
   document.getElementById('main').replaceChildren(box);
-  try { await SCREENS[name].open(box, me, view, back); } catch (error) {
+  try {
+    await SCREENS[name].open(box, me, view, back);
+    const form = box.querySelector('.business-form');
+    if (box.isConnected && form) leaveBusiness = guardBusiness(form, me);
+  } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
 }
@@ -86,6 +97,8 @@ async function start() {
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
   });
   addEventListener('hashchange', async () => {
+    if (leaveBusiness && !leaveBusiness()) return;
+    leaveBusiness = null;
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');

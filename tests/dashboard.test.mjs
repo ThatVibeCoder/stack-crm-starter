@@ -11,8 +11,11 @@ const sql = [OTHER_BUSINESS, `
   UPDATE leads SET next_step_date = '${day(7)}' WHERE id = 'lead-4';
   UPDATE leads SET next_step_date = '${day(8)}' WHERE id = 'lead-5';
   UPDATE clients SET looked_after_by = 'team-sam' WHERE id = 'client-2';
+  INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('care', 'acct-demo', 'Care', 'x', 'x');
+  INSERT INTO plan_items (id, account_id, plan_id, name, monthly, position) VALUES ('blogs', 'acct-demo', 'care', 'Blog', 3, 1);
+  UPDATE clients SET plan_id = 'care', start_date = '${day(-25)}' WHERE id = 'client-1';
   INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name, touched)
-    SELECT id, account_id, id, 1, '${day(-40)}', '${day(-10)}', 'full', 'Care', 1 FROM clients WHERE id IN ('client-1','client-2');
+    SELECT id, account_id, id, 1, '${day(-40)}', '${day(-10)}', 'full', 'Care', 1 FROM clients WHERE id = 'client-2';
   INSERT INTO tasks (id, account_id, client_id, month_id, item, name, position, created_at, updated_at)
     SELECT id, account_id, client_id, id, 'Blog', 'Blog', 1, 'x', 'x' FROM months;
   INSERT INTO to_dos (id, account_id, name, due_date, status, person_id, created_at, updated_at) VALUES
@@ -215,4 +218,25 @@ test('Dashboard uses open stage kinds, the renewal shortcut and work from curren
   await page.keyboard.press('Escape');
   assert.deepEqual(page.errors, []);
   await page.context().close();
+});
+
+test('Dashboard counts an unopened month like This month without starting it for staff', { skip }, async () => {
+  const page = await open('staff', 'dashboard', PHONE);
+  const months = () => api(page, 'GET', '/months');
+  const before = await months();
+  assert.equal(before.to_open, 1);
+  assert.equal(before.clients.find((client) => client.id === 'client-1').month, null);
+  await page.reload();
+  const behind = list(page, 'Clients behind');
+  await behind.locator('[href="#client/client-1"]').waitFor();
+  assert.match(await behind.textContent(), /0 of 3 done/);
+  assert.equal(await page.locator('.plan-progress strong').innerText(), '0 of 3');
+  assert.equal((await totals(page))[2], '2');
+  assert.equal(await page.locator('nav a[href="#month"] b').textContent(), '2');
+  assert.deepEqual(await months(), before);
+  await behind.locator('header a').tap();
+  await page.getByText('2 clients are behind').waitFor();
+  assert.equal((await months()).to_open, 0);
+  assert.equal(await page.locator('.their-month', { hasText: 'Ada Lark' }).locator('.state').innerText(), 'Behind');
+  assert.deepEqual(page.errors, []);
 });

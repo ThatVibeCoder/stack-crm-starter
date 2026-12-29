@@ -126,3 +126,85 @@ test('settings links work by keyboard, survive reload and stay on the phone scre
   await page.locator('#top').getByText('Maple Studio').waitFor();
   assert.deepEqual(page.errors, []);
 });
+
+test('full copies stay owner-only on every page and filter of History', async () => {
+  const app = await openApp();
+  try {
+    await app.db.query(OTHER_BUSINESS);
+    const other = await app.as('zed@example.com');
+    const was = (await app.owner.get('/me')).body.account;
+    await app.owner.patch('/business', { was, ...was, name: 'Fern Studio' });
+    await app.owner.post('/export', {});
+    await other.post('/export', {});
+    const account = '/history?type=account&id=acct-demo';
+    const { items } = (await app.owner.get(account)).body;
+    assert.equal(items[0].action, 'exported');
+    assert.equal(items[0].actor_name, 'Olive Owner');
+    assert.ok(items[0].created_at);
+    assert.deepEqual((await app.staff.get(account)).body, { items: [], more: false });
+    for (const path of ['/history', '/history?before=' + (Number(items[0].id) + 1)]) {
+      const visible = (await app.staff.get(path)).body;
+      assert.deepEqual(visible.items.map((row) => row.action), ['changed']);
+      assert.equal(visible.more, false);
+    }
+    assert.deepEqual((await other.get(account)).body.items, []);
+    assert.deepEqual((await app.owner.get('/history?type=account&id=acct-2')).body.items, []);
+    assert.equal((await app.raw('/api/history')).status, 401);
+  } finally { await app.close(); }
+});
+
+test('Back asks before discarding a Business draft and Cancel keeps both fields', { skip }, async () => {
+  const page = await open('owner', 'settings', PHONE);
+  await page.getByRole('link', { name: 'Business' }).press('Enter');
+  const name = page.getByLabel('Business name');
+  await name.fill('Unsaved Studio');
+  const color = page.getByLabel('Business color');
+  await color.selectOption('amber');
+  const prompts = [];
+  page.on('dialog', (box) => {
+    prompts.push(box.message());
+    return prompts.length === 1 ? box.dismiss() : box.accept();
+  });
+  await page.goBack();
+  await page.waitForURL('**/#settings/business');
+  assert.equal(await name.inputValue(), 'Unsaved Studio');
+  assert.equal(await color.inputValue(), 'amber');
+  await page.goBack();
+  await page.getByRole('heading', { name: 'Connections' }).waitFor();
+  assert.deepEqual(prompts, Array(2).fill('Close without saving what you typed?'));
+  await page.getByRole('link', { name: 'Business' }).press('Enter');
+  assert.notEqual(await name.inputValue(), 'Unsaved Studio');
+  await color.selectOption('pink');
+  await page.getByRole('link', { name: 'You', exact: true }).press('Enter');
+  await page.getByRole('heading', { name: 'You' }).waitFor();
+  assert.equal(prompts.length, 3);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('Back to CRM remembers the shortcut through Settings links and a reload', { skip }, async () => {
+  const page = await open('owner', 'clients/renewing', { viewport: { width: 1440, height: 900 } });
+  await page.getByRole('link', { name: 'Olive Owner, Settings' }).press('Enter');
+  await page.getByRole('link', { name: 'Business' }).press('Enter');
+  await page.getByLabel('Business name').waitFor();
+  await page.reload();
+  await page.getByRole('link', { name: 'Back to CRM' }).press('Enter');
+  await page.getByRole('heading', { name: 'Renewing soon' }).waitFor();
+  assert.equal(new URL(page.url()).hash, '#clients/renewing');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('a keyboard save keeps focus on Business and clears the draft warning', { skip }, async () => {
+  const page = await open('owner', 'settings/business', { viewport: { width: 1440, height: 900 } });
+  page.on('dialog', (box) => { page.errors.push(box.message()); return box.accept(); });
+  await page.getByLabel('Business name').fill('  Pine Studio  ');
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await save.press('Enter');
+  await page.getByText('Business saved.').waitFor();
+  assert.equal(await save.evaluate((node) => node === document.activeElement), true);
+  await page.getByRole('link', { name: 'You', exact: true }).press('Enter');
+  await page.getByRole('heading', { name: 'You' }).waitFor();
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});

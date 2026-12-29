@@ -292,6 +292,7 @@ function dataFor(db, user, today) {
     const [lists] = await read(`SELECT
       ${all(`SELECT * FROM clients WHERE account_id = $1 AND id IN (${theirs})`)} AS clients,
       ${all('SELECT id, name FROM plans WHERE account_id = $1')} AS plans,
+      ${all('SELECT plan_id, name, monthly FROM plan_items WHERE account_id = $1')} AS items,
       ${all('SELECT id, name, active FROM team WHERE account_id = $1')} AS team,
       ${all(`SELECT * FROM months WHERE account_id = $1 AND client_id IN (${theirs})`)} AS months,
       ${all(`SELECT tasks.id, tasks.client_id, tasks.month_id, tasks.item, tasks.name, tasks.position, tasks.done_on, tasks.done_by, tasks.version FROM tasks
@@ -303,14 +304,30 @@ function dataFor(db, user, today) {
     const months = byClient(found.months);
     const tasks = byClient(found.tasks);
     const lastOf = (client) => (months.get(client.id) ?? []).reduce((last, month) => (last && last.ends_on > month.ends_on ? last : month), undefined);
+    const due = new Map(found.clients.map((client) => [client.id, dueMonths(client, lastOf(client), today)]));
+    // Dashboard and the menu count work before This month opens it. Run the same rules in memory,
+    // keeping the preview separate so nobody can try to tick a task that hasn't been saved yet.
+    function work(client) {
+      const had = months.get(client.id) ?? [];
+      const list = tasks.get(client.id) ?? [];
+      const actual = summary(client, had, list, today);
+      const next = due.get(client.id).at(-1);
+      if (!next || !['full', 'part'].includes(next.kind)) return actual;
+      const planned = tasksFrom(found.items.filter((item) => item.plan_id === client.plan_id));
+      const { state, month } = summary(client, [...had, { ...next, id: null }],
+        [...list, ...planned.map((task) => ({ ...task, month_id: null }))], today);
+      if (!month) return actual; // the client's end date has passed
+      const { kind, owed, done, days_left } = month;
+      return { ...actual, preview: { state, month: { kind, owed, done, days_left } } };
+    }
     return {
       today,
-      to_open: found.clients.reduce((sum, client) => sum + dueMonths(client, lastOf(client), today).length, 0),
+      to_open: found.clients.reduce((sum, client) => sum + due.get(client.id).length, 0),
       clients: inOrder(found.clients.map((client) => ({
         id: client.id, name: client.name, business: client.business, status: client.status, start_date: client.start_date, end_date: client.end_date,
         plan: nameOf(found.plans, client.plan_id), looked_after_by: nameOf(found.team, client.looked_after_by), is_mine: client.looked_after_by === user.id,
         needs_someone: found.team.some((one) => one.id === client.looked_after_by && !one.active), // turned off under Team
-        ...summary(client, months.get(client.id) ?? [], tasks.get(client.id) ?? [], today),
+        ...work(client),
       }))),
     };
   }
@@ -780,7 +797,7 @@ function dataFor(db, user, today) {
     const rows = await read(
       `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at FROM activity
        WHERE account_id = $1 AND ($2 = '' OR (record_type = $2 AND record_id = $3)) AND (CAST($4 AS BIGINT) = 0 OR id < CAST($4 AS BIGINT))
-         AND ($5 = 'owner' OR record_type <> 'teammate')
+         AND ($5 = 'owner' OR (record_type <> 'teammate' AND action <> 'exported'))
        ORDER BY id DESC LIMIT 51`, account, type.replaceAll('\0', ''), id.replaceAll('\0', ''), Number.isSafeInteger(start) ? start : 0, user.role);
     const items = rows.slice(0, 50).map((row) => ({ ...row, before: JSON.parse(row.before), after: JSON.parse(row.after) }));
     return { items, more: rows.length > 50 };

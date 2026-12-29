@@ -11,7 +11,7 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - `value` is NUMERIC, exact to the cent. `position` is DOUBLE PRECISION, because REAL keeps only about 6 digits in Postgres.
 - A full copy from the D1 version loads here: restore-check turns it into a `.sql` file.
 - Notes are called `staff_notes` so nobody shows them to a client by accident. Leads, history and team are staff only too: see `STAFF_ONLY` in `src/fields.js`. It is a label, not a lock. The client login project has to enforce it.
-- The staff all see the same clients and leads. Owner only: import, export, team, delete forever.
+- The staff all see the same clients and leads. Only owners can import, export, manage the team or delete forever. History hides team changes and full copies from staff before it counts out each page.
 - Two current clients can't share an email. That is how repeats are caught, even when two people add at once.
 - Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
 - Moving a card up or down inside its column saves, but isn't written in the history.
@@ -39,7 +39,7 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 - The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
 - The menu saves the width and each group in this browser under a key based on the signed-in person's email. It keeps the current group open without changing that choice. The narrow menu's arrows open the full menu.
-- The menu counts leads, clients, monthly work and tasks again after each save. Dashboard (`public/dashboard.js`) shares those lists and shows up to three changes from the first page of History that still have a task, lead or client to open. The stage bars count open leads. Renewals use the same rule as the menu. Monthly progress adds up tasks done and owed in current months, leaving out paused months and work left from earlier ones. Only This month starts new months when you visit it.
+- The menu counts leads, clients, monthly work and tasks again after each save. Dashboard (`public/dashboard.js`) shares those lists and shows up to three changes from the first page of History that still have a task, lead or client to open. The stage bars count open leads. Renewals use the same rule as the menu. Monthly progress adds up tasks done and owed in current months, leaving out paused months and work left from earlier ones. For a month that has begun but hasn't been opened, the server counts the plan's tasks in memory. Only This month starts new months when you visit it.
 - The menu's colors are all at the top of its part of `public/styles.css`.
 
 ## Packages, and why
