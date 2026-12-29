@@ -19,9 +19,10 @@ import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
 import { changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
-import { openDatabase } from '../src/db.js';
+import { atSupabase, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
-import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
+import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.mjs';
+import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
@@ -38,7 +39,8 @@ const isReal = copy === 'real';
 const publishing = ['deploy', 'new-address'].includes(job);
 
 // Cloudflare keeps the address between publishes, and never shows it again. So when an address is stored there, CHECKED
-// remembers which database it was (scrambled, never the address itself) and which database changes it had. A plain publish
+// remembers which database it was (scrambled, never the address itself), which database changes it had, and which Hyperdrive
+// holds the address, if one does (hyperdrive.mjs). A plain publish
 // that finds the same changes there doesn't ask for the address.
 // Anything else may mean the database is another one now. So that leaves a note, before anything can stop this command, and
 // the next publish asks. Each note is a file of its own, so another window that finishes later can't wipe out one it never saw.
@@ -244,14 +246,6 @@ function keepThisVersion() {
   console.log(`This folder doesn't use git, so a copy of this version of the app is in ${folder}. To go back to it one day, put those files back and publish again.`);
 }
 
-// Does the app at Cloudflare already have its database's address? It only ever tells the names of what it keeps.
-function hasAddress() {
-  try { return JSON.parse(cloudflare(['secret', 'list', '--env', copy])).some(({ name }) => name === 'DATABASE_URL'); } catch (error) {
-    if (error instanceof CloudflareError && /Worker "[^"]*".* not found/.test(error.output)) return false; // never published in this account
-    throw error;
-  }
-}
-
 if (publishing) {
   const { env } = readConfig();
   if (env.practice.vars.POLICY_AUD === env.real.vars.POLICY_AUD) stop('Practice and real have the same login code (POLICY_AUD). They must be different.');
@@ -271,29 +265,55 @@ if (publishing) {
     return picked.id;
   });
   if (problem) stop(problem);
-  if (kept && !hasAddress()) {
+  // What Cloudflare says counts, not only what this folder remembers: another computer may have published since.
+  const uses = await inUse(copy);
+  const asRemembered = uses.length === 1 && uses[0] === (checked.hyperdrive ?? 'DATABASE_URL');
+  if (kept && !uses.length) {
     console.log('Cloudflare doesn\'t have the address after all.');
     kept = false;
     await openThisCopy(true);
     console.log(whose);
     await ownerSaysYes('publish the app with this database.');
-  } else if (job === 'deploy' && !kept && !checked.database && hasAddress()) {
-    stop(`The ${copy} app already has a database, and this folder doesn't know which one, so nothing was published. If the one shown above is right, run: npm run ${copy}:new-address`);
+  } else if (job === 'deploy' && uses.length && !(checked.database && asRemembered)) {
+    stop(`The ${copy} app already has a database, and this folder doesn't know which one, so nothing was published.
+If that app is another one of yours, give this one a name of its own in wrangler.jsonc first. If ${kept ? 'it is this app' : 'the database shown above is right'}, run: npm run ${copy}:new-address`);
   }
+  const problemNow = kept && checked.hyperdrive && await whyNotKeep(copy, checked.hyperdrive);
+  if (problemNow) stop(`${problemNow}. So nothing was published. To give the app a new one, run: npm run ${copy}:new-address`);
+  const anotherWindow = `Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`;
+  // The other window may have moved the app since we asked. Going on would put it back on the database it had.
+  if (kept && lastCheck() !== checkedBefore) stop(anotherWindow);
+  // The app must keep the Hyperdrive it has, so every publish names it. Left out, the app would lose its database.
+  let hyperdrive = kept && checked.hyperdrive ? { id: checked.hyperdrive } : undefined;
   if (!kept) {
-    if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) {
-      stop(`Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`);
-    }
-    // If this is cut off before we know whether it was stored, the app could be on either database. So forget which one it was:
-    // then only new-address goes on.
+    // A Supabase address goes in a new Hyperdrive instead of a secret. The app doesn't use it until it is published below.
+    if (atSupabase(address)) hyperdrive = await setUpHyperdrive(copy, address, { uses, moving: job === 'new-address' });
+    if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) stop(anotherWindow);
+    // If this is cut off before we know whether the app has the address, it could be on either database. So forget which one it
+    // was: then only new-address goes on.
     seen = [askNextTime()];
     rmSync(CHECKED, { force: true });
-    cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
-    const salt = randomUUID();
-    writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, seen }));
-    for (const note of seen) rmSync(`${NOTES}${note}`, { force: true });
+    if (!hyperdrive) cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
   }
-  const output = cloudflare(['deploy', '--env', copy]);
+  const remember = () => {
+    const salt = randomUUID();
+    writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, hyperdrive: hyperdrive?.id, seen }));
+    for (const note of seen) rmSync(`${NOTES}${note}`, { force: true });
+  };
+  // A secret is the app's as soon as it is stored. A Hyperdrive only once the app is published on it.
+  if (!kept && !hyperdrive) remember();
+  let output;
+  try { output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]); } catch (error) {
+    if (job === 'new-address' && !hyperdrive && uses.length) {
+      // Printed here, not added to the error, because hiding a database called "practice" would blank out the command too.
+      console.error(`\nThis publish didn't finish, and the app may already be using the database you just gave, with the older version of the app. To finish, run npm run ${copy}:new-address again with the same address. To go back, run it with the old address.`);
+    }
+    throw error;
+  }
+  if (!kept && hyperdrive) {
+    remember();
+    await hyperdrive.tidy();
+  }
   signOut();
   console.log(hideAddresses(output));
   if (!isReal && otherSignIn()) console.log('Good to know: this computer also has its own Cloudflare sign-in, from something else. This command didn\'t use it or change it. Publishing the real copy will stop until you sign out of it.\n');

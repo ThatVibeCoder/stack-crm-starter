@@ -2,19 +2,37 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { Refusal } from '../src/refusal.js';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
 export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what WRANGLER starts. npm start runs it directly, to be able to stop it.
 
-// A setting left in the terminal must never decide which copy a command touches, or turn off the check that a server is who
-// it says it is. That one is said out loud, not only left out, because Cloudflare's tool also reads settings from a .env file.
+// A setting left in the terminal must never decide which copy or account a command touches, or where it sends things. So every
+// setting for Cloudflare's tool is left out, also one it only learns later, and a script adds the ones it needs. The ones that say
+// where Cloudflare is, and the check that a server is who it says it is, are set, not only left out, because the tool also reads
+// a .env file, and what is set here goes before that.
+const FOR_THE_TOOL = /^(CLOUDFLARE|CF|WRANGLER)_\w+$/i;
+// X_LOCAL_OBSERVABILITY: Cloudflare's tool saves a recording of every request to disk. Nothing here reads it, and on a
+// busy disk it made pages take over 5 seconds (issue #35).
+const ALWAYS = { WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', X_LOCAL_OBSERVABILITY: 'false' };
+const LOGIN = 'dash.cloudflare.com';
+const CLOUDFLARE = {
+  CLOUDFLARE_API_BASE_URL: 'https://api.cloudflare.com/client/v4', WRANGLER_API_ENVIRONMENT: 'production', CLOUDFLARE_COMPLIANCE_REGION: 'public',
+  WRANGLER_AUTH_DOMAIN: LOGIN, WRANGLER_AUTH_URL: `https://${LOGIN}/oauth2/auth`, WRANGLER_TOKEN_URL: `https://${LOGIN}/oauth2/token`, WRANGLER_REVOKE_URL: `https://${LOGIN}/oauth2/revoke`,
+};
 export function cleanEnv(extra = {}) {
-  const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  // X_LOCAL_OBSERVABILITY: Cloudflare's tool saves a recording of every request to disk. Nothing here reads it, and on a
-  // busy disk it made pages take over 5 seconds (issue #35).
-  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', X_LOCAL_OBSERVABILITY: 'false', NODE_TLS_REJECT_UNAUTHORIZED: '1', ...extra };
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !FOR_THE_TOOL.test(name)));
+  return { ...env, ...ALWAYS, ...extra, ...CLOUDFLARE, NODE_TLS_REJECT_UNAUTHORIZED: '1' };
+}
+// The names of the ones that were set, in the terminal or in a .env file the tool would read. Never what they are set to.
+export function settingsForTheTool() {
+  const ours = { ...ALWAYS, ...CLOUDFLARE };
+  const inFiles = ['.env', '.env.local', '.env.practice', '.env.practice.local', '.env.real', '.env.real.local'].flatMap((name) => {
+    try { return Object.entries(parseEnv(readFileSync(`${ROOT}${name}`, 'utf8'))); } catch { return []; } // no such file
+  });
+  return [...new Set([...Object.entries(process.env), ...inFiles].filter(([name, value]) => FOR_THE_TOOL.test(name) && value !== ours[name]).map(([name]) => name))];
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
@@ -64,13 +82,22 @@ export function neverShow(address) {
   for (const piece of [url.password, url.hostname, url.username, url.pathname.slice(1)]) {
     let plain = piece;
     try { plain = decodeURIComponent(piece); } catch { /* a stray % sign: hide it as it is */ }
-    for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
+    // A password with a quote or a % in it is written differently inside JSON and inside a web address.
+    for (const text of [piece, plain, JSON.stringify(plain).slice(1, -1), encodeURIComponent(plain)]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
   }
 }
+export const neverShowWord = (word) => { if (word) pieces.add(word); };
+// Text from outside can hold terminal codes, or characters that turn the text around it. They're taken out, but our own new lines stay.
+const clean = (text) => text.replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').replaceAll('\r\n', '\n').replace(/(?![\n\t])[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ');
+export const oneLine = (text) => clean(String(text)).replace(/\s+/g, ' ');
+const hidden = (text) => [...pieces].sort((a, b) => b.length - a.length).reduce((safe, piece) => safe.replaceAll(piece, '(hidden)'),
+  text.replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)'));
 export function hideAddresses(text) {
-  let safe = String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
-  for (const piece of [...pieces].sort((a, b) => b.length - a.length)) safe = safe.replaceAll(piece, '(hidden)');
-  return safe;
+  const safe = hidden(clean(String(text)));
+  // JSON may also write any letter as \u and its number, and / as \/. Written the usual way again, is there something to hide?
+  // Those are cleaned too, and a new line written that way becomes a space, so it can't pass for one of our own lines.
+  const usual = clean(safe.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)).replace(/\s/, ' ')).replaceAll('\\/', '/'));
+  return hidden(usual) === usual ? safe : hidden(usual);
 }
 
 export function stopPlainly(error) {
