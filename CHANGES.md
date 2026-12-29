@@ -11,8 +11,9 @@ folder and say: "Bring change 1 into my copy, keep anything we changed ourselves
 
 For Claude: this one changes the database, so make a full copy first and ask for a yes.
 New: `migrations/0003_monthly_tasks.sql`, `src/months.js`, `public/month.js`, `public/plans.js`, `scripts/crm.mjs`, `scripts/made-up-months.mjs`, and tests.
-Changed: `src/app.js`, `api.js`, `data.js`, `fields.js`, `changes.js`, most of `public/`, `scripts/start.mjs`, `migrate.mjs`, `restore-check.mjs` and `package.json`.
-It builds on `migrations/0002_next_steps_and_phone.sql`, so bring that in first. The rules for months are in `docs/how-its-built.md`.
+Changed: `src/app.js`, `api.js`, `data.js`, `fields.js`, `changes.js`, 10 files in `public/` (`app.js`, `client.js`, `clients.js`, `form.js`, `history.js`, `icons.js`, `server.js`, `sidebar.js`, `styles.css`, `trash.js`), `scripts/start.mjs`, `migrate.mjs`, `restore-check.mjs` and `package.json`.
+It needs the Postgres version of the app. If your copy has no `src/own-changes.js`, it is older than that: don't bring this change over on its own.
+Tell the owner, and plan the move of the app and its data first. The rules for months are in `docs/how-its-built.md`.
 
 ## 1. A menu down the side (December 28, 2026)
 - The menu moved from the top to the side. It folds to icons, and slides in on a phone.
