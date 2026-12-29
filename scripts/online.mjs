@@ -19,7 +19,7 @@ import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
 import { changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
-import { atSupabase, openDatabase } from '../src/db.js';
+import { atSupabase, connectionSettings, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
 import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.mjs';
 import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly, typedWhole } from './lib.mjs';
@@ -135,7 +135,7 @@ function whichDatabase(at, salt) {
 async function open(name) {
   const address = (name === 'practice' && process.env.PRACTICE_DATABASE_URL) || await askHidden(`Paste the ${name} database's address`);
   neverShow(address);
-  if (!/^postgres(ql)?:\/\/[^/\s]+@[^@/\s]+/i.test(address)) {
+  try { connectionSettings(address); } catch { // the app's own reader decides, so what works there works here
     stop(`That isn't a whole database address${address ? '. Was it just the password?' : ': nothing was pasted'}. A whole one starts with postgresql:// and has your password inside it. SETUP.md step 3 shows where to copy it. Nothing was changed.`);
   }
   const db = openDatabase(address);

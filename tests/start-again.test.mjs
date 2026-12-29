@@ -46,3 +46,40 @@ test('an error once the app is open never reloads the page', { skip }, async () 
   await new Promise((resolve) => setTimeout(resolve, 3000));
   assert.equal(await page.evaluate(() => window.stillHere), true);
 });
+
+test('neither file arrives: there is still a link to try again', { skip }, async () => {
+  const page = await newWindow();
+  await page.goto(`${base}/made-up-login?as=owner`);
+  await page.locator('h1').waitFor();
+  let broken = true;
+  for (const file of ['start-check.js', 'app.js']) await page.route(`**/${file}`, (route) => (broken ? route.abort() : route.continue()));
+  await page.goto(`${base}/?fresh=2#dashboard`);
+  const link = page.getByRole('link', { name: 'Try again' });
+  assert.equal(await link.isVisible(), false, 'not shown while the app may still be opening');
+  await link.waitFor();
+  broken = false;
+  await link.click();
+  await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+});
+
+test('nowhere to count the tries: it never reloads by itself', { skip }, async () => {
+  const page = await newWindow();
+  await page.goto(`${base}/made-up-login?as=owner`);
+  await page.locator('h1').waitFor();
+  await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('full'); }; });
+  let asked = 0;
+  await page.route('**/history.js', (route) => { asked++; return route.fulfill(OLD); });
+  await page.goto(`${base}/?fresh=3#dashboard`);
+  await page.getByText("The app couldn't start.").waitFor();
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal(asked, 1);
+});
+
+test('the internet drops while it waits: it says so, and stays on our page', { skip }, async () => {
+  const { page } = await mixed('history.js', 1, OLD);
+  await page.context().setOffline(true);
+  await page.getByText("You're offline").waitFor();
+  await page.context().setOffline(false);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+});
