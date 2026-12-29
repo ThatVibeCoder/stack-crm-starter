@@ -170,18 +170,18 @@ test('a database change may only add, so the app from before it keeps working', 
 
 test('an exception is named word for word, with a reason, and can never delete, drop or overwrite', () => {
   const allowed = (statement, why = 'nobody loses anything') => takesAway(`${statement};`, [{ statement, why }]) === undefined;
-  for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', 'ALTER TABLE own_visits ADD CONSTRAINT own_one UNIQUE (day, client_id)']) {
+  for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', 'ALTER TABLE own_zz_visits ADD CONSTRAINT own_zz_one UNIQUE (day, client_id)']) {
     assert.ok(takesAway(sql), 'refused by itself');
     assert.ok(allowed(sql), sql);
     for (const why of ['', '  ', null]) assert.ok(!allowed(sql, why), `no reason: ${sql}`);
     assert.ok(takesAway(`${sql}; CREATE UNIQUE INDEX two ON leads (name)`, [{ statement: sql, why: 'x' }]), 'nothing else comes along');
   }
-  for (const sql of ["INSERT INTO own_kinds (id, name) VALUES ('1', 'x')", 'CREATE UNIQUE INDEX one ON leads (lower(email))', "CREATE UNIQUE INDEX one ON leads (email) WHERE next_step_date > 'today'",
-    'ALTER TABLE clients ADD CONSTRAINT own_c CHECK (false) NOT VALID', "ALTER TABLE clients ADD CONSTRAINT own_c CHECK (phone <> '')", 'ALTER TABLE clients ADD COLUMN own_no BIGINT GENERATED ALWAYS AS IDENTITY',
-    'ALTER TABLE clients ADD COLUMN own_full TEXT GENERATED ALWAYS AS (name || business) STORED', 'ALTER TABLE clients ADD COLUMN own_boss TEXT REFERENCES clients (id)', 'DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_a TEXT, DROP COLUMN email',
-    'ALTER TABLE leads ADD COLUMN own_a TEXT, DISABLE ROW LEVEL SECURITY', 'ALTER TABLE leads RENAME TO old', 'ALTER TABLE leads ALTER COLUMN value TYPE INTEGER', 'WITH gone AS (DELETE FROM clients RETURNING *) SELECT 1 FROM gone',
-    'INSERT INTO own_a WITH gone AS (DELETE FROM clients RETURNING id) SELECT id FROM gone', "INSERT INTO team (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET role = 'owner'", 'ALTER TABLE leads ADD CONSTRAINT own_a FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE',
-    "INSERT INTO own_log SELECT setval('activity_id_seq', 1)", 'ALTER TABLE leads ADD own_a TEXT', 'ALTER TABLE leads ADD COLUMN IF NOT EXISTS own_a TEXT',
+  for (const sql of ["INSERT INTO own_zz_kinds (id, name) VALUES ('1', 'x')", 'CREATE UNIQUE INDEX one ON leads (lower(email))', "CREATE UNIQUE INDEX one ON leads (email) WHERE next_step_date > 'today'",
+    'ALTER TABLE clients ADD CONSTRAINT own_zz_c CHECK (false) NOT VALID', "ALTER TABLE clients ADD CONSTRAINT own_zz_c CHECK (phone <> '')", 'ALTER TABLE clients ADD COLUMN own_zz_no BIGINT GENERATED ALWAYS AS IDENTITY',
+    'ALTER TABLE clients ADD COLUMN own_zz_full TEXT GENERATED ALWAYS AS (name || business) STORED', 'ALTER TABLE clients ADD COLUMN own_zz_boss TEXT REFERENCES clients (id)', 'DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_zz_a TEXT, DROP COLUMN email',
+    'ALTER TABLE leads ADD COLUMN own_zz_a TEXT, DISABLE ROW LEVEL SECURITY', 'ALTER TABLE leads RENAME TO old', 'ALTER TABLE leads ALTER COLUMN value TYPE INTEGER', 'WITH gone AS (DELETE FROM clients RETURNING *) SELECT 1 FROM gone',
+    'INSERT INTO own_zz_a WITH gone AS (DELETE FROM clients RETURNING id) SELECT id FROM gone', "INSERT INTO team (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET role = 'owner'", 'ALTER TABLE leads ADD CONSTRAINT own_zz_a FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE',
+    "INSERT INTO own_zz_log SELECT setval('activity_id_seq', 1)", 'ALTER TABLE leads ADD own_zz_a TEXT', 'ALTER TABLE leads ADD COLUMN IF NOT EXISTS own_zz_a TEXT',
     'CREATE TRIGGER a AFTER INSERT ON leads EXECUTE FUNCTION wipe()', 'SELECT wipe_leads()', "DO 'BEGIN DELETE FROM leads; END'", '', 'CREATE UNIQUE INDEX one ON leads (email); DELETE FROM clients']) {
     if (sql) assert.ok(!allowed(sql), sql);
     assert.ok(takesAway('DELETE FROM clients', [{ statement: sql, why: 'x' }]), sql);
@@ -193,35 +193,35 @@ test('a change that is missing from the app\'s list, or only on the list, stops 
   checkList();
   assert.throws(() => checkList([FIRST, '0002_new.sql'], [FIRST]), /0002_new\.sql is in migrations\/ but not in src\/changes\.js/);
   assert.throws(() => checkList([FIRST], [FIRST, '0002_gone.sql']), /0002_gone\.sql is in src\/changes\.js but not in migrations\//);
-  assert.throws(() => checkList([FIRST, '9001_own_a.sql'], [FIRST]), /9001_own_a\.sql is in migrations\/ but not in src\/own-changes\.js/);
+  assert.throws(() => checkList([FIRST, '9001_own_zz_a.sql'], [FIRST]), /9001_own_zz_a\.sql is in migrations\/ but not in src\/own-changes\.js/);
 });
 
 test('an owner\'s first update: our 0002 arrives after their own 9001, runs once, and loses nothing', async () => {
   const { db, close } = await filled();
   try {
-    const own = "-- When we last called.\nALTER TABLE clients ADD COLUMN own_last_call TEXT NOT NULL DEFAULT '', ADD COLUMN own_calls INTEGER NOT NULL DEFAULT 0;";
-    const theirs = only('theirs', { '9001_own_last_call.sql': own });
+    const own = "-- When we last called.\nALTER TABLE clients ADD COLUMN own_zz_last_call TEXT NOT NULL DEFAULT '', ADD COLUMN own_zz_calls INTEGER NOT NULL DEFAULT 0;";
+    const theirs = only('theirs', { '9001_own_zz_last_call.sql': own });
     await migrate(db, 'practice', theirs);
-    await db.query("UPDATE clients SET own_last_call = '2026-12-20'");
+    await db.query("UPDATE clients SET own_zz_last_call = '2026-12-20'");
     const was = await everything(db);
-    const updated = only('updated', { '9001_own_last_call.sql': own, '0002_ours.sql': "ALTER TABLE clients ADD COLUMN ours TEXT NOT NULL DEFAULT ''" });
+    const updated = only('updated', { '9001_own_zz_last_call.sql': own, '0002_ours.sql': "ALTER TABLE clients ADD COLUMN ours TEXT NOT NULL DEFAULT ''" });
     await assert.rejects(openData(db, 'olive@example.com', 'practice', migrationFiles(updated)), /newer than its database/);
     for (let run = 0; run < 2; run++) await migrate(db, 'practice', updated);
-    assert.deepEqual((await db.query('SELECT name FROM schema_changes ORDER BY applied_at, name')).rows.map((row) => row.name), [FIRST, '9001_own_last_call.sql', '0002_ours.sql']);
+    assert.deepEqual((await db.query('SELECT name FROM schema_changes ORDER BY applied_at, name')).rows.map((row) => row.name), [FIRST, '9001_own_zz_last_call.sql', '0002_ours.sql']);
     const now = await everything(db);
     assert.deepEqual(lost(was, now), []);
-    assert.ok(now.clients.length && now.clients.every((client) => client.own_last_call === '2026-12-20' && client.ours === ''));
+    assert.ok(now.clients.length && now.clients.every((client) => client.own_zz_last_call === '2026-12-20' && client.ours === ''));
     await openData(db, 'olive@example.com', 'practice', migrationFiles(updated));
-    assert.deepEqual(adds(['9001_own_last_call.sql'], theirs), { tables: [], fields: ['clients.own_last_call', 'clients.own_calls'] });
+    assert.deepEqual(adds(['9001_own_zz_last_call.sql'], theirs), { tables: [], fields: ['clients.own_zz_last_call', 'clients.own_zz_calls'] });
     assert.ok(adds([FIRST], updated).tables.includes('activity'));
   } finally { await close(); }
 });
 
 test('a table is only still to come if no change before made it', () => {
-  const folder = only('again', { '9001_own_again.sql': 'CREATE TABLE activity (id TEXT PRIMARY KEY); CREATE TABLE own_visits (id TEXT PRIMARY KEY)' });
-  assert.deepEqual(tablesComing(['9001_own_again.sql'], folder), ['own_visits'], 'the history should be there already');
+  const folder = only('again', { '9001_own_zz_again.sql': 'CREATE TABLE activity (id TEXT PRIMARY KEY); CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY)' });
+  assert.deepEqual(tablesComing(['9001_own_zz_again.sql'], folder), ['own_zz_visits'], 'the history should be there already');
   assert.deepEqual(tablesComing([], folder), []);
-  assert.ok(tablesComing([FIRST, '9001_own_again.sql'], folder).includes('activity'), 'a new database');
+  assert.ok(tablesComing([FIRST, '9001_own_zz_again.sql'], folder).includes('activity'), 'a new database');
 });
 
 test('renaming one stage and adding another moves nobody', async () => {

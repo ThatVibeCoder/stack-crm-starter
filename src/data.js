@@ -281,7 +281,10 @@ function dataFor(db, user) {
   async function listTrash() {
     const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
     const items = [...await inTrash('clients'), ...await inTrash('leads')];
-    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)) };
+    // Deleting one of these forever also deletes the rows that point at it in a table the owner added, if that table says so.
+    const links = await read(`SELECT DISTINCT target.relname AS name FROM pg_constraint link JOIN pg_class target ON target.oid = link.confrelid
+      WHERE link.contype = 'f' AND link.confdeltype = 'c' AND link.connamespace = to_regnamespace(current_schema()::text)`);
+    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), takesAlong: links.map((row) => row.name).filter((name) => ['clients', 'leads'].includes(name)) };
   }
 
   // Deletes for good, and blanks each person's details in the history. Returns how many.

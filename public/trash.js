@@ -21,14 +21,14 @@ async function eraseAll(items) {
 }
 
 export async function trashScreen(main, me) {
-  const { items } = await get('/trash');
+  const { items, takesAlong = [] } = await get('/trash');
   const isOwner = me.role === 'owner';
   const again = () => location.hash.startsWith('#trash') && trashScreen(main, me);
-  const forever = 'This can\'t be undone in the app. Their details are blanked in the history too.';
+  const forever = (those) => `${those.some((item) => takesAlong.includes(item.type)) ? 'This also deletes their records in tables you added. ' : ''}This can't be undone in the app. Their details are blanked in the history too.`;
 
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
-      isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
+      isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever(items)}`, 'Delete forever', async () => {
         const { erased, left } = await eraseAll(items);
         toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
         await again();
@@ -36,7 +36,7 @@ export async function trashScreen(main, me) {
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
       el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${item.stage}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
       el('span', { class: 'actions' },
-        isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever, 'Delete forever', async () => {
+        isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever([item]), 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });
           toast('Deleted forever.');
           await again();

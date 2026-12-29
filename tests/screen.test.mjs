@@ -179,6 +179,28 @@ test('a very full Trash is emptied in groups, leads first, and says how far it g
   assert.ok(all.findLastIndex((item) => item.type === 'leads') < all.findIndex((item) => item.type === 'clients'));
 });
 
+test('Delete forever says that records in the owner\'s own tables go along, only when they do', { skip }, async () => {
+  const page = await open('owner');
+  const items = [['clients', 'Cleo Client'], ['leads', 'Lee Lead']].map(([type, name]) => ({ type, id: name, version: 2, name, stage_id: 'stage-new', deleted_by: 'Sam Staff', deleted_at: '2026-12-01T15:00:00.000Z' }));
+  const warning = /This also deletes their records in tables you added\./;
+  let takesAlong;
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { items, takesAlong } }));
+  for (const [along, expected] of [[[], [false, false, false]], [['clients'], [true, false, true]], [['clients', 'leads'], [true, true, true]]]) {
+    takesAlong = along;
+    await page.goto(`${base}/#history`);
+    await page.goto(`${base}/#trash`);
+    const says = async (button) => {
+      await button.click();
+      const text = await page.locator('dialog[open]').textContent();
+      assert.match(text, /can't be undone/);
+      await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+      return warning.test(text);
+    };
+    const one = (name) => page.locator('.row', { hasText: name }).getByRole('button', { name: 'Delete forever' });
+    assert.deepEqual([await says(one('Cleo Client')), await says(one('Lee Lead')), await says(page.getByRole('button', { name: 'Empty Trash' }))], expected, along.join());
+  }
+});
+
 test('back to Won with the client in Trash: it offers to restore them', { skip }, async () => {
   const page = await open('owner');
   const api = (method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, headers: { 'x-client-board': '1' }, body: b && JSON.stringify(b) })).json(), [method, path, body]);

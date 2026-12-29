@@ -131,16 +131,16 @@ test('a table the full copy doesn\'t know stops the export and the backup, and i
   const backup = await everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows));
   assert.deepEqual([Object.keys(backup), backup.clients.length], [TABLES, 5]);
 
-  await app.db.query('CREATE TABLE own_visits (id TEXT PRIMARY KEY)');
+  await app.db.query('CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY)');
   const lines = async () => (await sql('SELECT count(*) AS n FROM activity'))[0].n;
   const was = await lines();
   const { status, body } = await owner.post('/export', {});
   assert.equal(status, 500);
-  assert.match(body.error, /would leave out "own_visits".*Nothing was saved.*OWN_TABLES in src\/own-changes\.js/);
+  assert.match(body.error, /would leave out "own_zz_visits".*Nothing was saved.*OWN_TABLES in src\/own-changes\.js/);
   assert.equal(body.tables, undefined);
   assert.equal(await lines(), was, 'the history doesn\'t say it was exported');
-  await assert.rejects(everyRow(sql), /own_visits/);
-  await app.db.query('DROP TABLE own_visits');
+  await assert.rejects(everyRow(sql), /own_zz_visits/);
+  await app.db.query('DROP TABLE own_zz_visits');
   assert.equal((await owner.post('/export', {})).status, 200);
 });
 
@@ -148,7 +148,7 @@ test('a table that is gone from the database stops the backup and the export. On
   const backup = (coming) => everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows), coming);
   await owner.post('/clients', { name: 'In the history' });
   await app.db.query('DROP TABLE activity');
-  for (const coming of [undefined, [], ['own_visits']]) await assert.rejects(backup(coming), /has no "activity" table any more/);
+  for (const coming of [undefined, [], ['own_zz_visits']]) await assert.rejects(backup(coming), /has no "activity" table any more/);
   assert.match((await owner.post('/export', {})).body.error, /has no "activity" table any more/);
   const before = await backup(['activity']);
   assert.deepEqual([Object.keys(before), before.activity, before.clients.length], [TABLES, [], 6]);
@@ -156,9 +156,9 @@ test('a table that is gone from the database stops the backup and the export. On
 
 test('the restore check stops when this app has a table that a full copy leaves out', async () => {
   // A copy of the app where someone added a table, and forgot the full copy.
-  const folder = appCopy({ '9999_own_visits.sql': 'CREATE TABLE own_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id)); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;' });
+  const folder = appCopy({ '9999_own_zz_visits.sql': 'CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id)); ALTER TABLE own_zz_visits ENABLE ROW LEVEL SECURITY;' });
   const { status, output } = restoreCheck(folder, (await owner.post('/export', {})).body);
   assert.equal(status, 1, output);
-  assert.match(output, /would leave out "own_visits"/);
+  assert.match(output, /would leave out "own_zz_visits"/);
   assert.doesNotMatch(output, /can be restored/);
 });

@@ -55,8 +55,9 @@ const MORE = [`CREATE UNIQUE INDEX ${NAME} ON ${NAME} ?${NAMES}`, `ALTER TABLE $
 // A new table: its name, and what is in the brackets.
 const NEW_TABLE = new RegExp(`^CREATE TABLE (${NAME}) ?(\\(.*\\))$`, 'i');
 const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accounts (id)']; // the same as the app's own tables
-const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES}(?: ON DELETE (?:CASCADE|SET NULL))?`;
-const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
+// A link says what happens when the row it points at is deleted. Without that, a client with such a row couldn't be deleted forever.
+const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE (CASCADE|SET NULL)`;
+const LINK = whole(`FOREIGN KEY ?(${NAMES}) ${POINTS_AT}`);
 const ONCE = whole(`UNIQUE ?${NAMES}`);
 const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
 // What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
@@ -64,24 +65,31 @@ const PLAIN = new RegExp(`^(?:NOT NULL|NULL|UNIQUE|DEFAULT (?:${VALUE}|NULL|now 
 const POINT = new RegExp(`^${POINTS_AT}(?= |$)`, 'i');
 const same = (one, other) => [one, other].map((text) => text.replace(/ ?([(),]) ?/g, '$1').toLowerCase()).every((text, _, all) => text === all[0]);
 
+const withoutName = (part) => part.replace(new RegExp(`^CONSTRAINT ${NAME} `, 'i'), '');
+
 // The first part of a new table that isn't allowed. Undefined if there is nothing.
 function badPart(table, brackets) {
   const parts = atCommas(brackets.slice(1, -1));
   const fields = parts.map((part) => FIELD.exec(part)).filter(Boolean);
-  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind]));
+  const links = [...fields.map(([, name, , rest]) => [name, / ON DELETE SET NULL\b/i.test(rest)]), ...parts.map((part) => LINK.exec(withoutName(part))).filter(Boolean).map(([, names, , then]) => [names, /^SET/i.test(then)])];
+  // The fields that such a link empties by itself. Each must be able to be empty, or the row it points at couldn't be deleted after all.
+  const emptied = links.filter(([, empties]) => empties).flatMap(([names]) => names.toLowerCase().match(/\w+/g));
+  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind]).filter(([name]) => !emptied.includes(name))); // what a CHECK may be about
+  const stuck = fields.filter(([, name, , rest]) => emptied.includes(name.toLowerCase()) && /\bNOT NULL\b/i.test(rest)).map(([, name]) => name.toLowerCase());
   const another = (name) => name.toLowerCase() !== table.toLowerCase(); // in its own table, a row could go back in before the one it points at
   const fine = (part) => {
     if (NEEDS.some((need) => same(part, need))) return true;
-    const rule = part.replace(new RegExp(`^CONSTRAINT ${NAME} `, 'i'), '');
+    const rule = withoutName(part);
     if (ONCE.test(rule)) return true;
-    if (LINK.test(rule)) return another(LINK.exec(rule)[1]);
+    const link = LINK.exec(rule);
+    if (link) return another(link[2]) && !(/^SET/i.test(link[3]) && link[1].toLowerCase().match(/\w+/g).some((name) => stuck.includes(name)));
     if (/^CHECK ?\(/i.test(rule)) return isSteady(rule.replace(/^CHECK ?/i, ''), kinds);
     const [, name, , rest] = FIELD.exec(part) ?? [];
     if (!name || NEEDS.some((need) => need.startsWith(`${name.toLowerCase()} `))) return false;
     for (let left = rest.trim(); left;) {
       const point = POINT.exec(left);
       const check = /^CHECK ?(?=\()/i.exec(left);
-      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
+      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) && !(/^SET/i.test(point[2]) && stuck.includes(name.toLowerCase())) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
       if (!piece || (check && !isSteady(piece.slice(check[0].length), kinds))) return false;
       left = left.slice(piece.length).trim();
     }
@@ -115,7 +123,7 @@ export function refused(sql, also = []) {
     const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
     if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b/i.test(plain) ? advice(plain) : undefined };
     const part = badPart(table, brackets);
-    if (part) return { found: withWords(part).slice(0, 120), instead: advice(part) };
+    if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
   return undefined;
 }
@@ -130,11 +138,17 @@ const INSTEAD = [
   [/SERIAL\b|\bIDENTITY\b/i, 'A number that counts by itself starts again after a restore. Use INTEGER, and let the app fill in the next number.'],
   [/\bGENERATED\b/i, 'Leave that field out, and let the app work it out when it shows it.'],
   [/\bNOT VALID\b/i, 'Leave the rule out, and let the app check it, in src/fields.js.'],
-  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE, ON DELETE SET NULL or nothing after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
+  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE or ON DELETE SET NULL after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
   [/\bCHECK\b/i, 'Only a new table can have CHECK, and it only compares that table\'s fields with each other or with fixed values: more and less for numbers, = and IN for words too. Let the app check the rest, in src/fields.js.'],
   [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table that is there already, it has to be named in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason.'],
   [/./, 'A field can be TEXT, INTEGER, BIGINT, NUMERIC(12, 2), BOOLEAN, DATE, TIMESTAMPTZ, JSONB or TEXT[]. The rest of the list is TYPE in scripts/migrate.mjs. One added to a table that is there already needs a fixed DEFAULT to be NOT NULL.'],
 ];
+// A link that is fine once it says what happens on delete: the same line, with that in it.
+function linkAdvice(table, brackets, part) {
+  const line = part.replace(/\b(REFERENCES \w+)(?: ?(\([^()]*\)))?(?: ON (?:DELETE|UPDATE) (?:CASCADE|RESTRICT|NO ACTION|SET NULL|SET DEFAULT))*/i, (_, link, names = '(id)') => `${link} ${names} ON DELETE CASCADE`);
+  if (line === part || !brackets.includes(part) || badPart(table, brackets.replace(part, () => line)) === line) return undefined;
+  return `Write "${line}", so these rows are deleted along with the one they point at. Or, to keep them and only empty the link, use one field that may be empty: "client_id TEXT REFERENCES clients (id) ON DELETE SET NULL".`;
+}
 const advice = (found) => INSTEAD.find(([looks]) => looks.test(found))[1];
 
 // What these database changes add: fields like 'clients.own_last_call', and tables. A full copy from before them has neither.

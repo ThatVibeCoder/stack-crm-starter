@@ -50,30 +50,30 @@ test('a copy that should have a list of its database changes stops without one',
 });
 
 test('a field with a number in its name is restored, and an app without it doesn\'t call the file damaged', async () => {
-  const own = { '9998_own_a.sql': "ALTER TABLE clients ADD COLUMN own_address_2 TEXT NOT NULL DEFAULT ''" };
+  const own = { '9998_own_zz_a.sql': "ALTER TABLE clients ADD COLUMN own_zz_address_2 TEXT NOT NULL DEFAULT ''" };
   const mine = await openApp();
   try {
     await runOwn(mine.db, own);
-    await mine.db.query("UPDATE clients SET own_address_2 = 'Floor 2'");
+    await mine.db.query("UPDATE clients SET own_zz_address_2 = 'Floor 2'");
     const copy = (await mine.owner.post('/export', {})).body;
     const { status, output, sql } = restoreCheck(appCopy(own), copy);
     assert.equal(status, 0, output);
-    assert.match(sql, /own_address_2.*'Floor 2'/);
-    refused(copy, /doesn't know: 9998_own_a\.sql[^]*Use the version of the app that made this file/, 'an app without the field');
+    assert.match(sql, /own_zz_address_2.*'Floor 2'/);
+    refused(copy, /doesn't know: 9998_own_zz_a\.sql[^]*Use the version of the app that made this file/, 'an app without the field');
   } finally { await mine.close(); }
 });
 
 test('very big numbers in the owner\'s own fields come back exactly', async () => {
-  const own = { '9998_own_a.sql': `ALTER TABLE clients ADD COLUMN own_ad BIGINT NOT NULL DEFAULT 0, ADD COLUMN own_rate NUMERIC(24, 6) NOT NULL DEFAULT 0,
-    ADD COLUMN own_price NUMERIC(12, 2), ADD COLUMN own_vip BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN own_size DOUBLE PRECISION, ADD COLUMN own_none INTEGER DEFAULT 3` };
+  const own = { '9998_own_zz_a.sql': `ALTER TABLE clients ADD COLUMN own_zz_ad BIGINT NOT NULL DEFAULT 0, ADD COLUMN own_zz_rate NUMERIC(24, 6) NOT NULL DEFAULT 0,
+    ADD COLUMN own_zz_price NUMERIC(12, 2), ADD COLUMN own_zz_vip BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN own_zz_size DOUBLE PRECISION, ADD COLUMN own_zz_none INTEGER DEFAULT 3` };
   const mine = await openApp();
   try {
     await runOwn(mine.db, own);
-    await mine.db.query("UPDATE clients SET own_ad = 120210000000000123, own_rate = 123456789012345.123456, own_price = 10.50, own_vip = TRUE, own_size = 1e-7, own_none = NULL");
-    await mine.db.query("UPDATE clients SET own_ad = -9007199254740993, own_size = 'NaN' WHERE id = 'client-1'");
+    await mine.db.query("UPDATE clients SET own_zz_ad = 120210000000000123, own_zz_rate = 123456789012345.123456, own_zz_price = 10.50, own_zz_vip = TRUE, own_zz_size = 1e-7, own_zz_none = NULL");
+    await mine.db.query("UPDATE clients SET own_zz_ad = -9007199254740993, own_zz_size = 'NaN' WHERE id = 'client-1'");
     const copy = (await mine.owner.post('/export', {})).body;
-    const { id: _, ...values } = Object.fromEntries(Object.entries(copy.tables.clients.find((row) => row.id === 'client-2')).filter(([key]) => /^(id|own_)/.test(key)));
-    assert.deepEqual(values, { own_ad: '120210000000000123', own_rate: '123456789012345.123456', own_price: 10.5, own_vip: true, own_size: 1e-7, own_none: null });
+    const { id: _, ...values } = Object.fromEntries(Object.entries(copy.tables.clients.find((row) => row.id === 'client-2')).filter(([key]) => /^(id|own_zz_)/.test(key)));
+    assert.deepEqual(values, { own_zz_ad: '120210000000000123', own_zz_rate: '123456789012345.123456', own_zz_price: 10.5, own_zz_vip: true, own_zz_size: 1e-7, own_zz_none: null });
     const { status, output, sql } = restoreCheck(appCopy(own), copy);
     assert.equal(status, 0, output);
 
@@ -90,13 +90,13 @@ test('very big numbers in the owner\'s own fields come back exactly', async () =
 });
 
 test('dates, times, JSON and lists in the owner\'s own fields come back exactly, wherever the server is', async () => {
-  const fields = ['own_at TIMESTAMPTZ', 'own_seen TIMESTAMP', 'own_day DATE', 'own_wait INTERVAL', 'own_more JSONB', 'own_tags TEXT[]'].map((field) => `ALTER TABLE clients ADD COLUMN ${field}`);
-  const own = { '9998_own_a.sql': fields.join('; ') };
+  const fields = ['own_zz_at TIMESTAMPTZ', 'own_zz_seen TIMESTAMP', 'own_zz_day DATE', 'own_zz_wait INTERVAL', 'own_zz_more JSONB', 'own_zz_tags TEXT[]'].map((field) => `ALTER TABLE clients ADD COLUMN ${field}`);
+  const own = { '9998_own_zz_a.sql': fields.join('; ') };
   const mine = await openApp();
   try {
     await runOwn(mine.db, own);
-    await mine.db.query(`UPDATE clients SET own_at = '2026-12-28 19:00:00.123456-05', own_seen = '2026-12-28 19:00:00.123456', own_day = '2026-12-28', own_wait = '1 day 02:03:04',
-      own_more = '{"by": "O''Brien", "ad": 120210000000000123}', own_tags = ARRAY['a, b', 'say "hi"', NULL] WHERE id <> 'client-1'`);
+    await mine.db.query(`UPDATE clients SET own_zz_at = '2026-12-28 19:00:00.123456-05', own_zz_seen = '2026-12-28 19:00:00.123456', own_zz_day = '2026-12-28', own_zz_wait = '1 day 02:03:04',
+      own_zz_more = '{"by": "O''Brien", "ad": 120210000000000123}', own_zz_tags = ARRAY['a, b', 'say "hi"', NULL] WHERE id <> 'client-1'`);
     const copy = (await mine.owner.post('/export', {})).body;
     const folder = appCopy(own);
     const { status, output, sql } = restoreCheck(folder, copy);
@@ -105,7 +105,7 @@ test('dates, times, JSON and lists in the owner\'s own fields come back exactly,
     await mine.db.query("SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'");
     const elsewhere = (await mine.owner.post('/export', {})).body;
     assert.deepEqual(elsewhere.tables.clients, copy.tables.clients);
-    assert.equal(copy.tables.clients.find((row) => row.id === 'client-2').own_at, '2026-12-29 00:00:00.123456+00');
+    assert.equal(copy.tables.clients.find((row) => row.id === 'client-2').own_zz_at, '2026-12-29 00:00:00.123456+00');
     const other = await openApp({ madeUpData: false });
     try {
       await runOwn(other.db, own);
@@ -118,7 +118,7 @@ test('dates, times, JSON and lists in the owner\'s own fields come back exactly,
 
 test('no full copy is made of a database that lost its list of changes', async () => {
   await assert.rejects(fullCopy({ clients: [] }, [], 'now'), /lost its list of the changes it had.*nothing was saved/);
-  await assert.rejects(fullCopy({ clients: [] }, ['9001_own_a.sql'], 'now'), /lost its list/);
+  await assert.rejects(fullCopy({ clients: [] }, ['9001_own_zz_a.sql'], 'now'), /lost its list/);
 });
 
 test('a file that an editor saved again, with a mark at the start, is still read', () => {

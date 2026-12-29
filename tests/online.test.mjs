@@ -124,16 +124,16 @@ test('a database change is waiting: the publish stops, and says to update the da
   assert.equal((await online(['practice', 'deploy'])).status, 0);
   rmSync(log);
   const list = join(folder, 'src', 'own-changes.js');
-  const change = join(folder, 'migrations', '9999_own_phone.sql');
+  const change = join(folder, 'migrations', '9999_own_zz_phone.sql');
   try {
-    writeFileSync(change, "ALTER TABLE leads ADD COLUMN own_phone TEXT NOT NULL DEFAULT '';");
-    assert.match((await online(['practice', 'deploy'])).output, /9999_own_phone\.sql is in migrations\/ but not in src\/own-changes\.js/);
-    writeFileSync(list, readFileSync(list, 'utf8').replace('];', "  '9999_own_phone.sql',\n];"));
+    writeFileSync(change, "ALTER TABLE leads ADD COLUMN own_zz_phone TEXT NOT NULL DEFAULT '';");
+    assert.match((await online(['practice', 'deploy'])).output, /9999_own_zz_phone\.sql is in migrations\/ but not in src\/own-changes\.js/);
+    writeFileSync(list, readFileSync(list, 'utf8').replace('];', "  '9999_own_zz_phone.sql',\n];"));
     // The address is asked for again, because this change isn't one it was checked with.
     assert.match((await online(['practice', 'deploy'], { PRACTICE_DATABASE_URL: '' })).output, /Paste the practice database's address/);
     assert.match((await online(['practice', 'deploy'])).output, /practice database needs updating first: npm run practice:db/);
     writeFileSync(change, 'ALTER TABLE leads DROP COLUMN email;');
-    assert.match((await online(['practice', 'db'])).output, /9999_own_phone\.sql has "ALTER TABLE leads DROP COLUMN email" in it.*may only add/);
+    assert.match((await online(['practice', 'db'])).output, /9999_own_zz_phone\.sql has "ALTER TABLE leads DROP COLUMN email" in it.*may only add/);
     assert.ok(!existsSync(log), 'Cloudflare was never asked');
   } finally { copyFileSync(`${ROOT}src/own-changes.js`, list); rmSync(change, { force: true }); }
 });
