@@ -55,7 +55,9 @@ function draw() {
   const inOrder = [...clients].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const mine = isOwner ? [] : inOrder.filter((client) => client.is_mine);
   const rest = inOrder.filter((client) => !mine.includes(client));
-  const list = (some) => el('div', { class: 'list' }, some.flatMap((client) => [row(client), opened.has(client.id) && inside(client)]));
+  const list = (some) => el('div', { class: 'list' },
+    el('div', { class: 'columns', 'aria-hidden': 'true' }, ['Client and plan', 'Month', 'Work done', 'Looked after by', 'Status'].map((title) => el('span', {}, title))),
+    some.flatMap((client) => [row(client), opened.has(client.id) && inside(client)]));
   main.replaceChildren(
     heading('This month', [about && `${about}. `, "What each client's plan owes. Anything else is on the ", el('a', { href: '#todo' }, 'Task list'), '.'], isOwner && plans.length > 0 && button('Plans', openPlans)),
     ...!plans.length ? [el('div', { class: 'panel start' }, el('h2', {}, 'Start with a plan'),

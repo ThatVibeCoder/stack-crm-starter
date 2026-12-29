@@ -2,6 +2,22 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 7. Wide screens and a menu you can fold by section (December 29, 2026)
+- Pages start beside the menu. On bigger screens you can compare clients and tasks in columns and see more cards side by side.
+- Use the arrows beside Leads, Clients and Task list to hide or show their views. Your browser remembers each person's choices. The section you're in stays open.
+- Dashboard shows open leads by stage, progress on monthly work and clients renewing soon. Add a lead, client or task from the top.
+- Settings shows a preview of the business name and color before you save.
+
+This uses changes 4 to 6. No database change.
+
+## 6. Dashboard (December 29, 2026)
+- **Dashboard** opens first unless you follow a link. It shows clients behind and up to three tasks and three lead steps. Upcoming tasks fill any spare rows. Lead steps match **Leads > Due soon**, including late steps and those due through the next seven days.
+- Open a row to work on it. Staff see their tasks and clients first. **History** has the full list of changes.
+- On an empty copy, add your first lead, client or task from Dashboard.
+
+For Claude, this needs the task list from change 3. No database changes.
+New files are `public/dashboard.js` and `tests/dashboard.test.mjs`. Changes in `public/` are in `app.js`, `views.js`, `sidebar.js`, `icons.js`, `history.js`, `live.js` and `styles.css`.
+
 ## 5. Settings by section (December 29, 2026)
 - Click your name to open Settings. Staff see their own details. Owners can change the business name and color on this copy, edit Lead stages and check connections, teams, backups and developer information.
 

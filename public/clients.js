@@ -72,9 +72,14 @@ function draw() {
     list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
+  const labels = el('div', { class: 'columns', 'aria-hidden': 'true' },
+    el('span', {}, 'Client'), el('span', { class: 'contact' }, 'Contact'), el('span', {}, 'Service'),
+    el('span', { class: 'since' }, 'Started'), el('span', {}, 'Renewal'), el('span', {}, 'Status'));
+  list.replaceChildren(labels, ...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
+    el('span', { class: 'contact' }, client.email, client.phone && el('span', {}, client.phone)),
     el('span', { class: 'service' }, client.service),
+    el('span', { class: 'since' }, day(client.start_date)),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
     el('span', { class: `status ${client.status.toLowerCase()}` }, client.status))));
 }

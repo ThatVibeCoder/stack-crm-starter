@@ -107,7 +107,16 @@ test('settings links work by keyboard, survive reload and stay on the phone scre
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.getByLabel('Business name').fill('Maple Studio');
-  await page.getByLabel('Business color').selectOption('teal');
+  const color = page.getByLabel('Business color');
+  for (const value of await color.locator('option').evaluateAll((options) => options.map((option) => option.value))) {
+    await color.selectOption(value);
+    assert.equal(await page.locator('.preview-name .letter').evaluate((badge) =>
+      getComputedStyle(badge).borderBottomColor === getComputedStyle(document.querySelector('.business-dot')).backgroundColor), true, value);
+  }
+  await color.selectOption('teal');
+  assert.equal(await page.locator('.preview-name strong').innerText(), 'Maple Studio');
+  assert.equal(await page.locator('.preview-name .letter').innerText(), 'M');
+  assert.notEqual(await page.locator('.settings-name').innerText(), 'Maple Studio');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByText('Business saved.').waitFor();
   await page.reload();

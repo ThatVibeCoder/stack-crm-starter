@@ -54,7 +54,7 @@ loosen a check to get past an error.
 
 1. **Get the app.** The README has the steps, and what to install first. Put the folder somewhere it will stay, never a temporary one, and put it in their own **private** GitHub repo.
    GitHub is the backup, like Google Drive for the app's code.
-2. **Run it.** `npm start`, then show them the board as **Olive Owner**, and again as a staff person.
+2. **Run it.** `npm start`, then show them **Dashboard** and the **Leads** board as **Olive Owner**, and again as a staff person. Staff see their own tasks and clients first on Dashboard. Try the arrows next to Leads, Clients and Task list to hide or show their views. The section you're in stays open.
 3. **Fill in `BUSINESS.md`** together, one question at a time.
 4. **Do they work from a company folder too?** Follow `docs/your-company-folder.md` so an agent opened there uses the same two lines. Show them what you'll add, and keep what they have.
 5. **Do they have agent teams?** `docs/your-company-folder.md` says how to show them on the app's **Agent teams** page. It has examples until then.

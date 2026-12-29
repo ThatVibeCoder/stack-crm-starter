@@ -14,7 +14,7 @@ If a screen shows a price above $0, stop and read it before you agree.
 
 ## 1. Try it on your computer
 Run `npm start` and look around. Stop it with Control and C, then run `npm test`.
-**You should see:** the board, with made-up leads. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board. The tests end with `fail 0`. Windows always skips one test, because it's only for Macs. Without Google Chrome or Microsoft Edge, or without Git, more are skipped.
+**You should see:** the sign-in page with made-up people. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to open **Dashboard**, then **Leads** to see the board. The tests end with `fail 0`. Windows always skips one test, because it's only for Macs. Without Google Chrome or Microsoft Edge, or without Git, more are skipped.
 
 ## 2. Make a Cloudflare account
 Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,
@@ -98,7 +98,7 @@ Copy the tag and the team name for Claude, and it puts them in `wrangler.jsonc` 
 3. Run `npm run practice:deploy`. There is nothing to paste this time: Cloudflare still has the address.
 
 **You should see:** "a signed-out visitor is sent to the login page". Open the address, sign in with the emailed code, and
-you're on an empty board, with your name at the bottom left. Neither the tag nor the team name is a password, so both are fine to save to GitHub.
+Dashboard offers to add your first lead, client or task. Your name is at the bottom of the menu. Neither the tag nor the team name is a password, so both are fine to save to GitHub.
 
 **It still says the login isn't set up?** The code worked, but part 3 hasn't finished. Run it again, then refresh.
 **It says the database couldn't be reached?** In Cloudflare open **Workers & Pages > client-board-practice**, then its live logs, and start them.
@@ -109,7 +109,7 @@ Use made-up people only.
 
 | Do this | You should see |
 |---|---|
-| Open the address in a private window | The sign-in page, never the board |
+| Open the address in a private window | The sign-in page, never Dashboard |
 | Try an email that isn't on the list | No code arrives (the page says one was sent either way) |
 | Add an email to the login list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
 | On the Team screen, add a second email of yours as staff. Add it to the login list in Cloudflare too. Sign in with it | No Import, Export or Team |

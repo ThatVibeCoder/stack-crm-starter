@@ -55,10 +55,14 @@ const dueWords = (task) => (!task.due_date || task.status === 'Done' ? '' : task
 
 // `run` is what catches up after a save. Without it the rows can only be read.
 export function taskRows(tasks, run) {
-  return el('div', { class: 'list todo-list' }, [...tasks].sort(first).map((task) => {
+  const labels = el('div', { class: 'columns', 'aria-hidden': 'true' },
+    ['Task', 'For', 'Priority', 'Due', 'Status'].map((title) => el('span', {}, title)));
+  return el('div', { class: 'list todo-list' }, labels, [...tasks].sort(first).map((task) => {
     const late = task.due_date && task.due_date < today() && task.status !== 'Done';
-    const inside = [el('span', { class: 'who' }, el('strong', {}, task.name), task.question && el('span', { class: 'asks' }, task.question),
-      el('span', {}, [about(task), task.priority !== 'Normal' && `${task.priority} priority`].filter(Boolean).join(' · '), dueWords(task) && el('span', { class: late ? 'when late' : 'when' }, `${about(task) || task.priority !== 'Normal' ? ' · ' : ''}${dueWords(task)}`))),
+    const inside = [el('span', { class: 'who' }, el('strong', {}, task.name), task.question && el('span', { class: 'asks' }, task.question)),
+      el('span', { class: 'for' }, about(task)),
+      el('span', { class: task.priority === 'Normal' ? 'priority normal' : 'priority' }, task.priority + ' priority'),
+      el('span', { class: late ? 'when late' : 'when' }, dueWords(task)),
     el('span', { class: `state ${LOOKS[task.status] ?? ''}` }, whoHasIt(task))];
     return run ? el('button', { type: 'button', class: 'row still', 'data-id': task.id, onclick: () => openTask(task, run) }, inside) : el('div', { class: 'row still' }, inside);
   }));

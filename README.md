@@ -17,7 +17,7 @@ What you change or add here won't move over by itself.
 
 Install Node first (step 1 below), and open a terminal in the app's folder (step 5 below). You don't need GitHub for this.
 
-1. Type `npm start`. The first time, it installs what it needs. The app opens in your browser with made-up people. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board.
+1. Type `npm start`. The first time, it installs what it needs. The app opens in your browser with made-up people. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see **Dashboard**. Choose **Leads** for the board.
 2. To see this month's work, choose **This month** in the menu. Or leave the app running, open a second terminal in the same folder, and type one of these:
    - `npm run crm -- month` shows everyone, whoever is behind first.
    - `npm run crm -- month "Ben Moss"` shows one client's tasks.
@@ -42,7 +42,7 @@ You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
    - **Mac:** open the Terminal app. Type `cd` and a space, drag the folder from Finder into the window, and press Return.
    - **Windows:** open the folder in File Explorer, right-click an empty spot, and choose **Open in Terminal**.
    - **Claude Code or Codex:** open the folder in it and ask it to run the app. You can skip step 6.
-6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see the board.
+6. **Type `npm start` and press Return.** The first time, it installs what it needs. Then the app opens in your browser. If the browser doesn't open, open the address after `Ready:`. Choose **Olive Owner** to see **Dashboard**. Choose **Leads** for the board.
 
 Leave that window open while you use the app. To stop it, press Control and C.
 

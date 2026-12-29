@@ -32,6 +32,7 @@ export const VIEWS = {
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
   if (name === 'settings') return { name, view: ['you', 'business', 'stages', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
+  if (!name) return { name: 'dashboard', view: '' };
   if (name === 'client' || name === 'agents') return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' }; // "#client/<id>" is one client's page, "#agents/<id>" one team's
   if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };
   return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };

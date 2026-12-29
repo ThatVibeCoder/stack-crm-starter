@@ -118,9 +118,9 @@ function draw() {
   past ??= theirHistory();
   main.replaceChildren(backLink,
     heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', () => editClient(), 'main')),
-    panel("What's next", next(), 'next-up'),
-    panel('Tasks', theirTasks(), 'their-tasks'),
-    el('div', { class: 'halves' }, el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
+    el('div', { class: 'client-panels' },
+      el('div', {}, panel("What's next", next(), 'next-up'), panel('Tasks', theirTasks(), 'their-tasks')),
+      el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
       el('div', {}, panel('Leads', theirLeads()), panel('History', past))));
 }
 

@@ -3,7 +3,7 @@
 import { button, el, moment, toast } from './ui.js';
 import { get, patch } from './server.js';
 import { icon } from './icons.js';
-import { showBusiness, signOutLabel } from './sidebar.js';
+import { showBadge, showBusiness, signOutLabel } from './sidebar.js';
 import { drawStages, stagesPart } from './stage-list.js';
 
 const GUIDE = 'https://github.com/ThatVibeCoder/stack-crm-starter/blob/main/';
@@ -64,17 +64,25 @@ function business(me) {
   const colors = ['blue', 'teal', 'green', 'amber', 'red', 'purple', 'pink', 'gray'];
   const color = el('select', {}, colors.map((c) => el('option', { value: c, selected: c === was.color }, c[0].toUpperCase() + c.slice(1))));
   const sample = el('span', { class: 'business-dot', 'aria-hidden': 'true' });
-  const preview = () => { sample.style.backgroundColor = 'var(--' + color.value + ')'; };
+  const badge = el('span', { class: 'letter', 'aria-hidden': 'true' });
+  const label = el('strong');
+  const preview = () => {
+    sample.style.backgroundColor = 'var(--' + color.value + ')';
+    label.textContent = name.value.trim();
+    showBadge(badge, { name: name.value, color: color.value });
+  };
+  name.addEventListener('input', preview);
   color.addEventListener('change', preview);
   preview();
   const save = el('button', { class: 'main', type: 'submit' }, 'Save changes');
-  return el('form', { class: 'list business-form', onsubmit: async (event) => {
+  const form = el('form', { class: 'list business-form', onsubmit: async (event) => {
     event.preventDefault();
     if (save.disabled) return;
     save.disabled = name.disabled = color.disabled = true;
     try {
       was = await patch('/business', { was, name: name.value, color: color.value });
       name.value = was.name;
+      preview();
       me.account = was;
       showBusiness(me);
       toast('Business saved.');
@@ -82,6 +90,10 @@ function business(me) {
     finally { save.disabled = name.disabled = color.disabled = false; }
   } }, el('label', {}, 'Business name', name),
   el('label', {}, 'Business color', el('span', { class: 'actions' }, sample, color)), save);
+  return el('div', { class: 'business-editor' }, form,
+    el('div', { class: 'panel' }, el('h3', {}, 'Menu preview'),
+      el('div', { class: me.copy === 'real' ? 'preview-name' : 'preview-name not-real' }, badge, label),
+      el('p', { class: 'quiet' }, 'Your team will see the new name and color after you save.')));
 }
 
 export const reload = drawStages;

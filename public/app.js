@@ -1,6 +1,7 @@
 // Starts the app and switches between screens.
 import { current, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
+import { dashboardScreen, reload as reloadDashboard } from './dashboard.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { clientScreen, reload as reloadClient } from './client.js';
@@ -19,6 +20,7 @@ import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
 const SCREENS = {
+  dashboard: { label: 'Dashboard', open: dashboardScreen },
   leads: { label: 'Leads', open: boardScreen }, clients: { label: 'Clients', open: clientsScreen },
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
@@ -46,7 +48,7 @@ async function show() {
 }
 
 // Whichever screen is open gets the latest, keeping its place. History and Team stay as they are, and Settings only redraws the stages.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show, settings: reloadSettings };
+const RELOAD = { dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show, settings: reloadSettings };
 // The owner can change the stages at any time, and every screen reads them from here.
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 async function freshStages() {
@@ -78,7 +80,7 @@ async function start() {
     return;
   }
   setStages(me.stages);
-  buildSidebar(me, SCREENS, {
+  await buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),
     onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
@@ -87,7 +89,7 @@ async function start() {
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (['client', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['dashboard', 'client', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });

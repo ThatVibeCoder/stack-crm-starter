@@ -241,3 +241,85 @@ test('someone who asked for less motion gets no sliding', { skip }, async () => 
   await page.getByRole('button', { name: 'Open the menu' }).click();
   assert.deepEqual(await page.locator('#side').evaluate((side) => [getComputedStyle(side).transitionDuration, side.getBoundingClientRect().left]), ['0s', 0]);
 });
+
+test('view arrows keep counts, follow the current page and remember each person separately', { skip }, async () => {
+  const page = await open('owner', 'dashboard');
+  const toggle = page.getByRole('button', { name: 'Clients views' });
+  const views = page.locator('#views-clients');
+  const clients = page.locator('nav a[href="#clients"]');
+  assert.equal(await toggle.getAttribute('aria-controls'), 'views-clients');
+  const before = await clients.locator('b').innerText();
+  await toggle.press('Space');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await views.isVisible(), false);
+  assert.equal(await clients.locator('b').innerText(), before);
+  assert.equal(await clients.locator('b').isVisible(), true);
+  assert.equal(new URL(page.url()).hash, '#dashboard');
+  await page.reload();
+  await page.locator('.dashboard h1').waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  await clients.press('Enter');
+  await views.waitFor();
+  assert.equal(await toggle.isDisabled(), true);
+  await page.locator('.clients .row').first().click();
+  await page.locator('.client h1').waitFor();
+  assert.equal(await toggle.isDisabled(), true);
+  await page.locator('nav a[href="#history"]').click();
+  await views.waitFor({ state: 'hidden' });
+  await page.goto(base + '/made-up-login?as=staff');
+  await views.waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await page.context().close();
+});
+
+test('view arrows work from the folded menu and inside the phone drawer', { skip }, async () => {
+  const page = await open('staff', 'history');
+  await page.getByRole('button', { name: 'Fold the menu' }).click();
+  const toggle = page.getByRole('button', { name: 'Leads views' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  await toggle.press('Enter');
+  await page.locator('#views-leads').waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('href'), '#leads/due');
+  await page.setViewportSize(PHONE.viewport);
+  await page.locator('#open-menu').click();
+  const tasks = page.getByRole('button', { name: 'Task list views' });
+  await tasks.click();
+  assert.equal(await tasks.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#main').evaluate((main) => main.inert), true);
+  await tasks.click();
+  await page.locator('#views-todo a').click();
+  await page.locator('.todo h1').waitFor();
+  await page.locator('#side').waitFor({ state: 'hidden' });
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+test('the ten CRM screens fit phones and use the space next to the menu on wide displays', { skip }, async () => {
+  const page = await open('owner', 'dashboard');
+  const task = await api(page, 'POST', '/to_dos', { name: 'Finish the gallery', client_id: 'client-4' });
+  const lead = await api(page, 'POST', '/leads', { name: 'Archive sample' });
+  await api(page, 'POST', '/leads/' + lead.id + '/trash', { version: lead.version });
+  await api(page, 'POST', '/plans', { name: 'Care', items: [{ name: 'Blog', monthly: 2 }] });
+  await api(page, 'POST', '/clients', { name: 'Long' + 'o'.repeat(90), service: 'Care'.repeat(20) });
+  const screens = {
+    dashboard: '.totals', leads: '.board', clients: '.row', 'client/client-4': '.client-panels', month: '.their-month',
+    todo: `[data-id="${task.id}"]`, history: 'ol li', team: '.row', trash: '.row', settings: '.settings-panel .row',
+  };
+  for (const [name, ready] of Object.entries(screens)) {
+    await page.goto(base + '/#' + name);
+    await page.locator('.screen.' + name.split('/')[0] + ' ' + ready).first().waitFor();
+    for (const width of [390, 1440, 1900, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      const result = await page.evaluate(() => {
+        const box = document.querySelector('.settings-panel .list, .screen:not(.settings)').getBoundingClientRect();
+        const side = document.querySelector('.settings-menu') ?? document.querySelector('#side');
+        return [document.documentElement.scrollWidth <= innerWidth, box.left - side.getBoundingClientRect().right, innerWidth - box.right];
+      });
+      assert.ok(result[0], name + ' overflows at ' + width);
+      if (width > 390) assert.ok(result[1] <= 32 && result[1] >= 0 && result[2] <= 32, name + ' at ' + width + ' leaves ' + result.slice(1));
+    }
+  }
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
