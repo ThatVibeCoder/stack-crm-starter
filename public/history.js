@@ -1,8 +1,8 @@
-import { button, day, el, heading, moment } from './ui.js';
+import { button, day, el, handsOff, heading, keepFocus, moment } from './ui.js';
 import { get } from './server.js';
 
 const LABELS = {
-  name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
+  steps: 'Setup steps', color: 'Color', name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
   start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
   plan: 'Plan', looked_after: 'Looked after by', end_date: 'End date', work: 'Each month',
   person: 'Who has it', priority: 'Priority', due_date: 'Due', linked_to: 'For',
@@ -14,11 +14,31 @@ export async function historyScreen(main) {
   main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
 }
 
+export function reload() {
+  return document.querySelector('.screen.history .history-list')?.refresh();
+}
+
+// The page and an open record can each have a list. A late response must only
+// replace its own list, and only if nobody has asked for a newer one.
+async function refresh(box, only) {
+  const mine = ++box.asked;
+  while (box.isConnected && mine === box.asked) {
+    const fresh = historyList(only, box.wanted);
+    if (!await fresh.loaded) throw new Error("History couldn't update. Try again in a moment.");
+    await handsOff();
+    if (box.wanted !== fresh.wanted) continue; // Show older was pressed during the refresh
+    if (box.isConnected && mine === box.asked) keepFocus(box.parentElement, () => box.replaceWith(fresh));
+    return;
+  }
+}
+
 // `only` is the records to show, such as one lead, or a client and all of their leads. Leave it out for everything.
 // `size` is how many lines to start with, so a refresh can keep the older ones someone had opened.
 export function historyList(only, size = 50) {
   const list = el('ol', { class: 'history' });
-  const box = el('div', {}, list);
+  const box = el('div', { class: 'history-list' }, list);
+  box.asked = 0;
+  box.refresh = () => refresh(box, only);
   box.wanted = size; // how many lines someone has asked to see, counting a "Show older" still loading
   // Each record's history comes a page at a time. Take the newest line from any of them, over and over.
   const sources = (only ?? [{}]).map((about) => ({ about, lines: [], more: true, before: '' }));
@@ -64,17 +84,19 @@ function row(item, short) {
   // A step that was taken off was most likely finished, so don't make it read like something went missing.
   const finished = item.before?.next_step && item.after?.next_step === '';
   return el('li', { 'data-line': item.id },
-    el('div', {}, el('strong', {}, item.actor_name), ` ${sentence(item, short)}`),
+    el('div', {}, el('strong', {}, item.actor_name), ' ', el('span', {}, sentence(item, short))),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
       .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
-function sentence({ action, record_type: type, record_name: name }, short) {
+export function sentence({ action, record_type: type, record_name: name }, short) {
   if (short) return action;
+  if (type === 'setup') return 'changed the setup steps for new clients';
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle
+  if (type === 'meeting' && action.startsWith('had ')) return `${action} the meeting ${name}`;
   if (type === 'to-do' && action.startsWith('had ')) return `${action} the task ${name}`; // an agent did it: "had Claude finish the task ..."
   return [verb, type === 'to-do' ? 'task' : type, name, ...rest].join(' ');
 }

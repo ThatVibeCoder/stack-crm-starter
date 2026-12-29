@@ -203,3 +203,74 @@ test('only a real web address becomes a link, and nothing typed runs as code', {
   assert.deepEqual(links, [[], [], [], ['https://studio.example/'], ['https://studio.example/a?b=c']]);
   assert.deepEqual(page.errors, []);
 });
+
+test('extending a renewal asks on Edit and Plan and dates, and only a yes moves the end', { skip }, async () => {
+  const page = await open('owner', 'clients');
+  await api(page, 'POST', '/plans', { name: 'Care', items: [{ name: 'Blog', monthly: 2 }] });
+  const { id } = await api(page, 'POST', '/clients', { name: 'Date Check', start_date: day(-2), renewal_date: day(10), end_date: day(10) });
+  const saved = async () => (await api(page, 'GET', '/clients')).find((item) => item.id === id);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.evaluate((id) => { location.hash = 'client/' + id; }, id);
+  await title(page, 'Date Check');
+  await edit(page);
+  await page.getByLabel('Renewal date').fill(day(20));
+  await button('Save').click();
+  await button('Keep the end date').click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  assert.equal((await saved()).end_date, day(10));
+  assert.equal((await saved()).renewal_date, day(20));
+  await patch(page, 'clients', id, { renewal_date: day(10) });
+  await page.evaluate(() => { location.hash = 'month'; });
+  await button('Date Check').click();
+  await button('Plan and dates').click();
+  await page.getByLabel('Renewal date').fill(day(25));
+  await button('Save').click();
+  await button('Move the end date').waitFor();
+  assert.equal((await saved()).end_date, day(10));
+  await button('Move the end date').click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  assert.equal((await saved()).end_date, day(25));
+  assert.equal((await saved()).renewal_date, day(25));
+});
+
+test('after a conflict, moving the end date needs a new yes for a different renewal', { skip }, async () => {
+  const page = await open('staff', 'clients');
+  const { id } = await api(page, 'POST', '/clients', { name: 'Renew Again', renewal_date: day(10), end_date: day(10) });
+  await go(page, 'client/' + id);
+  await title(page, 'Renew Again');
+  await edit(page);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Renewal date').fill(day(20));
+  await patch(page, 'clients', id, { business: 'Elsewhere' });
+  await button('Save').click();
+  await button('Move the end date').click();
+  await button('Keep mine and save').waitFor();
+  await page.getByLabel('Renewal date').fill(day(30));
+  await button('Keep mine and save').click();
+  await button('Move the end date').click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const saved = (await api(page, 'GET', '/clients')).find((one) => one.id === id);
+  assert.deepEqual([saved.renewal_date, saved.end_date, saved.business], [day(30), day(30), 'Elsewhere']);
+  await page.close();
+});
+
+test('a win with no plan or person offers the existing Edit form at Plan without filling dates', { skip }, async () => {
+  const owner = await open('owner');
+  await api(owner, 'POST', '/plans', { name: 'Kickoff', items: [{ name: 'Call', monthly: 1 }] });
+  const { id } = await won(owner, 'Fresh Win');
+  const client = async () => (await api(owner, 'GET', '/clients')).find((item) => item.id === id);
+  const before = await client();
+  const staff = await open('staff', 'client/' + id);
+  const choose = staff.getByRole('button', { name: 'Choose plan and person' });
+  await choose.click();
+  assert.equal(await staff.evaluate(() => document.activeElement.name), 'plan_id');
+  assert.equal(await staff.getByLabel('Start date').inputValue(), before.start_date);
+  await staff.locator('#field-plan_id').selectOption({ label: 'Kickoff' });
+  await staff.locator('#field-looked_after_by').selectOption({ label: 'Sam Staff' });
+  await staff.getByRole('button', { name: 'Save', exact: true }).click();
+  await staff.locator('dialog').waitFor({ state: 'hidden' });
+  await choose.waitFor({ state: 'detached' });
+  const after = await client();
+  assert.ok(after.plan_id && after.looked_after_by);
+  for (const key of ['start_date', 'renewal_date', 'end_date']) assert.equal(after[key], before[key]);
+});

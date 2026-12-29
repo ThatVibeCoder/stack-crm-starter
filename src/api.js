@@ -5,6 +5,7 @@ const MAX_BODY = 1_500_000;
 
 const ROUTES = [
   ['GET', '/api/me', async ({ data, about }) => ({ ...await data.me(), ...about })],
+  ['PATCH', '/api/business', ({ data, body }) => data.saveBusiness(body)],
   ['GET', '/api/latest', ({ data }) => data.latest()],
   ['GET', '/api/connections', ({ connections }) => connections()], // owner only
 
@@ -32,6 +33,16 @@ const ROUTES = [
   ['POST', '/api/plans', ({ data, body }) => data.addPlan(body)],
   ['PATCH', '/api/plans/:id', ({ data, id, body }) => data.savePlan(id, body)],
   ['GET', '/api/people', ({ data }) => data.listPeople()],
+
+  ['GET', '/api/setup', ({ data }) => data.getSetup()],
+  ['PATCH', '/api/setup', ({ data, body }) => data.saveSetup(body)],
+  ['GET', '/api/meetings', ({ data, query }) => data.listMeetings(query)],
+  ['POST', '/api/meetings', ({ data, body }) => data.addMeeting(body)],
+  ['PATCH', '/api/meetings/:id', ({ data, id, body }) => data.saveMeeting(id, body)],
+  ['POST', '/api/meetings/:id/task', ({ data, id, body }) => data.promiseTask(id, body)],
+  ['POST', '/api/meetings/:id/trash', ({ data, id, body }) => data.moveToTrash('meetings', id, body)],
+  ['POST', '/api/meetings/:id/restore', ({ data, id, body }) => data.restore('meetings', id, body)],
+  ['POST', '/api/meetings/:id/erase', ({ data, id, body }) => data.erase('meetings', id, body)],
 
   ['GET', '/api/to_dos', ({ data }) => data.listToDos()],
   ['POST', '/api/to_dos', ({ data, body }) => data.addToDo(body)],

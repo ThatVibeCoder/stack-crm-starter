@@ -23,8 +23,16 @@ export async function hold(page, url, method) {
 }
 export async function drag(page, name, stage) {
   const card = page.locator('.card', { hasText: name });
-  await card.scrollIntoViewIfNeeded();
-  const from = await card.boundingBox();
+  // The board can redraw its cards just before the drag starts, for example after a save. Then find the card again.
+  let from;
+  for (let tries = 0; !from; tries++) {
+    try {
+      await card.scrollIntoViewIfNeeded();
+      from = await card.boundingBox();
+    } catch (error) {
+      if (tries === 4 || !/not attached/.test(error.message)) throw error;
+    }
+  }
   const to = await page.locator(`.column[aria-label="${stage}"]`).boundingBox();
   await page.mouse.move(from.x + 40, from.y + 20);
   await page.mouse.down();

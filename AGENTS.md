@@ -27,7 +27,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   and check the words are still easy to read.
 - Going online: SETUP.md, practice first.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
-- The Agent teams page shows the owner's own departments folder: `npm run teams`, and docs/your-company-folder.md. It writes `public/agent-teams.json`, which git and publishing leave out on purpose. Putting it online is the owner's choice, never yours.
+- Agent teams reads the vault's departments folder. Automations reads the CRM's `automations/index.json`. See docs/your-company-folder.md. Run `npm run teams` to refresh `public/agent-teams.json`. Git ignores the list and publishing leaves it out by default. Putting it online is the owner's choice, never yours.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses

@@ -1,6 +1,6 @@
 // The menu down the side. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { el } from './ui.js';
-import { get } from './server.js';
+import { get, getFresh } from './server.js';
 import { icon } from './icons.js';
 import { VIEWS, address, inPlay } from './views.js';
 
@@ -14,10 +14,30 @@ const main = document.getElementById('main');
 let counts = {};
 let asked = 0;
 
-const remember = (value) => { try { localStorage.setItem('menu', value); } catch { /* private window: just don't remember */ } };
-const remembered = () => { try { return localStorage.getItem('menu'); } catch { return null; } };
+const groups = [];
+const remember = (key, value) => { try { if (key) localStorage.setItem(key, value); } catch { /* private window: just don't remember */ } };
+const remembered = (key) => { try { return key && localStorage.getItem(key); } catch { return null; } };
 
-export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
+export function showBadge(badge, { name, color }) {
+  badge.textContent = [...name.trim()][0]?.toUpperCase() ?? '';
+  badge.style.borderBottom = '4px solid var(--' + color + ')';
+}
+
+export function showBusiness(me) {
+  const { name } = me.account;
+  const badge = side.querySelector('.brand .letter');
+  showBadge(badge, me.account);
+  badge.title = COPIES[me.copy] ? name + '. ' + COPIES[me.copy] : name;
+  for (const label of document.querySelectorAll('#account, #top strong, .settings-name')) label.textContent = name;
+  if (!document.querySelector('.signed-out')) document.title = document.title.split(' - ')[0] + ' - ' + name;
+}
+
+export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
+  // Use the signed-in person without writing an email address in the browser's preferences.
+  const digest = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(me.email));
+  const person = digest && btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const key = (part) => person && `menu:${person}:${part}`;
+  const folded = () => !phone.matches && document.body.classList.contains('folded');
   const copy = COPIES[me.copy];
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
   const link = (name, view, label) => el('a', {
@@ -30,7 +50,37 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   }, !view && icon(name), el('span', {}, label), el('b', {}));
   const quick = (name) => el('a', { href: address(name, ''), onclick: (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onSame(name, address(name, '') === location.hash); } }, icon(name), el('span', {}, screens[name].label));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
-  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name] ?? {}).map(([view, { label }]) => link(name, view, label)));
+  function group(name) {
+    const label = screens[name].label;
+    const place = link(name, '', label);
+    if (!VIEWS[name]) return el('div', { class: 'group' }, place);
+    const shortcuts = el('div', { id: `views-${name}`, class: 'shortcuts' },
+      Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label)));
+    let closed = remembered(key(name)) === 'closed';
+    const arrow = el('button', { type: 'button', class: 'disclose', 'aria-label': label + ' views',
+      'aria-controls': shortcuts.id, onclick: () => {
+        if (folded()) {
+          // Reveal the links in the full menu, including the current group's links.
+          chooseWidth(false);
+          if (arrow.disabled) {
+            shortcuts.querySelector('a').focus();
+            return;
+          }
+          closed = false;
+        } else closed = !closed;
+        remember(key(name), closed ? 'closed' : 'open');
+        update();
+      } });
+    function update() {
+      const active = place.hasAttribute('aria-current');
+      shortcuts.hidden = folded() || (!active && closed);
+      arrow.disabled = active && !folded();
+      arrow.title = arrow.disabled ? 'Current views stay open' : (shortcuts.hidden ? 'Show ' : 'Hide ') + label + ' views';
+      arrow.setAttribute('aria-expanded', String(!shortcuts.hidden));
+    }
+    groups.push(update);
+    return el('div', { class: 'group' }, el('div', { class: 'group-head' }, place, arrow), shortcuts);
+  }
 
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
     [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
@@ -46,14 +96,18 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   const fold = el('button', { type: 'button', class: 'fold', onclick: () => {
     if (phone.matches) { closeMenu(); return; }
-    setFolded(!document.body.classList.contains('folded'));
-    remember(document.body.classList.contains('folded') ? 'folded' : 'open');
+    chooseWidth(!folded());
   } }, icon('fold'));
-  function setFolded(folded) {
-    document.body.classList.toggle('folded', folded);
-    name();
+  function chooseWidth(value) {
+    setFolded(value);
+    remember(key('width'), value ? 'folded' : 'open');
   }
-  function name() {
+  function setFolded(value) {
+    document.body.classList.toggle('folded', value);
+    updateMenu();
+  }
+  function updateMenu() {
+    groups.forEach((update) => update());
     const label = phone.matches ? 'Close the menu' : document.body.classList.contains('folded') ? 'Open the menu' : 'Fold the menu';
     fold.setAttribute('aria-label', label);
     fold.title = label;
@@ -65,7 +119,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('todo'), group('agents'),
+    el('nav', { 'aria-label': 'Main' }, group('dashboard'), group('leads'), group('clients'), group('month'), group('todo'), group('meetings'), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
@@ -79,12 +133,13 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
     el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
+  showBusiness(me);
   bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.
-  setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
+  setFolded((remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(null); name(); });
+  phone.addEventListener('change', () => { closeMenu(null); updateMenu(); });
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
   addEventListener('saved', refreshCounts);
@@ -115,18 +170,28 @@ export function markPlace(name, view, parent = name) {
     else if (href === `#${parent}`) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
   }
+  groups.forEach((update) => update());
 }
 
 // The numbers beside each place. If they can't be fetched, the last ones stay.
 export async function refreshCounts() {
+  // Dashboard already asks for these lists on each visit and refresh.
+  if (!location.hash || location.hash === '#dashboard') return;
+  try { await menuLists(); } catch { /* keep the last counts */ }
+}
+
+export async function menuLists(...extra) {
   const mine = ++asked;
-  try {
-    const [leads, clients, months, { items: todo }] = await Promise.all([get('/leads'), get('/clients'), get('/months'), get('/to_dos')]);
-    if (mine !== asked) return;
-    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length || '' };
+  const paths = ['/leads', '/clients', '/months', '/to_dos'];
+  const lists = extra.length ? await getFresh(...paths, ...extra) : await Promise.all(paths.map(get));
+  const [leads, clients, months, { items: todo }] = lists;
+  if (months.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
+  if (mine === asked) {
+    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length };
     for (const [name, rows] of Object.entries({ leads, clients, todo })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
     }
-  } catch { return; }
-  for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
+    for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
+  }
+  return lists;
 }

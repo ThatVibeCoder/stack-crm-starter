@@ -14,7 +14,7 @@ export const startingStages = (account) => STARTING_STAGES.map(([name, kind, col
 // Everything a full copy holds, in the order the tables depend on each other. A new table goes here too (an owner's own: in
 // own-changes.js): until it does,
 // checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
-export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'to_dos', 'months', 'tasks', 'activity', ...OWN_TABLES];
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'meetings', 'to_dos', 'months', 'tasks', 'activity', ...OWN_TABLES];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -32,6 +32,7 @@ const oneOf = (label, choices) => (value) => {
   if (!choices.includes(value)) throw new Refusal(400, `${label} must be one of: ${choices.join(', ')}.`);
   return value;
 };
+export const BUSINESS = { name: text('Business name', 120, true), color: oneOf('Business color', COLORS) };
 const onOff = (label) => (value) => { if (typeof value !== 'boolean') throw new Refusal(400, `${label} must be on or off.`); return value ? 1 : 0; };
 const date = (label) => (value) => {
   const clean = text(label, 10)(value);
@@ -57,7 +58,7 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos'],
+  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos', 'meetings'],
   clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
 
@@ -82,6 +83,18 @@ export const TEAMMATE = {
 };
 export const PLAN = { name: text('Name', 80, true), active: onOff('Active'), items: planItems };
 export const TASK = { done: onOff('Done'), removed: onOff('Removed') };
+
+// Each promise or setup step becomes one task, so check its name here, before saving the list.
+export function taskLines(value) {
+  const lines = text('The list', 10_000)(value).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 50) throw new Refusal(400, 'Use up to 50 lines.');
+  if (new Set(lines.map((line) => line.toLowerCase())).size !== lines.length) throw new Refusal(400, 'Use a different name for each task.');
+  return lines.map(text('Each line', 200, true)).join('\n');
+}
+export const MEETING = {
+  title: text('Title', 120, true), meeting_date: date('Meeting date'), attendees: text('Who was there', 1000),
+  staff_notes: text('Notes', 10_000), promises: taskLines,
+};
 
 // The task list. New or To do follows from whether someone has it, and only an agent's own step sets the two about agents.
 export const TO_DO = {

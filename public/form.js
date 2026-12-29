@@ -1,9 +1,10 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, current, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
-import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
+import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
+import { get, getFresh, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
+import { leadMeetings } from './meetings.js';
 import { taskRows } from './todo.js';
 import { stageList, stageOf } from './stages.js';
 
@@ -71,7 +72,7 @@ export function openRecord(table, record, { stale, ...options }) {
 }
 
 // `just` asks for a few of the boxes, in that order, such as only the next step and its date.
-function openForm(table, record, { stages, onSaved, just, title, say = (saved) => savedMessage(table, saved) }) {
+function openForm(table, record, { stages, onSaved, just, title, focus, say = (saved) => savedMessage(table, saved) }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
   const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
@@ -109,6 +110,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     if (JSON.stringify(next) === JSON.stringify([...select.options].map((option) => [option.value, option.text]))) return;
     select.replaceChildren(...next.map(([value, words]) => el('option', { value }, words)));
     select.value = gone ? '' : picked;
+    if (picked === start.stage_id) start.stage_id = select.value;
   }
 
   // If they closed this form and opened another while it was saving, leave the other one alone.
@@ -155,8 +157,38 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     keepKeyboard();
   }
 
+  // Keep this choice separate from approval to pause a plan or end it in the past.
+  let keepEndFor = '', movedEndFor = '';
+  // A proposed move can outlive a refused save. It belongs only to that renewal.
+  inputs.end_date?.addEventListener('input', () => { movedEndFor = ''; });
+  inputs.renewal_date?.addEventListener('input', () => {
+    if (movedEndFor && typed('renewal_date') !== movedEndFor) {
+      inputs.end_date.value = start.end_date;
+      movedEndFor = '';
+    }
+  });
+  function checkRenewal() {
+    const renewal = changes().renewal_date;
+    if (isNew || !renewal || !inputs.end_date || !base.end_date || base.end_date !== base.renewal_date ||
+        renewal <= base.end_date || typed('end_date') !== base.end_date || keepEndFor === renewal) return false;
+    const end = base.end_date;
+    const decide = (move) => {
+      if (typed('renewal_date') !== renewal || typed('end_date') !== end) { warning.hidden = true; return; }
+      if (move) { movedEndFor = renewal; inputs.end_date.value = renewal; }
+      else keepEndFor = renewal;
+      form.requestSubmit();
+    };
+    warning.replaceChildren(el('strong', {}, 'Move the end date too?'),
+      el('p', {}, `Service ends ${day(end)}. The new renewal is ${day(renewal)}.`),
+      el('div', { class: 'actions' }, button('Keep the end date', () => decide(false)), button('Move the end date', () => decide(true))));
+    warning.hidden = false;
+    warning.scrollIntoView({ block: 'nearest' });
+    warning.querySelector('button').focus({ preventScroll: true });
+    return true;
+  }
   async function save(retry = true) {
     warning.hidden = true;
+    if (checkRenewal()) return;
     const asks = await question();
     if (asks) { askFirst(asks, save); return; }
     const before = base;
@@ -185,7 +217,7 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
       el('p', {}, 'What is saved now:'),
       el('ul', {}, differences.map(([key, label]) => el('li', {}, `${label}: ${nameOf(key, error.current) || 'empty'}`))),
       el('div', { class: 'actions' },
-        button('Use the saved version', () => openForm(table, error.current, { stages, onSaved, just, title, say })),
+        button('Use the saved version', () => openForm(table, error.current, { stages, onSaved, just, title, focus, say })),
         // Only sends the boxes this person changed, so the other person's other changes stay.
         button('Keep mine and save', () => { base = error.current; return save(); })),
     );
@@ -211,15 +243,21 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
 
   // Read only here, because there is one box on screen at a time. The link goes to where they can be changed.
   const list = el('div', { class: 'their-tasks' });
-  const tasks = table === 'leads' && !isNew && !just && el('details', { class: 'past', ontoggle: async (event) => {
-    if (!event.target.open) return;
+  let request = 0;
+  const tasks = table === 'leads' && !isNew && !just && el('details', { class: 'past lead-tasks', ontoggle: () => tasks.refresh() }, el('summary', {}, 'Tasks'), list);
+  if (tasks) tasks.refresh = async () => {
+    if (!tasks.open) return;
+    const mine = ++request;
     try {
-      const theirs = (await get('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
-      list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'), el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one'));
-    } catch (error) { list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
-  } }, el('summary', {}, 'Tasks'), list);
+      const theirs = (await getFresh('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
+      await handsOff();
+      if (mine !== request || !tasks.isConnected) return;
+      keepFocus(list, () => list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'),
+        el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one')));
+    } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
+  };
 
-  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, past), () => Object.keys(changes()).length > 0);
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past), () => Object.keys(changes()).length > 0);
   if (inputs.stage_id) addEventListener('stages', followStages);
-  if (just) inputs[just[0]].focus();
+  if (focus || just) inputs[focus ?? just[0]].focus();
 }

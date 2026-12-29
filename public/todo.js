@@ -1,5 +1,5 @@
 // The task list: anything that needs doing, by a person or an agent. What a client's plan owes each month is month.js, not this.
-import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, keepKeyboard, openDialog, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { getFresh, patch, post } from './server.js';
 import { VIEWS, address } from './views.js';
 
@@ -9,12 +9,12 @@ const PRIORITIES = ['High', 'Normal', 'Low'];
 const first = (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || (a.due_date || '9999').localeCompare(b.due_date || '9999')
   || PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || a.created_at.localeCompare(b.created_at);
 
-let main, view;
+let main, view, owner;
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 let drawn = '';
 
 export async function todoScreen(container, me, which) {
-  main = container; view = which; drawn = '';
+  main = container; view = which; owner = me.role === 'owner'; drawn = '';
   await reload();
 }
 
@@ -36,9 +36,9 @@ function draw({ items, my_id: me }) {
   const open = items.filter((task) => task.status !== 'Done' && (!only || only.has(task)));
   const done = only ? [] : items.filter((task) => task.status === 'Done');
   main.replaceChildren(...[
-    heading(only?.label ?? 'Task list', only ? 'What you have to do. Your whole team can see it.' : ["Anything that needs doing, by a person or an agent. What a client's plan owes each month is under ", el('a', { href: '#month' }, 'This month'), '.'], add),
+    heading(only?.label ?? 'Task list', only ? 'What you have to do. Your whole team can see it.' : ["Anything that needs doing, by a person or an agent. What a client's plan owes each month is under ", el('a', { href: '#month' }, 'This month'), '.'], !only && owner && button('New client setup', () => { location.hash = '#settings/setup'; }), add),
     only && el('p', {}, el('a', { href: address('todo', '') }, 'Show every task')),
-    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? 'Nothing for you right now.' : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
+    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? ['No extra tasks. ', el('a', { href: '#month' }, 'Check your clients’ monthly work.')] : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
     done.length > 0 && el('h2', { class: 'part' }, 'Done lately'),
     done.length > 0 && taskRows(done.sort((a, b) => b.done_on.localeCompare(a.done_on)), reload)].filter(Boolean));
 }
@@ -55,10 +55,14 @@ const dueWords = (task) => (!task.due_date || task.status === 'Done' ? '' : task
 
 // `run` is what catches up after a save. Without it the rows can only be read.
 export function taskRows(tasks, run) {
-  return el('div', { class: 'list todo-list' }, [...tasks].sort(first).map((task) => {
+  const labels = el('div', { class: 'columns', 'aria-hidden': 'true' },
+    ['Task', 'For', 'Priority', 'Due', 'Status'].map((title) => el('span', {}, title)));
+  return el('div', { class: 'list todo-list' }, labels, [...tasks].sort(first).map((task) => {
     const late = task.due_date && task.due_date < today() && task.status !== 'Done';
-    const inside = [el('span', { class: 'who' }, el('strong', {}, task.name), task.question && el('span', { class: 'asks' }, task.question),
-      el('span', {}, [about(task), task.priority !== 'Normal' && `${task.priority} priority`].filter(Boolean).join(' · '), dueWords(task) && el('span', { class: late ? 'when late' : 'when' }, `${about(task) || task.priority !== 'Normal' ? ' · ' : ''}${dueWords(task)}`))),
+    const inside = [el('span', { class: 'who' }, el('strong', {}, task.name), task.question && el('span', { class: 'asks' }, task.question)),
+      el('span', { class: 'for' }, about(task)),
+      el('span', { class: task.priority === 'Normal' ? 'priority normal' : 'priority' }, task.priority + ' priority'),
+      el('span', { class: late ? 'when late' : 'when' }, dueWords(task)),
     el('span', { class: `state ${LOOKS[task.status] ?? ''}` }, whoHasIt(task))];
     return run ? el('button', { type: 'button', class: 'row still', 'data-id': task.id, onclick: () => openTask(task, run) }, inside) : el('div', { class: 'row still' }, inside);
   }));
@@ -77,7 +81,7 @@ export async function openTask(start, onSaved) {
     status: el('select', {}, ['Agent on it', 'Needs a person'].includes(start.status) && el('option', { value: '' }, whoHasIt(start)), ['Open', 'On hold', 'Done'].map((one) => el('option', {}, one))),
     due_date: el('input', { type: 'date' }),
     priority: el('select', {}, PRIORITIES.map((one) => el('option', {}, one))),
-    about: el('select', {}, el('option', { value: '' }, 'Nobody'), [['Clients', 'client', clients], ['Leads', 'lead', leads]].map(([label, kind, rows]) => el('optgroup', { label }, rows.map(({ id, name }) => el('option', { value: `${kind}:${id}` }, name))))),
+    about: el('select', { disabled: Boolean(start.meeting_id) }, el('option', { value: '' }, 'Nobody'), [['Clients', 'client', clients], ['Leads', 'lead', leads]].map(([label, kind, rows]) => el('optgroup', { label }, rows.map(({ id, name }) => el('option', { value: `${kind}:${id}` }, name))))),
     staff_notes: el('textarea', { rows: 6 }),
   };
   const valuesOf = (task) => ({ name: task.name ?? '', person_id: task.person_id ?? '', due_date: task.due_date ?? '', priority: task.priority ?? 'Normal', staff_notes: task.staff_notes ?? '',
@@ -127,7 +131,9 @@ export async function openTask(start, onSaved) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, start.question && el('p', { class: 'made-up' }, `An agent asks ${start.person}: ${start.question} To answer, write it in the notes, then set Who has it to Nobody yet. An agent can take it from there.`),
+  } }, warning, start.meeting_id && el('p', {}, el('a', { href: address('meetings', start.meeting_id), onclick: (event) => {
+    if (!event.metaKey && !event.ctrlKey && !leaveDialog()) event.preventDefault();
+  } }, 'Open the meeting')), start.question && el('p', { class: 'made-up' }, `An agent asks ${start.person}: ${start.question} To answer, write it in the notes, then set Who has it to Nobody yet. An agent can take it from there.`),
   el('div', { class: 'grid' }, box('What needs doing', 'name', true), box('Who has it', 'person_id'), box('Status', 'status'), box('Due', 'due_date'), box('Priority', 'priority'), box('Which client or lead is it for?', 'about', true), box('Staff notes', 'staff_notes', true)),
   el('div', { class: 'form-end stay' }, !isNew && button('Move to Trash', async () => {
     await post(`/to_dos/${start.id}/trash`, { version: base.version });

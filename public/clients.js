@@ -2,7 +2,7 @@ import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, head
 import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
-import { VIEWS, address } from './views.js';
+import { VIEWS, address, renewalOrder } from './views.js';
 
 let clients = [];
 let main, me, shortcut, list;
@@ -67,14 +67,20 @@ function draw() {
   drawn = state(clients);
   const words = plain(searched.trim());
   const people = inView();
+  if (shortcut === 'renewing') people.sort(renewalOrder);
   const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
   if (!found.length) {
     list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
     return;
   }
-  list.replaceChildren(...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
+  const labels = el('div', { class: 'columns', 'aria-hidden': 'true' },
+    el('span', {}, 'Client'), el('span', { class: 'contact' }, 'Contact'), el('span', {}, 'Service'),
+    el('span', { class: 'since' }, 'Started'), el('span', {}, 'Renewal'), el('span', {}, 'Status'));
+  list.replaceChildren(labels, ...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
+    el('span', { class: 'contact' }, client.email, client.phone && el('span', {}, client.phone)),
     el('span', { class: 'service' }, client.service),
+    el('span', { class: 'since' }, day(client.start_date)),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
     el('span', { class: `status ${client.status.toLowerCase()}` }, client.status))));
 }
@@ -121,7 +127,7 @@ function importDialog() {
 
 function exportDialog() {
   openDialog('Export', el('div', {},
-    el('p', {}, 'The full copy has everything: clients, leads, plans, monthly tasks, Trash, team and history. Keep it somewhere private. It can be loaded back in.'),
+    el('p', {}, 'The full copy has everything: clients, leads, meetings, plans, monthly tasks, the task list, Trash, team and history. Keep it somewhere private. It can be loaded back in.'),
     el('p', {}, 'The spreadsheet has your current clients only, for looking at.'),
     el('div', { class: 'form-end' }, el('span', { class: 'push' }),
       button('Clients spreadsheet', async () => { save(`clients-${today()}.csv`, toCsv(await get('/clients')), 'text/csv'); }),

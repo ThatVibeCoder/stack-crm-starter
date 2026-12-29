@@ -46,11 +46,15 @@ test('one business can never see or touch another', async () => {
 });
 
 test('only the business it belongs to gets the list of agent teams, and nobody does until its owner chose that', async () => {
-  const status = async (from, email, path) => (await from.raw(path, { headers: { 'cf-access-jwt-assertion': await token(email) } })).status;
+  const status = async (from, email, path, method = 'GET') => (await from.raw(path, { method, headers: { 'cf-access-jwt-assertion': await token(email) } })).status;
   const list = ['/agent-teams.json', '/%61gent-teams.json', '//agent-teams.json', '/agent-teams%2Ejson', '/Agent-Teams.json'];
   const chosen = await openApp({ vars: { TEAMS_FOR: 'olive@example.com' } });
+  assert.notEqual((await chosen.raw('/agent-teams.json')).status, 200, 'signed out');
   try {
     await chosen.db.query(OTHER_BUSINESS);
+    assert.notEqual((await chosen.raw(list[0], { method: 'HEAD' })).status, 200);
+    assert.equal(await status(chosen, 'sam@example.com', list[0], 'HEAD'), 200);
+    assert.equal(await status(chosen, 'zed@example.com', list[0], 'HEAD'), 404);
     for (const email of ['olive@example.com', 'sam@example.com']) assert.equal(await status(chosen, email, list[0]), 200, email);
     for (const path of list) assert.equal(await status(chosen, 'zed@example.com', path), 404, path);
     assert.equal(await status(chosen, 'zed@example.com', '/agent-teams-example.json'), 200);

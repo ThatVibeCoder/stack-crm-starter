@@ -20,6 +20,9 @@ The task list, for agents. Say who you are with --agent, like --agent Claude. Tw
   npm run crm -- finish "Fix the form" "What you did" --agent Claude
   npm run crm -- hand "Fix the form" "Sam Staff" "Your question" --agent Claude
 Two with the same name? Use the code in front of it. A task is not the owner's yes for anything that needs one.
+After a call, pipe in JSON with title, meeting_date (YYYY-MM-DD), attendees, staff_notes and promises (one per line):
+  npm run crm -- meeting client "Ben Moss" --agent Claude
+Use lead in place of client for a lead. Only the title is required. The date starts at today.
 Everything else is on the page.`;
 
 process.on('uncaughtException', stopPlainly);
@@ -143,6 +146,18 @@ async function agentStep(step, name, note, person) {
   return { take: `${agent} has it now: ${taskLine({ ...task, ...saved })}`, note: `Note added: ${task.name}`, finish: `Finished: ${task.name}`, 'hand over': `${to?.name} has it now: ${task.name}` }[step];
 }
 
+// Pipe the details in so notes never appear in command arguments, terminal output or error logs.
+async function meeting(kind, name) {
+  const who = one(await ask('GET', `/${kind}s`), name, kind);
+  if (process.stdin.isTTY) stop('Pipe in the meeting as JSON.');
+  let details;
+  try { details = JSON.parse(readFileSync(0, 'utf8')); } catch { stop('Send the meeting as JSON.'); }
+  const fields = ['title', 'meeting_date', 'attendees', 'staff_notes', 'promises'];
+  if (!details || typeof details !== 'object' || Array.isArray(details) || Object.keys(details).some((key) => !fields.includes(key))) stop(`Only send ${fields.join(', ')}.`);
+  await ask('POST', '/meetings', { meeting_date: new Date().toLocaleDateString('en-CA'), ...details, [`${kind}_id`]: who.id, agent });
+  return 'Meeting saved.';
+}
+
 // ---- reading what was typed ----
 
 let typed;
@@ -153,6 +168,7 @@ const [command, name, ...rest] = typed.positionals;
 const { month: started, agent } = typed.values;
 const named = started === undefined && agent?.trim(); // the task list's own commands need the agent's name
 const run = {
+  meeting: () => named && ['client', 'lead'].includes(name) && rest.length === 1 && (() => meeting(name, rest[0])),
   tasks: () => name === undefined && started === undefined && tasks,
   take: () => named && name && !rest.length && (() => agentStep('take', name)),
   note: () => named && name && rest.length === 1 && (() => agentStep('note', name, rest[0])),

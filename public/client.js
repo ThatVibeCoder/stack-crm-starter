@@ -3,12 +3,13 @@ import { ask, button, catchUpAfterSave, closeDialog, current, day, el, handsOff,
 import { get, getFresh, isSaving, newestOf, patch } from './server.js';
 import { openRecord, sayIfInTrash, whenSaved } from './form.js';
 import { historyList } from './history.js';
+import { theirMeetings } from './meetings.js';
 import { openTask, taskRows } from './todo.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
 
 let main, me, id;
-let client, leads, tasks, trashed;
+let client, leads, tasks, meetings, trashed;
 let past;                  // the history on screen, kept through a redraw so it doesn't jump
 let pastAsked = 0, pastShown = 0;
 let drawn = '';
@@ -22,20 +23,20 @@ export async function clientScreen(container, person, which) {
 export async function reload() {
   const box = main;
   const mine = ++asked;
-  const [clients, everyLead, { items }] = await getFresh('/clients', '/leads', '/to_dos');
+  const [clients, everyLead, { items }, calls] = await getFresh('/clients', '/leads', '/to_dos', `/meetings?client_id=${id}`);
   const found = clients.find((other) => other.id === id);
   const inTrash = found ? null : (await get('/trash')).items.find((item) => item.type === 'clients' && item.id === id);
   if (mine < newest || box !== main) return;
   newest = mine;
-  client = found; trashed = inTrash;
+  client = found; trashed = inTrash; meetings = calls;
   leads = everyLead.filter((lead) => lead.client_id === id);
   tasks = items.filter((task) => task.status !== 'Done' && (task.client_id === id || leads.some((lead) => lead.id === task.lead_id)));
   await handsOff();
-  if (box !== main || !main.isConnected || drawn === state()) return;
+  if (box !== main || !main.isConnected || mine !== newest) return;
   const older = past;
-  keepFocus(main, draw);
+  if (drawn !== state()) keepFocus(main, draw);
   if (!client || !older) return;
-  // Something changed, so the history has a new line. Swap it in once it has loaded.
+  // History can change even when the record itself stayed the same.
   const turn = ++pastAsked;
   let fresh, loaded;
   do { // again if they asked for older lines while this was loading, or the press would be undone
@@ -50,12 +51,12 @@ export async function reload() {
   keepFocus(main, () => before.replaceWith(fresh));
 }
 
-const state = () => today() + JSON.stringify([me.stages, client, leads, tasks, trashed]);
+const state = () => today() + JSON.stringify([me.stages, client, leads, tasks, meetings, trashed]);
 
 // They may have pressed Back, or gone to another client, while a form was open or saving.
 const here = (which) => main.isConnected && id === which;
 
-const editClient = (which = id) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
+const editClient = (focus, which = id) => openRecord('clients', client, { focus, stages: me.stages, onSaved: (saved) => {
   if (!here(which)) return current.refresh();
   if (!saved) { location.hash = lastList().href; return undefined; }
   client = saved;
@@ -118,9 +119,10 @@ function draw() {
   past ??= theirHistory();
   main.replaceChildren(backLink,
     heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', () => editClient(), 'main')),
-    panel("What's next", next(), 'next-up'),
-    panel('Tasks', theirTasks(), 'their-tasks'),
-    el('div', { class: 'halves' }, el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
+    el('div', { class: 'client-panels' },
+      el('div', {}, panel("What's next", next(), 'next-up'), panel('Tasks', theirTasks(), 'their-tasks'),
+        panel('Meetings', theirMeetings({ client_id: id }, meetings))),
+      el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
       el('div', {}, panel('Leads', theirLeads()), panel('History', past))));
 }
 
@@ -141,6 +143,8 @@ function next() {
       el('div', { class: 'step' }, el('strong', {}, stepName(lead)), when(lead.next_step_date, 'By'), (several || lead.name !== client.name) && el('span', { class: 'when' }, `Lead: ${lead.name}`)),
       el('div', { class: 'actions' }, button('Change', () => planStep(lead)), button('Done', () => finish(lead))))),
       client.renewal_date && el('li', {}, el('div', { class: 'step' }, el('strong', {}, 'Renewal'), when(client.renewal_date, 'On')))),
+    !client.plan_id && !client.looked_after_by && current.some((lead) => stageOf(lead).kind === 'won') &&
+      button('Choose plan and person', () => editClient('plan_id')),
     !steps.length && current.length > 0 && button('Plan a next step', () => planStep(current[0])),
     !current.length && el('p', { class: 'quiet why' }, 'A next step is planned on a lead, and this client has none open or won.'));
 }

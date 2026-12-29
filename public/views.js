@@ -14,6 +14,12 @@ function inDays(count) {
   return date.toLocaleDateString('en-CA');
 }
 
+export const renewalOrder = (a, b) => a.renewal_date.localeCompare(b.renewal_date) || a.name.localeCompare(b.name);
+export function workLeft({ month, leftovers }) {
+  const now = month && month.kind !== 'paused' ? month.owed - month.done : 0;
+  return `${now + leftovers.length} left · ${now} this month · ${leftovers.length} overdue`;
+}
+
 export const VIEWS = {
   leads: {
     due: { label: 'Due soon', about: `Late, or due in the next ${DUE_DAYS} days`, has: (lead) => inPlay(lead) && lead.next_step_date !== '' && lead.next_step_date <= inDays(DUE_DAYS) },
@@ -31,7 +37,9 @@ export const VIEWS = {
 // "#clients/paused" is the Clients screen showing the Paused shortcut.
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
-  if (name === 'client' || name === 'agents') return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' }; // "#client/<id>" is one client's page, "#agents/<id>" one team's
+  if (name === 'settings') return { name, view: ['you', 'business', 'stages', 'setup', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
+  if (!name) return { name: 'dashboard', view: '' };
+  if (['client', 'agents', 'meetings'].includes(name)) return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' };
   if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };
   return { name, view: Object.hasOwn(VIEWS[name] ?? {}, view) ? view : '' };
 }

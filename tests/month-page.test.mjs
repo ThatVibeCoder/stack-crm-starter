@@ -31,7 +31,7 @@ test('who is behind shows first, in red and in the menu, and the rest say where 
   assert.deepEqual(await names(page), ['Late Larry', 'Owing Olga', 'Calm Cara', 'Tina Today', 'Ben Moss']);
   assert.deepEqual(await Promise.all((await names(page)).map((name) => state(page, name))), ['Behind', 'Behind', '3 under pace', 'On pace', 'No plan yet']);
   assert.match(await row(page, 'Late Larry').textContent(), /day 28 of 31.*1 of 4 done.*3 left, 4 days.*Blog 1 of 4/);
-  assert.match(await row(page, 'Owing Olga').textContent(), /1 from an earlier month/);
+  assert.match(await row(page, 'Owing Olga').textContent(), /3 left · 2 this month · 1 overdue/);
   assert.match(await row(page, 'Tina Today').textContent(), /Month 1, day 1 of.*0 of 3 done/, 'her month was opened by looking');
   await page.getByText('2 clients are behind').waitFor();
   await count(page, 'month', 2);
