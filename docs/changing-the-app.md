@@ -22,10 +22,48 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - Most colors are at the top of `public/styles.css`, and most of the menu's are at the top of its part. A few are fixed further down, like the board's columns and the menu's plus button when you point at it. Change the ones at the top first, then look for leftovers. Check the words are still easy to read.
 - A new field usually touches: a file in `migrations/`, `src/fields.js`, `src/data.js`, the form and page in `public/`, import and export, and tests. The full copy picks up a new field by itself.
 - Never put anything private in `public/`, like a client's name, a price for one client, a note or a key. Anyone who can sign in can open the scripts and styles there, even if they're not on your team or you've turned them off. Private things belong in the database.
-- **A new table is NOT in the full copy, and `restore-check` won't notice, so a backup would quietly lose it.** Add it to `TABLES` in `src/fields.js`, and to "delete forever" if it holds anything about a person. Then export, restore, and look for it.
+- A new table: copy the example below. Also add its name to `OWN_TABLES` in `src/own-changes.js`, or every full copy stops and says so.
+  Then make a full copy, run `restore-check` on it, and look for your table.
 - Active, Paused and Past are saved with each client, and the database only accepts those. Change what the screens show, never the saved name.
   They're shown straight from the saved name in many places, so changing one leaves a mix. Put the new names in one shared place and have every screen ask it:
   the menu (`public/views.js`), the add and edit form, the clients list, a client's page and its history, and search. Then look at each one.
 - A stage's name is only a name: code asks about its kind, through `public/stages.js`. There's no screen to rename one yet.
 - A small file of your own is easier to keep through updates than edits spread over many template files.
 - Something the owner decided goes in NOTES.md, with the reason.
+
+## A table of your own that works
+Put it in a file like `migrations/9001_own_months.sql`, and add that name to `OWN_CHANGES` in `src/own-changes.js`. The table's name goes in `OWN_TABLES` there. This one keeps what each client is owed each month.
+
+```sql
+CREATE TABLE own_months (
+  id TEXT PRIMARY KEY, -- the app fills it in with crypto.randomUUID(), as it does for clients
+  account_id TEXT NOT NULL REFERENCES accounts (id),
+  client_id TEXT NOT NULL,
+  month TEXT NOT NULL, -- like 2027-03
+  owed INTEGER NOT NULL DEFAULT 0 CHECK (owed >= 0),
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed')),
+  made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (client_id, month),
+  -- Only a client of the same business. Deleting the client forever deletes these too.
+  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE CASCADE
+);
+ALTER TABLE own_months ENABLE ROW LEVEL SECURITY;
+```
+
+A full copy has to load back in exactly, so the scripts allow only what is known to do that, and refuse the rest before anything changes:
+
+| Instead of | Write |
+|---|---|
+| `SERIAL`, `IDENTITY` or another kind of id | `id TEXT PRIMARY KEY`, as above |
+| A field worked out from others (`GENERATED ALWAYS AS`) | Nothing. The app works it out when it shows it |
+| `REFERENCES` to its own table, like a parent, or added to a table that is there already | A `TEXT` field that holds the id, without `REFERENCES` |
+| A link without `ON DELETE CASCADE`, or with `ON DELETE SET NULL` | `ON DELETE CASCADE` after it, as above. "Delete forever" then deletes these rows too, and the app says so first |
+| `NOT VALID`, or a `CHECK` with a date, a sum or something like `now()` in it | Let the app check it, in `src/fields.js` |
+| `CREATE INDEX` | Nothing, for now. A small team's lists are fast without it, and on long text it stops notes from saving |
+| `INSERT` | Let the app add the rows |
+
+Names have small letters, numbers and `_` only, up to 63 long. A table of your own starts with `own_`, and so does a field you add to one of the app's tables.
+To keep a row after its client is deleted forever, hold the client's id in a `TEXT` field without `REFERENCES`. **Anything personal in that row stays too.**
+
+Which kinds of field there are: `TYPE` in `scripts/migrate.mjs`.

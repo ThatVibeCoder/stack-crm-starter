@@ -7,21 +7,72 @@
 // first, so two people saving at the same moment take turns. The second one then sees what the first one
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
+import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { CLIENT, LEAD, TABLES, TEAMMATE, clean } from './fields.js';
+import { CLIENT, LEAD, STEP, TABLES, TEAMMATE, clean } from './fields.js';
+import { fullCopy } from './full-copy.js';
 import { Refusal } from './refusal.js';
 
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
-export async function openData(db, email, copy) {
+// The app's own notes about the database. The only tables a full copy may leave out.
+const NOT_COPIED = ['schema_changes', 'this_copy'];
+// Stops a full copy that would leave a table out: one nobody added to TABLES, or one that is gone from the database.
+// `sql` runs one query and gives back its rows. `coming`: tables that a database change still has to make.
+export async function checkTables(sql, coming = []) {
+  const found = (await sql('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename')).map((row) => row.tablename);
+  const names = (list) => list.map((name) => `"${name}"`).join(', ');
+  const left = found.filter((name) => !TABLES.includes(name) && !NOT_COPIED.includes(name));
+  if (left.length) throw new Refusal(500, `A full copy would leave out ${names(left)}, so it stopped. Nothing was saved. Ask Claude to add it to OWN_TABLES in src/own-changes.js.`);
+  const gone = TABLES.filter((name) => !found.includes(name) && !coming.includes(name));
+  if (gone.length) throw new Refusal(500, `This database has no ${names(gone)} table any more, and it should. So a full copy would be missing it, and it stopped. Nothing was saved. Don't change anything else. Your database company may be able to go back to an earlier time.`);
+  return found;
+}
+
+// Which database changes these rows have had. A full copy says so, so that a field which is missing from it can be told apart from
+// one that didn't exist yet.
+export const changesHad = async (sql) => (await sql('SELECT name FROM schema_changes ORDER BY name')).map((row) => row.name);
+
+// Every row of every table, for the backup before a database change. A table which that change is about to make (`coming`)
+// isn't there yet, so it has no rows. Any other missing table stops it.
+export async function everyRow(sql, coming) {
+  const found = await checkTables(sql, coming);
+  const here = TABLES.filter((name) => found.includes(name));
+  await sql(`LOCK TABLE ${here.join(', ')} IN SHARE MODE`); // nobody saves while we copy
+  const tables = {};
+  for (const name of TABLES) tables[name] = here.includes(name) ? await sql(`SELECT * FROM ${name} ORDER BY id`) : [];
+  return tables;
+}
+
+// `needed` is only ever another list in the tests.
+export async function openData(db, email, copy, { needed = CHANGES } = {}) {
+  await checkDatabase(db, email, copy, needed);
   const { rows: [user] } = await db.query(
-    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color,
-       (SELECT max(copy) FROM this_copy) AS copy
+    `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color
      FROM team JOIN accounts ON accounts.id = team.account_id
      WHERE team.email = $1 AND team.active = 1`, [email]);
-  if (user && user.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
   return user ? dataFor(db, user) : null;
+}
+
+// The first question on every request, before anyone's data is read: is this the right database, and does it have every
+// change this app needs? If not, or if we can't tell, the app is closed. One that is AHEAD is fine: changes only add, so
+// the app from before them still works.
+async function checkDatabase(db, email, copy, needed) {
+  const { rows: [found] } = await db.query('SELECT (SELECT max(copy) FROM this_copy) AS copy, (SELECT string_agg(name, chr(10)) FROM schema_changes) AS changes').catch((error) => {
+    if (error instanceof Refusal) throw error; // not reached, and it already says so plainly
+    if (error.code === '42P01') throw new Refusal(503, 'The database for this app is not set up yet.'); // it has no tables
+    console.error('Could not check the database:', error.code ?? 'no code');
+    throw new Refusal(503, "The app couldn't check its database, so it is closed. Being closed loses nothing. Try again in a minute. If it stays closed, tell the owner.");
+  });
+  if (found.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
+  const had = found.changes?.split('\n') ?? [];
+  if (needed.every((name) => had.includes(name))) return;
+  // Closed either way. This only decides who is shown the fix, and if we can't tell, it isn't shown.
+  const { rows: [user] } = await db.query('SELECT role FROM team WHERE email = $1 AND active = 1', [email]).catch(() => ({ rows: [] }));
+  if (user?.role !== 'owner') throw new Refusal(503, 'The app is closed for now, because an update isn\'t finished. Being closed loses nothing, but nothing new can be saved yet. Please tell the owner.');
+  const fix = copy === 'local' ? 'stop the app with Control and C, then run: npm start' : `open a Terminal window in the app's folder and run this, then refresh this page: npm run ${copy}:db`;
+  throw new Refusal(503, `The app is newer than its database, so it is closed until the database catches up. Being closed loses nothing, but nothing new can be saved yet. To fix it, ${fix}`);
 }
 
 function dataFor(db, user) {
@@ -40,10 +91,11 @@ function dataFor(db, user) {
       const sql = asker(tx);
       await sql('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', account);
       // We may have waited for someone else's save. It may have been the one that turned this person off.
-      const [me] = await sql('SELECT role, active, clock_timestamp() AS now FROM team WHERE id = $1 AND account_id = $2', user.id, account);
+      const [me] = await sql(`SELECT role, active, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now
+        FROM team WHERE id = $1 AND account_id = $2`, user.id, account);
       if (!me?.active) throw new Refusal(403, 'You were just taken off this team. Nothing was saved.');
       if (owner) ownerOnly(me.role);
-      return work(sql, me.now.toISOString());
+      return work(sql, me.now);
     }).catch(explain);
   }
 
@@ -174,26 +226,43 @@ function dataFor(db, user) {
       if (beforeId !== undefined || to) changed.position = await positionIn(sql, stageId ?? row.stage_id, beforeId, id);
       if (!Object.keys(changed).length) return show(row);
 
+      // The lead's phone goes to the client only if they have none.
+      const givePhone = (client, { phone }) => phone && client && !client.phone && change(sql, now, 'clients', client, { phone }, 'changed');
       let madeClient = null;
       let inTrash = null;
       if (to?.kind === 'won' && row.client_id) {
         // Won before, but that client may have gone to Trash since. Tell the screen, so it can offer to bring them back.
         [inTrash = null] = await sql('SELECT id, name, version FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NOT NULL', row.client_id, account);
+        if (!inTrash) await givePhone((await sql('SELECT * FROM clients WHERE id = $1 AND account_id = $2', row.client_id, account))[0], { ...row, ...changed });
       } else if (to?.kind === 'won') {
         const lead = { ...row, ...changed };
-        let [client] = lead.email ? await sql('SELECT id FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
+        let [client] = lead.email ? await sql('SELECT * FROM clients WHERE account_id = $1 AND email = $2 AND deleted_at IS NULL', account, lead.email) : [];
         if (!client) {
           madeClient = lead.name;
-          [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email,
+          [client] = await insert(sql, 'clients', [{ id: crypto.randomUUID(), account_id: account, name: lead.name, email: lead.email, phone: lead.phone,
             start_date: now.slice(0, 10), staff_notes: lead.staff_notes, created_at: now, updated_at: now }]);
-          await history(sql, now, 'added', 'clients', [client], null, { name: lead.name, email: lead.email, from_lead: lead.name });
+          await history(sql, now, 'added', 'clients', [client], null, { name: lead.name, email: lead.email, ...(lead.phone && { phone: lead.phone }), from_lead: lead.name });
         }
+        await givePhone(client, lead);
         changed.client_id = client.id;
         log.client_id = client.id;
       }
       // Moving a card up or down inside its column saves, but isn't worth a line in the history.
       const saved = await change(sql, now, 'leads', { ...row, stage: from.name }, changed, to ? 'moved' : 'changed', Object.keys(log).length ? log : null);
       return { ...saved, made_client: madeClient, client_in_trash: inTrash };
+    });
+  }
+
+  // ---- next steps ----
+
+  // The step is done. It gets its own line in the history, so it doesn't look like someone took it away. The next one can be
+  // planned in the same save. A date with no words is a step too.
+  function finishStep(table, id, { version, ...planned }) {
+    const next = { next_step: '', next_step_date: '', ...clean(STEP, planned) };
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, table, id, version);
+      if (!row.next_step && !row.next_step_date) throw new Refusal(400, `This ${ONE[table]} has no next step to finish.`);
+      return change(sql, now, table, row, next, 'finished');
     });
   }
 
@@ -212,7 +281,10 @@ function dataFor(db, user) {
   async function listTrash() {
     const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
     const items = [...await inTrash('clients'), ...await inTrash('leads')];
-    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)) };
+    // Deleting one of these forever also deletes the rows that point at it in a table the owner added, if that table says so.
+    const links = await read(`SELECT DISTINCT target.relname AS name FROM pg_constraint link JOIN pg_class target ON target.oid = link.confrelid
+      WHERE link.contype = 'f' AND link.confdeltype = 'c' AND link.connamespace = to_regnamespace(current_schema()::text)`);
+    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), takesAlong: links.map((row) => row.name).filter((name) => ['clients', 'leads'].includes(name)) };
   }
 
   // Deletes for good, and blanks each person's details in the history. Returns how many.
@@ -307,18 +379,14 @@ function dataFor(db, user) {
   }, { owner: true });
 
   const exportAll = () => write(async (sql, now) => {
+    await checkTables(sql);
     const tables = {};
     for (const table of TABLES) {
       tables[table] = await sql(`SELECT * FROM ${table} WHERE ${table === 'accounts' ? 'id' : 'account_id'} = $1 ORDER BY id`, account);
     }
     await insert(sql, 'activity', [{ account_id: account, actor_id: user.id, actor_name: user.name, action: 'exported',
       record_type: 'account', record_id: account, record_name: 'Everything', created_at: now }]);
-    return {
-      format: 'client-board-export-2',
-      exported_at: now,
-      counts: Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length])),
-      tables,
-    };
+    return fullCopy(tables, await changesHad(sql), now);
   }, { owner: true });
 
   // ---- team ----
@@ -357,7 +425,7 @@ function dataFor(db, user) {
     }),
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
-    listTrash, moveToTrash, restore, erase, emptyTrash,
+    finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
     listHistory, previewImport, runImport, exportAll,
     listTeam, addTeammate, saveTeammate,
   };

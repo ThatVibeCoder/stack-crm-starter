@@ -15,6 +15,7 @@ export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, is
 // It stays under 32,768, where Linux starts handing out ports to any program that asks.
 export const PORT = 20_000 + ((process.pid * 37) % 12_000);
 export let base, browser;
+export let otherPort; // where the other app is, with portTaken
 let server, otherApp;
 // Now and then macOS leaves a new Chrome stuck before its first window. That isn't our app, so try one fresh Chrome, and say so.
 let stuckOne = false; // a stuck Chrome that was left behind
@@ -59,11 +60,12 @@ export async function startApp({ portTaken = false, sql } = {}) {
     for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
     await close();
   }
-  if (portTaken) { // another app has the port, listening on every address
+  if (portTaken) { // another app has the port, listening on every address. Port 0: one nobody else has, so it is surely ours.
     otherApp = createServer((_, response) => response.end('another app'));
-    await new Promise((resolve) => otherApp.once('error', resolve).listen(PORT, '::', resolve));
+    await new Promise((resolve, reject) => otherApp.once('error', reject).listen(0, '::', resolve));
+    otherPort = otherApp.address().port;
   }
-  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(PORT), CLIENT_BOARD_STATE: folder }) });
+  server = spawn(process.execPath, ['scripts/start.mjs'], { cwd: ROOT, env: cleanEnv({ NO_OPEN: '1', PORT: String(otherPort ?? PORT), CLIENT_BOARD_STATE: folder }) });
   server.gone = new Promise((resolve) => server.once('close', resolve));
   let output = '';
   base = await new Promise((resolve, reject) => {

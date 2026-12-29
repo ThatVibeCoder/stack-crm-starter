@@ -16,9 +16,15 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Moving a lead to Won makes a client, or links the client who already has that email. Moving it back keeps the client.
 - Moving a card up or down inside its column saves, but isn't written in the history.
 - Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
-- What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted each time, and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
+- What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted and never saved here (Cloudflare keeps it for the app), and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
+- Leads and clients each have one next step: words, a date, or both. Finishing it gets its own line in the history ("finished"). Taking it away by hand is an ordinary edit.
+- Winning a lead gives the client the lead's phone, but only if the client has none.
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
+- The app stays closed if its database is missing a change it needs (`src/changes.js`), for example after going back to an earlier time. A database that is ahead is fine, so update the database first, then publish.
+- Publishing asks for the database address the first time, after any other online command, when the app has a new database change, and with `real:new-address`. Only that last one can move the app to another database: `real:deploy` stops if the address is for a different one than last time. `.online/` remembers which database it was and which changes it had, scrambled, never the address.
+- Agents don't publish practice either: it is the same Cloudflare account as real. A real publish stops if another Cloudflare sign-in is on the computer.
+- Backups go in `client-board-backups` in the owner's home folder, never the app's folder, which gets zipped, shared and read by agents.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 - The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
 - The menu counts by asking for the leads and clients lists again after each save. Fine for a few hundred people. Count on the server if it ever feels slow.
@@ -35,9 +41,9 @@ All free to reuse: jose, pg and miniflare are MIT, PGlite is Apache 2.0, wrangle
 - `playwright-core`: clicks through the app in Chrome for the tests.
 
 ## Database changes
-- A change is a new numbered file in `migrations/`. The template's start at 0001. **Yours start at 9001**, and your own table and column names start with `own_`, like `own_last_call`, so a newer version never brings the same number or name.
-- A new table has to be added to the full copy by hand, or backups lose it. See "For the agent" in docs/changing-the-app.md.
-- They only add. They never remove or rename. Someone who didn't write it reads every line.
+- A change is a new numbered file in `migrations/`. The template's start at 0001. **Yours start at 9001**, and your own tables, and fields you add to the app's tables, start with `own_`, like `own_last_call`, so a newer version never brings the same number or name.
+- A new table of yours goes in `OWN_TABLES` in `src/own-changes.js`, or every full copy and backup stops and says so. The template's go in `TABLES` in `src/fields.js`.
+- They only add. They never remove or rename. The scripts allow only what adds and comes back exactly from a full copy (`scripts/migrate.mjs`), and docs/changing-the-app.md has an example. Someone who didn't write it reads every line.
 
 ## Before it can go online
 - [ ] Choose the database and login companies, after a real sign-in test.

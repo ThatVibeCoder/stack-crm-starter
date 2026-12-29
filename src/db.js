@@ -1,16 +1,25 @@
 // THE ONE CONNECTION SETTING. Everything about reaching the database is here.
 //
 // DATABASE_URL is an ordinary Postgres address: postgresql://name:password@host/database
-// Any Postgres works: the one on this computer, Neon, Supabase. Only data.js and the scripts use this file.
+// Made for any Postgres. Tested so far: the one on this computer, and an ordinary Postgres 18 server. Not yet: Neon, Supabase, AWS. Only data.js and the scripts use this file.
 import pg from 'pg';
 import { Refusal } from './refusal.js';
 import { SUPABASE_CERTIFICATES } from './supabase-certificates.js';
 
 const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'];
 const AT_SUPABASE = /\.supabase\.(co|com)$/i;
-// Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number.
-const NUMBERS = [pg.types.builtins.INT8, pg.types.builtins.NUMERIC];
-const types = { getTypeParser: (id, format) => (NUMBERS.includes(id) && format !== 'binary' ? Number : pg.types.getTypeParser(id, format)) };
+// Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number. An owner's own field can
+// hold one that doesn't, like an 18-digit ad number. That one stays text, because as a number its last digits would change.
+const { BOOL, INT2, INT4, INT8, NUMERIC, FLOAT4, FLOAT8 } = pg.types.builtins;
+const plain = (text) => (text.includes('.') ? text.replace(/\.?0+$/, '') : text); // 10.50 is 10.5
+const exactly = (text) => { const number = Number(text); return Number.isFinite(number) && String(number) === plain(text) ? number : text; };
+const unlessEndless = (text) => (Number.isFinite(Number(text)) ? Number(text) : text); // NaN and Infinity can't be in a file as numbers
+const PARSERS = { [BOOL]: (text) => text === 't', [INT2]: Number, [INT4]: Number, [INT8]: exactly, [NUMERIC]: exactly, [FLOAT4]: unlessEndless, [FLOAT8]: unlessEndless };
+// Anything else stays in Postgres's own words: text, and the dates, times, JSON and lists an owner's own field may hold. So a
+// full copy has them exactly, and they go back in as they are.
+const types = { getTypeParser: (id, format) => (format === 'binary' ? pg.types.getTypeParser(id, format) : PARSERS[id] ?? ((text) => text)) };
+// The same words on every server, wherever it is.
+export const SAME_WORDS = "SET LOCAL TimeZone = 'UTC'; SET LOCAL DateStyle = 'ISO, YMD'; SET LOCAL IntervalStyle = 'postgres'; SET LOCAL extra_float_digits = 1; SET LOCAL bytea_output = 'hex'";
 
 export function connectionSettings(address) {
   let url;
@@ -53,7 +62,7 @@ export function openDatabase(address) {
   async function transaction(work) {
     // Said out loud, because the lock in data.js only works at this level: each question asked after getting
     // the lock must see what the last person saved. The time limits stop one stuck save from blocking the rest.
-    await query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout = '10s'; SET LOCAL idle_in_transaction_session_timeout = '20s'`);
+    await query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout = '10s'; SET LOCAL idle_in_transaction_session_timeout = '20s'; ${SAME_WORDS}`);
     let result;
     try { result = await work({ query }); } catch (error) {
       await query('ROLLBACK').catch(() => {}); // if this fails the connection is gone, and Postgres undoes it by itself

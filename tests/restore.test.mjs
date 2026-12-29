@@ -6,10 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
+import { checkTables, everyRow } from '../src/data.js';
+import { TABLES } from '../src/fields.js';
+import { seal } from '../src/full-copy.js';
+import { appCopy, changed, olderKind, restoreCheck } from './app-copy.mjs';
 import { openApp } from './helpers.mjs';
 
-let app, owner;
-beforeEach(async () => { app = await openApp(); ({ owner } = app); });
+let app, owner, staff;
+beforeEach(async () => { app = await openApp(); ({ owner, staff } = app); });
 afterEach(() => app.close());
 
 test('a full copy loads into an empty database and every row matches', async () => {
@@ -42,8 +46,7 @@ test('a full copy loads into an empty database and every row matches', async () 
       const added = await (await empty.as('sam@example.com')).post('/clients', { name: 'After the restore' });
       assert.equal(added.status, 200);
     } finally { await empty.close(); }
-    copy.tables.clients.pop();
-    writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));
+    writeFileSync(join(folder, 'copy.json'), JSON.stringify(await changed(copy, (one) => { one.tables.clients.pop(); })));
     assert.equal(run().status, 1, 'a missing row is noticed');
   } finally { rmSync(folder, { recursive: true }); }
 });
@@ -72,10 +75,11 @@ test('the restore check says plainly when a file is incomplete, and fails', asyn
   const copy = (await owner.post('/export', {})).body;
   const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
   const file = join(folder, 'copy.json');
-  const spoil = (change) => { const bad = structuredClone(copy); change(bad); return JSON.stringify(bad); };
-  const cases = [
+  const spoil = async (change) => JSON.stringify(await changed(copy, change)); // with a new fingerprint, or that would be all it says
+  const cases = await Promise.all([
     ...Object.keys(copy.tables).map((table) => [spoil((c) => { delete c.tables[table]; }), new RegExp(`incomplete.*${table}`)]),
     [spoil((c) => { delete c.tables.leads; delete c.counts.leads; }), /incomplete.*leads/],
+    [spoil((c) => { c.tables.tags = []; c.counts.tags = 0; }), /doesn't know: tags/],
     [spoil((c) => { delete c.tables; }), /incomplete/],
     [spoil((c) => { delete c.counts; }), /incomplete/],
     [spoil((c) => { delete c.exported_at; }), /incomplete/],
@@ -83,7 +87,7 @@ test('the restore check says plainly when a file is incomplete, and fails', asyn
     [JSON.stringify(copy).slice(0, 900), /cut short or damaged/],
     ['null', /not a full copy/],
     [null, /Can't open/],
-  ];
+  ].map(async ([content, expected]) => [await content, expected]));
   try {
     for (const [content, expected] of cases) {
       if (content === null) rmSync(file); else writeFileSync(file, content);
@@ -94,4 +98,67 @@ test('the restore check says plainly when a file is incomplete, and fails', asyn
       assert.doesNotMatch(run.stdout, /can be restored/);
     }
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('a full copy keeps the new fields, and one from before they existed still loads', async () => {
+  await staff.patch('/clients/client-1', { version: 1, changes: { next_step: 'Call', next_step_date: '2027-03-01' } });
+  await staff.patch('/leads/lead-1', { version: 1, changes: { phone: '555-0309' } });
+  let copy = (await owner.post('/export', {})).body;
+  const check = async () => restoreCheck(ROOT, copy.fingerprint ? await seal(copy) : copy);
+  const now = await check();
+  assert.equal(now.status, 0, now.output);
+  assert.match(now.sql, /INSERT INTO clients .*'Call', '2027-03-01'/);
+  assert.match(now.sql, /INSERT INTO leads .*'555-0309'/);
+  const strip = (rows) => rows.map(({ next_step: _, next_step_date: _b, ...row }) => row);
+  const [first, ...rest] = copy.tables.clients;
+  copy.tables.clients = [first, ...strip(rest)];
+  assert.equal((await check()).status, 1, 'missing from only some of them is damage, not age');
+  copy.tables.clients = strip([first, ...rest]);
+  assert.equal((await check()).status, 1, 'this copy says it had that change, so missing from all of them is damage too');
+  copy = olderKind(copy); // from before a copy said that
+  const [lead1, ...leads] = copy.tables.leads.map(({ phone: _, ...row }) => row);
+  copy.tables.leads = [{ ...lead1, phone: '555-0301' }, ...leads];
+  assert.equal((await check()).status, 1, 'the same for a lead\'s phone');
+  copy.tables.leads = [lead1, ...leads];
+  const old = await check();
+  assert.equal(old.status, 0, old.output);
+});
+
+test('a table the full copy doesn\'t know stops the export and the backup, and is named', async () => {
+  const sql = async (text) => (await app.db.query(text)).rows;
+  // This is the one that fails if someone adds a table and forgets the full copy.
+  await checkTables(sql);
+  const backup = await everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows));
+  assert.deepEqual([Object.keys(backup), backup.clients.length], [TABLES, 5]);
+
+  await app.db.query('CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY)');
+  const lines = async () => (await sql('SELECT count(*) AS n FROM activity'))[0].n;
+  const was = await lines();
+  const { status, body } = await owner.post('/export', {});
+  assert.equal(status, 500);
+  assert.match(body.error, /would leave out "own_zz_visits".*Nothing was saved.*OWN_TABLES in src\/own-changes\.js/);
+  assert.equal(body.tables, undefined);
+  assert.equal(await lines(), was, 'the history doesn\'t say it was exported');
+  await assert.rejects(everyRow(sql), /own_zz_visits/);
+  await app.db.query('DROP TABLE own_zz_visits');
+  assert.equal((await owner.post('/export', {})).status, 200);
+});
+
+test('a table that is gone from the database stops the backup and the export. One that a change is about to make doesn\'t', async () => {
+  const backup = (coming) => everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows), coming);
+  await owner.post('/clients', { name: 'In the history' });
+  await app.db.query('DROP TABLE activity');
+  for (const coming of [undefined, [], ['own_zz_visits']]) await assert.rejects(backup(coming), /has no "activity" table any more/);
+  assert.match((await owner.post('/export', {})).body.error, /has no "activity" table any more/);
+  const before = await backup(['activity']);
+  assert.deepEqual([Object.keys(before), before.activity, before.clients.length], [TABLES, [], 6]);
+});
+
+test('the restore check stops when this app has a table that a full copy leaves out', async () => {
+  // A copy of the app where someone added a table, and forgot the full copy.
+  const folder = appCopy({ '9999_own_zz_visits.sql': 'CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id)); ALTER TABLE own_zz_visits ENABLE ROW LEVEL SECURITY;' });
+  const { status, output } = restoreCheck(folder, (await owner.post('/export', {})).body);
+  assert.equal(status, 1, output);
+  assert.match(output, /would leave out "own_zz_visits"/);
+  assert.doesNotMatch(output, /can be restored/);
 });

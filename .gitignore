@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 .local-database/
 .tmp/
+.online/
 backups/
 .env
 .env.*
