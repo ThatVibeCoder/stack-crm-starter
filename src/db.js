@@ -8,7 +8,6 @@ import { SUPABASE_CERTIFICATES } from './supabase-certificates.js';
 
 const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'];
 const AT_SUPABASE = /\.supabase\.(co|com)$/i;
-const AT_CLOUDFLARES_DOOR = /\.hyperdrive\.local$/i;
 // Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number. An owner's own field can
 // hold one that doesn't, like an 18-digit ad number. That one stays text, because as a number its last digits would change.
 const { BOOL, INT2, INT4, INT8, NUMERIC, FLOAT4, FLOAT8 } = pg.types.builtins;
@@ -26,9 +25,11 @@ export const atSupabase = (address) => { try { return AT_SUPABASE.test(new URL(a
 
 // `address` is DATABASE_URL, or the published app's Hyperdrive (scripts/hyperdrive.mjs): Cloudflare's own door to a Supabase
 // database. The step from the app to that door stays inside Cloudflare, which takes no lock there, and the door does the locking
-// and the full check on the way to the database. Something that only looks like a door, in the wrong place, still gets the lock.
+// and the full check on the way to the database. The real door is known by its own connect(), which a setting can't have. Its
+// name tells nothing: Cloudflare makes one up, and on a published app it isn't the one seen on this computer.
 export function connectionSettings(address) {
   const door = typeof address === 'object' ? address?.connectionString : undefined;
+  const isTheDoor = Boolean(door) && typeof address.connect === 'function';
   let url;
   try { url = new URL(door ?? address); } catch { /* handled below */ }
   const { protocol, hostname, port, username, password, pathname } = url ?? {};
@@ -38,7 +39,7 @@ export function connectionSettings(address) {
     database: decodeURIComponent(pathname.slice(1)) || 'postgres',
     // Across the internet the connection is always locked and the server's certificate checked, whatever the address says.
     // rejectUnauthorized is said out loud because a setting on the computer (NODE_TLS_REJECT_UNAUTHORIZED) could turn the check off.
-    ssl: !(door && AT_CLOUDFLARES_DOOR.test(hostname)) && !ON_THIS_COMPUTER.includes(hostname) && { rejectUnauthorized: true, ...(AT_SUPABASE.test(hostname) && { ca: SUPABASE_CERTIFICATES }) },
+    ssl: !isTheDoor && !ON_THIS_COMPUTER.includes(hostname) && { rejectUnauthorized: true, ...(AT_SUPABASE.test(hostname) && { ca: SUPABASE_CERTIFICATES }) },
     connectionTimeoutMillis: 10_000,
     types,
   };

@@ -98,7 +98,10 @@ test('the app works through a Hyperdrive: it reads, saves, and sees its own save
 
 test("only Cloudflare's own door skips our lock, never an address that looks like one", () => {
   const door = 'postgresql://a:b@made-up.hyperdrive.local:5432/x?sslmode=disable';
-  assert.equal(connectionSettings({ connectionString: door }).ssl, false);
+  const connect = () => {};
+  assert.equal(connectionSettings({ connectionString: door, connect }).ssl, false);
+  assert.equal(connectionSettings({ connectionString: 'postgresql://a:b@any-name-cloudflare-makes-up:5432/x', connect }).ssl, false, 'a published app gets a name we have never seen');
+  assert.deepEqual(connectionSettings({ connectionString: door }).ssl, { rejectUnauthorized: true }, 'the right name without the real door gets the lock');
   assert.deepEqual(connectionSettings(door).ssl, { rejectUnauthorized: true });
   const looksLikeOne = connectionSettings({ connectionString: 'postgresql://a:b@db.example.com/x?sslmode=disable' });
   assert.deepEqual(looksLikeOne.ssl, { rejectUnauthorized: true }, 'a door that leads somewhere else still gets the lock');
