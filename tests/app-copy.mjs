@@ -31,7 +31,7 @@ export async function runOwn(db, own) {
 // A copy is changed and then gets a new fingerprint, so that the checks behind the fingerprint are the ones being tried.
 export const changed = (copy, change) => { const next = structuredClone(copy); change(next); return seal(next); };
 // The same rows, in the kind of file from before fingerprints and lists.
-export const olderKind = ({ fingerprint: _, changes: _b, ...copy }) => ({ ...copy, format: 'client-board-export-2' });
+export const olderKind = ({ fingerprint: _, changes: _b, ...copy }) => ({ ...structuredClone(copy), format: 'client-board-export-2' });
 
 export function restoreCheck(folder, copy, start = '') {
   const kept = temporary(); // never inside the app's folder
