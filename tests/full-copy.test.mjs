@@ -48,17 +48,31 @@ test('a copy that should have a list of its database changes stops without one',
   assert.match(output, /can't tell if it was\nedited[^]*clients: this copy is from before next_step, so that starts out empty/);
 });
 
-test('a field of the owner\'s own comes back exactly: a number in its name, and very big numbers', async () => {
-  const own = { '9998_own_a.sql': `ALTER TABLE clients ADD COLUMN own_address_2 TEXT NOT NULL DEFAULT '', ADD COLUMN own_ad BIGINT NOT NULL DEFAULT 0, ADD COLUMN own_rate NUMERIC(24, 6) NOT NULL DEFAULT 0,
+test('a field with a number in its name is restored, and an app without it doesn\'t call the file damaged', async () => {
+  const own = { '9998_own_a.sql': "ALTER TABLE clients ADD COLUMN own_address_2 TEXT NOT NULL DEFAULT ''" };
+  const mine = await openApp();
+  try {
+    await runOwn(mine.db, own);
+    await mine.db.query("UPDATE clients SET own_address_2 = 'Floor 2'");
+    const copy = (await mine.owner.post('/export', {})).body;
+    const { status, output, sql } = restoreCheck(appCopy(own), copy);
+    assert.equal(status, 0, output);
+    assert.match(sql, /own_address_2.*'Floor 2'/);
+    refused(copy, /doesn't know: 9998_own_a\.sql[^]*Use the version of the app that made this file/, 'an app without the field');
+  } finally { await mine.close(); }
+});
+
+test('very big numbers in the owner\'s own fields come back exactly', async () => {
+  const own = { '9998_own_a.sql': `ALTER TABLE clients ADD COLUMN own_ad BIGINT NOT NULL DEFAULT 0, ADD COLUMN own_rate NUMERIC(24, 6) NOT NULL DEFAULT 0,
     ADD COLUMN own_price NUMERIC(12, 2), ADD COLUMN own_vip BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN own_size DOUBLE PRECISION, ADD COLUMN own_none INTEGER DEFAULT 3` };
   const mine = await openApp();
   try {
     await runOwn(mine.db, own);
-    await mine.db.query("UPDATE clients SET own_address_2 = 'Floor 2', own_ad = 120210000000000123, own_rate = 123456789012345.123456, own_price = 10.50, own_vip = TRUE, own_size = 1e-7, own_none = NULL");
+    await mine.db.query("UPDATE clients SET own_ad = 120210000000000123, own_rate = 123456789012345.123456, own_price = 10.50, own_vip = TRUE, own_size = 1e-7, own_none = NULL");
     await mine.db.query("UPDATE clients SET own_ad = -9007199254740993, own_size = 'NaN' WHERE id = 'client-1'");
     const copy = (await mine.owner.post('/export', {})).body;
     const { id: _, ...values } = Object.fromEntries(Object.entries(copy.tables.clients.find((row) => row.id === 'client-2')).filter(([key]) => /^(id|own_)/.test(key)));
-    assert.deepEqual(values, { own_address_2: 'Floor 2', own_ad: '120210000000000123', own_rate: '123456789012345.123456', own_price: 10.5, own_vip: true, own_size: 1e-7, own_none: null });
+    assert.deepEqual(values, { own_ad: '120210000000000123', own_rate: '123456789012345.123456', own_price: 10.5, own_vip: true, own_size: 1e-7, own_none: null });
     const { status, output, sql } = restoreCheck(appCopy(own), copy);
     assert.equal(status, 0, output);
 
@@ -71,9 +85,5 @@ test('a field of the owner\'s own comes back exactly: a number in its name, and 
       assert.match((await inWords(other.db)).join(), /120210000000000123.*123456789012345\.123456/);
       assert.deepEqual(await inWords(other.db), await inWords(mine.db));
     } finally { await other.close(); }
-
-    const { status: without, output: says } = restoreCheck(ROOT, copy);
-    assert.equal(without, 1);
-    assert.match(says, /doesn't know: 9998_own_a\.sql[^]*Use the version of the app that made this file/, 'a good file in an app without the field isn\'t called damaged');
   } finally { await mine.close(); }
 });
