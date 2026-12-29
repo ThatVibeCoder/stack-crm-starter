@@ -75,7 +75,7 @@ paste it straight away.
 ## 5. Turn on Cloudflare's login
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Zero Trust** and choose the **Free** plan. Check that it says
    **$0/month**. It asks for a card or PayPal, a billing address, and a box that lets Cloudflare charge you if you ever go past the free
-   limit of 50 people. Only you can do this part, never Claude. It may ask for a team name, or pick one for you. Either is fine.
+   limit of 50 people. Only you can do this part. It may ask for a team name, or pick one for you. Either is fine.
 2. **Zero Trust > Integrations > Identity providers > Add new identity provider > One-time PIN.** Without this, people
    need their own Cloudflare account to sign in.
 3. **Workers & Pages > client-board-practice > Security > Enable access.** It starts on previews only, so choose **All traffic**. For
@@ -89,7 +89,7 @@ paste it straight away.
 **You should see:** the address now shows a Cloudflare sign-in page that offers to email a code.
 
 ## 6. Tell the app about the login
-Copy the tag and the team name for Claude, and it puts them in `wrangler.jsonc` for you. You run the command in part 3 yourself.
+Copy the tag and the team name for your AI, and it puts them in `wrangler.jsonc` for you. You run the command in part 3 yourself.
 
 1. On that same application, under **Additional settings**, copy the **Application Audience (AUD) Tag**. In
    `wrangler.jsonc`, put it in place of `PASTE-PRACTICE-AUD`.
@@ -116,7 +116,7 @@ Use made-up people only.
 | Add a made-up lead, drag its card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
-| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice |
+| Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice. Delete only the generated .sql file it names after the check. Keep the full copy. |
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one

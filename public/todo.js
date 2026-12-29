@@ -38,7 +38,7 @@ function draw({ items, my_id: me }) {
   main.replaceChildren(...[
     heading(only?.label ?? 'Task list', only ? 'What you have to do. Your whole team can see it.' : ["Anything that needs doing, by a person or an agent. What a client's plan owes each month is under ", el('a', { href: '#month' }, 'This month'), '.'], !only && owner && button('New client setup', () => { location.hash = '#settings/setup'; }), add),
     only && el('p', {}, el('a', { href: address('todo', '') }, 'Show every task')),
-    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? 'Nothing for you right now.' : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
+    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? ['No extra tasks. ', el('a', { href: '#month' }, 'Check your clients’ monthly work.')] : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
     done.length > 0 && el('h2', { class: 'part' }, 'Done lately'),
     done.length > 0 && taskRows(done.sort((a, b) => b.done_on.localeCompare(a.done_on)), reload)].filter(Boolean));
 }

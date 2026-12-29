@@ -56,7 +56,7 @@ const state = () => today() + JSON.stringify([me.stages, client, leads, tasks, m
 // They may have pressed Back, or gone to another client, while a form was open or saving.
 const here = (which) => main.isConnected && id === which;
 
-const editClient = (which = id) => openRecord('clients', client, { stages: me.stages, onSaved: (saved) => {
+const editClient = (focus, which = id) => openRecord('clients', client, { focus, stages: me.stages, onSaved: (saved) => {
   if (!here(which)) return current.refresh();
   if (!saved) { location.hash = lastList().href; return undefined; }
   client = saved;
@@ -143,6 +143,8 @@ function next() {
       el('div', { class: 'step' }, el('strong', {}, stepName(lead)), when(lead.next_step_date, 'By'), (several || lead.name !== client.name) && el('span', { class: 'when' }, `Lead: ${lead.name}`)),
       el('div', { class: 'actions' }, button('Change', () => planStep(lead)), button('Done', () => finish(lead))))),
       client.renewal_date && el('li', {}, el('div', { class: 'step' }, el('strong', {}, 'Renewal'), when(client.renewal_date, 'On')))),
+    !client.plan_id && !client.looked_after_by && current.some((lead) => stageOf(lead).kind === 'won') &&
+      button('Choose plan and person', () => editClient('plan_id')),
     !steps.length && current.length > 0 && button('Plan a next step', () => planStep(current[0])),
     !current.length && el('p', { class: 'quiet why' }, 'A next step is planned on a lead, and this client has none open or won.'));
 }

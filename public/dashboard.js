@@ -1,7 +1,7 @@
 // The menu and Dashboard count the same lists. History adds only changes we can open here.
 import { button, current, day, el, handsOff, heading, keepFocus, moment, today } from './ui.js';
 import { menuLists } from './sidebar.js';
-import { address, VIEWS } from './views.js';
+import { address, VIEWS, renewalOrder, workLeft } from './views.js';
 import { clearSearch } from './clients.js';
 import { openRecord } from './form.js';
 import { openTask } from './todo.js';
@@ -110,9 +110,7 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
       .sort((a, b) => mineFirst(a, b) || a.due_date.localeCompare(b.due_date)).slice(0, 3 - attention.length));
   }
   const behind = months.clients.filter((client) => client.state === 'behind').sort(mineFirst);
-  const mine = new Set(months.clients.filter((client) => client.is_mine).map((client) => client.id));
-  const renewing = clients.filter(VIEWS.clients.renewing.has)
-    .sort((a, b) => (staff && Number(mine.has(b.id)) - Number(mine.has(a.id))) || a.renewal_date.localeCompare(b.renewal_date));
+  const renewing = clients.filter(VIEWS.clients.renewing.has).sort(renewalOrder);
   const steps = leads.filter(VIEWS.leads.due.has)
     .sort((a, b) => a.next_step_date.localeCompare(b.next_step_date));
   const leadForm = (lead) => () => edit('leads', lead);
@@ -139,7 +137,7 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
       'No tasks with a due date or waiting on a person.'),
       group('Clients behind', 'This month', '#month', behind.slice(0, 3).map((client) => {
         const { leftovers, month } = client;
-        const why = leftovers.length ? `${leftovers.length} left from earlier months` : `${month.done} of ${month.owed} done`;
+        const why = leftovers.length ? workLeft(client) : `${month.done} of ${month.owed} done`;
         return row(client.id, address('client', client.id), client.name, [why, client.looked_after_by].filter(Boolean).join(' · '),
           el('span', { class: 'state late' }, leftovers.length ? 'Past due' : month.days_left === 1 ? 'Last day' : `${month.days_left} days left`));
       }), 'No clients behind.', monthlyWork(months)),

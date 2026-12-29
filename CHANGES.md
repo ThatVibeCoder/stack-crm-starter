@@ -2,10 +2,15 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
-## 10. Open tabs, unsaved forms and Agent teams (December 29, 2026)
+## 11. Open tabs, unsaved forms and Agent teams (December 29, 2026)
 - When your sign-in ends, other tabs hide the business at their next check. If you were typing, sign in again in another tab, then choose **Try again** to finish.
 - Forms warn before Back or a refresh would lose your changes. Saving or closing the form clears the warning.
 - Agent teams catches more file and folder paths. Everyday words like "and/or" still show up. A bad automation gets its own note and the other jobs stay on the list.
+
+## 10. New clients, monthly work and renewals (December 29, 2026)
+- On a client you won, Choose plan and person opens Edit at Plan if both are blank. You can leave them blank for one-off work.
+- When My tasks is empty, it points you to monthly work. This month and Dashboard show how much is left, including overdue work from earlier months.
+- Renewing soon puts the earliest dates first. If renewal and service ended on the same date and you extend the renewal, you can move the end date too. You choose before it changes.
 
 ## 9. New client setup and meetings (December 29, 2026)
 - When a win makes a new client, their setup tasks appear once. The owner can edit the steps in **Settings > New client setup**. The button on Task list opens that section.

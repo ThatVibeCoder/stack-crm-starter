@@ -2,7 +2,7 @@ import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, head
 import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
-import { VIEWS, address } from './views.js';
+import { VIEWS, address, renewalOrder } from './views.js';
 
 let clients = [];
 let main, me, shortcut, list;
@@ -67,6 +67,7 @@ function draw() {
   drawn = state(clients);
   const words = plain(searched.trim());
   const people = inView();
+  if (shortcut === 'renewing') people.sort(renewalOrder);
   const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
   if (!found.length) {
     list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
