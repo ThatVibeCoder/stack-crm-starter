@@ -189,7 +189,9 @@ test('several slow saves at once end in one refresh, not a pile of them', { skip
     for (let i = 0; i < 6; i++) { patch('/clients/client-1', { version: -1, changes: {} }).catch(() => {}); dispatchEvent(new Event('focus')); }
   });
   await page.waitForTimeout(2600);
-  const before = asked;
+  // On a slow computer the refreshes from coming back to the window can still be on their way. Count only after they stop.
+  let before;
+  do { before = asked; await page.waitForTimeout(700); } while (asked !== before);
   letGo();
   await page.waitForTimeout(1200);
   assert.ok(asked - before <= 2, `${asked - before} requests after the saves ended`);

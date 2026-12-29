@@ -159,7 +159,7 @@ test("a team's flow.json is used, and a wrong one gets a plain note and leaves t
     assert.match(said[0], /^care\/desk\/flow\.json wasn't used/);
   }
   for (const [spoil, says] of wrong) { const one = flow(); spoil(one); assert.throws(() => checkFlow(one), says); }
-  const doc = /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../docs/your-company-folder.md', import.meta.url), 'utf8'))[1];
+  const doc = /```json\r?\n([\s\S]*?)```/.exec(readFileSync(new URL('../docs/your-company-folder.md', import.meta.url), 'utf8'))[1];
   assert.deepEqual(checkFlow(JSON.parse(doc)), JSON.parse(doc), 'the example in the guide works');
 });
 
