@@ -64,8 +64,8 @@ export class CloudflareError extends Error {
 export function plainWords(raw) {
   const output = raw.replace(/\x1b\[[\d;]*[A-Za-z]/g, '');
   if (/workers\.dev subdomain/i.test(output)) {
-    const link = /https:\/\/dash\.cloudflare\.com\/\S*workers\/onboarding/.exec(output)?.[0] ?? 'https://dash.cloudflare.com/?to=/:account/workers-and-pages';
-    return `Your Cloudflare account doesn't have a workers.dev name yet, so there is no address to publish to.\nOpen ${link} and choose one (SETUP.md, step 3), then run the same command again.`;
+    // Cloudflare's tool prints a link of its own here, to a page that is gone.
+    return `Your Cloudflare account doesn't have a workers.dev name yet, so there is no address to publish to.\nOpen https://dash.cloudflare.com/?to=/:account/workers-and-pages and choose one (SETUP.md, step 3). Opening that page makes one if there is none. Then run the same command again.`;
   }
   if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'Cloudflare didn\'t accept the sign-in. Run the same command again, and allow it when the browser page opens.';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(output)) return 'Couldn\'t reach Cloudflare. Check your internet, then run the same command again.';

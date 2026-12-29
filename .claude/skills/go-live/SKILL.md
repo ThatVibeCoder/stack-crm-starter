@@ -1,11 +1,11 @@
 ---
 name: go-live
-description: Publishes the app safely. Use when the owner says "put it live", "publish it" or "go live". Practice copy only for now, with made-up people.
+description: Publishes the app safely. Use when the owner says "put it live", "publish it" or "go live". Practice first, then the real copy.
 ---
 # Put it live
 
-**The practice copy only, for now.** Never been online? Do SETUP.md steps 2 to 7 instead, with made-up people. To publish a change to a
-practice copy that's already online, do steps 1 to 4 below, then step 7. Steps 5 and 6 are for real clients: not ready yet, so stop and say so.
+Never been online? Do SETUP.md steps 2 to 7 instead, with made-up people. No real copy yet? Do steps 1 to 4 below, then step 7. The first
+real copy is SETUP.md step 8.
 
 Stop at the first step that fails, and say so in plain words. Never skip a step to save time.
 

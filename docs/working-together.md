@@ -43,4 +43,4 @@ Only for that. One agent, one change at a time? "How every change gets made" in 
 wrong, and tells the owner in a few words what to do instead.
 
 ## Going live
-Practice only for now. Only from the newest main, with nothing unsaved in the folder, and only by the owner. In main is not live.
+Practice first, then real. Only from the newest main, with nothing unsaved in the folder, and only by the owner. In main is not live.
