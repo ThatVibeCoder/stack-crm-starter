@@ -20,8 +20,9 @@ Run `npm start`, then `npm test` in a second window.
 Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,
 asks you to allow it, and deletes that sign-in when it ends.
 
-**Put only one copy of this app in a Cloudflare account.** Two copies have the same names there, so publishing a second one could
-replace the first. Setting it up for another business? Use a different Cloudflare account.
+**Put only one copy of this app in a Cloudflare account.** Setting it up for another business? Use a different Cloudflare account.
+Two copies start out with the same names there. If a publish ever says "already has a database" about an app that isn't this one, stop.
+Don't run `practice:new-address` or `real:new-address`: it would replace that app.
 
 ## 3. Choose your workers.dev name, then make two databases
 Open the [Cloudflare dashboard](https://dash.cloudflare.com) and go to **Workers & Pages**. The first visit sets up a name that
