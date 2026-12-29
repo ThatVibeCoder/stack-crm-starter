@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
-import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord } from './lib.mjs';
+import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord, oneLine } from './lib.mjs';
 import { openDoor, stillRunning } from './one-at-a-time.mjs';
 
 const PREFIX = 'client-board-sign-in-';
@@ -45,7 +45,7 @@ export async function askCloudflare(path, method = 'GET', body = undefined) {
     });
     answer = await response.json();
   } catch { throw new CloudflareError('fetch failed'); }
-  if (!answer.success) throw new CloudflareError(`[ERROR] ${answer.errors?.map(({ code, message }) => `${message} (${code})`).join(' ') || 'No reason given.'}`);
+  if (!answer.success) throw new CloudflareError(`[ERROR] ${oneLine(answer.errors?.map(({ code, message }) => `${message} (${code})`).join(' ') || 'No reason given.')}`);
   return answer;
 }
 

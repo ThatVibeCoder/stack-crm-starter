@@ -168,9 +168,9 @@ test('publishing again with nothing pasted: the app keeps the same Hyperdrive, a
 
 test("an app published from the start on a Hyperdrive never gets its address stored as a secret, and a failed publish leaves it as it was", async () => {
   await settled();
-  assert.equal((await publish({ FAIL: '1' }, '')).status, 1);
+  assert.equal((await publish({ HAS: there(NOW), FAIL: '1' }, '')).status, 1);
   assert.deepEqual(inUse(), ['a-new-one']);
-  assert.equal((await publish({}, '')).status, 0);
+  assert.equal((await publish({ HAS: there(NOW) }, '')).status, 0);
   assert.deepEqual(JSON.parse(readFileSync(live, 'utf8')), [[{ type: 'hyperdrive', name: 'HYPERDRIVE', id: 'a-new-one' }]]);
   // Made a new one, but the publish on it failed. Whether the app has it can't be known here, so only new-address goes on.
   assert.equal((await publish({ HAS: there(NOW), NEW: 'failed', FAIL: '1' })).status, 1);
@@ -207,6 +207,32 @@ test('new-address moves the app to another database: a new Hyperdrive, and the o
   const after = await publish({ HAS: there([...OLDER, old], [...NOW, old], ['newer', LAST[1]]), NEW: 'newest' });
   assert.equal(after.status, 0, after.output);
   assert.deepEqual(changes(after.questions), ['POST /hyperdrive/configs']);
+});
+
+test("if Cloudflare's answer can't be read, or the Hyperdrive is gone: nothing is published, stored or deleted", async () => {
+  await settled();
+  const HAS = there(OLDER, NOW);
+  const versions = readFileSync(live, 'utf8');
+  const stops = async (env, about, address) => {
+    const { status, output, questions, commands: ran } = await publish(env, address);
+    assert.equal(status, 1, output);
+    assert.match(output, about);
+    assert.deepEqual(changes(questions), []);
+    assert.ok(!ran.some((line) => /^(deploy|secret)/.test(line)), ran.join('\n'));
+  };
+  for (const address of ['', undefined]) {
+    await stops({ HAS, REFUSE: '/workers/scripts' }, /It said: No luck/, address);
+    writeFileSync(live, '[null]');
+    await stops({ HAS }, /didn't say what the published app uses/, address);
+    writeFileSync(live, versions);
+  }
+  await stops({ HAS: there(OLDER, ['a-new-one', 'not-made-by-publishing']) }, /isn't in this Cloudflare account any more[^]*npm run practice:new-address/, '');
+  writeFileSync(live, '[[]]'); // the app is there, but has no database at all
+  await stops({ HAS }, /Paste the practice database's address/, '');
+  // The one in use isn't on the list, so we can't tell which others are spare.
+  writeFileSync(live, versions);
+  const { status, questions } = await publish({ HAS: there(OLDER, FAILED), NEW: 'newer' }, undefined, 'new-address');
+  assert.deepEqual([status, changes(questions)], [0, ['POST /hyperdrive/configs']]);
 });
 
 test("at Cloudflare's limit, it says which Hyperdrives can go, and that the one in use can't", async () => {
@@ -253,6 +279,7 @@ test('if Cloudflare refuses, or saves something else, nothing is published and n
   for (const env of [{ REFUSE: '/mtls_certificates' }, { REFUSE: '/hyperdrive/mtls' }, { REFUSE: '/hyperdrive/configs' }, ...wrong.map((one) => ({ CHANGE: JSON.stringify(one) }))]) {
     const { status, output, questions, commands: ran } = await publish(env);
     assert.equal(status, 1, JSON.stringify(env));
+    if (env.REFUSE?.includes('mtls')) assert.match(output, /Nothing was published, and an app that's already online wasn't changed\.\n.*leave every permission on/);
     assert.match(output, env.REFUSE ? /It said: No luck/ : /didn't save the new Hyperdrive.*Nothing was published, and an app that's already online wasn't changed/);
     if (env.CHANGE) assert.deepEqual(changes(questions), ['POST /hyperdrive/configs', ...(env.CHANGE.includes('null') ? [] : ['DELETE /hyperdrive/configs/a-new-one'])], 'the wrong one is taken away again');
     assert.ok(!ran.some((line) => line.startsWith('deploy')), 'not published');

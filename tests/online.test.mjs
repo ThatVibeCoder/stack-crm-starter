@@ -74,6 +74,10 @@ test('a database address is never printed or kept, even when something fails', a
   // JSON may write any letter as its number, and / as \/.
   neverShow('postgresql://olive:a%26b%3Cc%2Fd%C3%B6e@db.example.com/shop');
   for (const written of ['a&b<c/d\u00f6e', String.raw`a\u0026b\u003cc\/d\u00F6e`, String.raw`a\u0026b<c/d\u00f6e`]) assert.equal(hideAddresses(`said ${written}.`), 'said (hidden).');
+  // Terminal codes never reach the screen or the file, and can't hide a password or make a line of their own.
+  assert.equal(hideAddresses('one\x1b[31m two\u009b three\u202e\r\nfour'), 'one two  three \nfour');
+  assert.equal(hideAddresses(String.raw`a\u0026b\u001b[31m<c/dö` + String.raw`e\u000aStopped\u009b`), '(hidden) Stopped ');
+  assert.equal(hideAddresses('a&b\x1b[0m<c/döe'), '(hidden)');
   assert.equal(hideAddresses(String.raw`C:\users\u0041 stays`), String.raw`C:\users\u0041 stays`, 'with nothing to hide, nothing changes');
 });
 

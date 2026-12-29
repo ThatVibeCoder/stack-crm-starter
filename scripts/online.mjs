@@ -21,7 +21,7 @@ import { changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
 import { atSupabase, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
-import { inUse, setUpHyperdrive, settingsWith } from './hyperdrive.mjs';
+import { inUse, isThere, setUpHyperdrive, settingsWith } from './hyperdrive.mjs';
 import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
@@ -277,6 +277,9 @@ if (publishing) {
   } else if (job === 'deploy' && uses.length && !(checked.database && asRemembered)) {
     stop(`The ${copy} app already has a database, and this folder doesn't know which one, so nothing was published.
 If that app is another one of yours, give this one a name of its own in wrangler.jsonc first. If ${kept ? 'it is this app' : 'the database shown above is right'}, run: npm run ${copy}:new-address`);
+  }
+  if (kept && checked.hyperdrive && !(await isThere(copy, checked.hyperdrive))) {
+    stop(`The Hyperdrive this app reached its database with isn't in this Cloudflare account any more, so nothing was published. Run: npm run ${copy}:new-address`);
   }
   // The app must keep the Hyperdrive it has, so every publish names it. Left out, the app would lose its database.
   let hyperdrive = kept && checked.hyperdrive ? { id: checked.hyperdrive } : undefined;

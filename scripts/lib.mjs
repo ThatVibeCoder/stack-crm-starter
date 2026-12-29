@@ -69,12 +69,16 @@ export function neverShow(address) {
   }
 }
 export const neverShowWord = (word) => { if (word) pieces.add(word); };
+// Text from outside can hold terminal codes, or characters that turn the text around it. They're taken out, but our own new lines stay.
+const clean = (text) => text.replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').replaceAll('\r\n', '\n').replace(/(?![\n\t])[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ');
+export const oneLine = (text) => clean(String(text)).replace(/\s+/g, ' ');
 const hidden = (text) => [...pieces].sort((a, b) => b.length - a.length).reduce((safe, piece) => safe.replaceAll(piece, '(hidden)'),
   text.replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)'));
 export function hideAddresses(text) {
-  const safe = hidden(String(text));
+  const safe = hidden(clean(String(text)));
   // JSON may also write any letter as \u and its number, and / as \/. Written the usual way again, is there something to hide?
-  const usual = safe.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16))).replaceAll('\\/', '/');
+  // Those are cleaned too, and a new line written that way becomes a space, so it can't pass for one of our own lines.
+  const usual = clean(safe.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)).replace(/\s/, ' ')).replaceAll('\\/', '/'));
   return hidden(usual) === usual ? safe : hidden(usual);
 }
 

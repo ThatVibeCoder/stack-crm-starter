@@ -57,13 +57,30 @@ export async function inUse(copy) {
   }
   const uses = new Set();
   for (const { version_id: version } of live?.versions ?? []) {
-    const { result: { resources: { bindings = [] } } } = await askCloudflare(`${app}/versions/${version}`);
+    const { result: { resources: { bindings } } } = await askCloudflare(`${app}/versions/${version}`);
+    if (!Array.isArray(bindings)) throw new CloudflareError("[ERROR] It didn't say what the published app uses, so nothing was changed or published.");
     const door = bindings.find(({ type, name }) => type === 'hyperdrive' && name === 'HYPERDRIVE');
     if (door) uses.add(door.id); // the app takes this one first (src/app.js)
     else if (bindings.some(({ name }) => name === 'DATABASE_URL')) uses.add('DATABASE_URL');
   }
   return [...uses];
 }
+
+// Gives Cloudflare Supabase's certificate, if it doesn't have it yet, and waits until Hyperdrive may use it.
+async function readyCertificate(ca) {
+  const uploaded = (await everyOne('/mtls_certificates')).find((one) => plain(one.certificates) === plain(ca));
+  const { id: certificate } = uploaded ?? (await askCloudflare('/mtls_certificates', 'POST', { ca: true, certificates: ca, name: `supabase-${SUPABASE_CERTIFICATES.indexOf(ca) + 1}` })).result;
+  for (let tries = 0; ; tries++) {
+    const { result } = await askCloudflare('/hyperdrive/mtls/bind', 'POST', { mtls_certificate_id: certificate, enabled: true });
+    if (result.binding_status === 'active') return certificate;
+    if (tries === 60) throw new Refusal(503, "Supabase's certificate isn't ready at Cloudflare yet. Nothing was published. Run the same command again in a few minutes.");
+    await wait();
+  }
+}
+
+// The ones publishing made for this app: its name, then when.
+const madeFor = (app) => ({ name }) => name?.startsWith(`${app}-`) && /^\d{14}$/.test(name.slice(app.length + 1));
+export const isThere = async (copy, id) => (await everyOne('/hyperdrive/configs')).filter(madeFor(readConfig().env[copy].name)).some((one) => one.id === id);
 
 const remove = (id) => askCloudflare(`/hyperdrive/configs/${id}`, 'DELETE').then(() => true, () => false);
 
@@ -76,9 +93,8 @@ const sameDatabase = (origin, settings) => origin?.host?.toLowerCase() === setti
 export async function setUpHyperdrive(copy, address, { uses, moving }) {
   const settings = connectionSettings(address);
   const { name: app } = readConfig().env[copy];
-  // The ones earlier publishes made: the app's name, then when.
   const all = await everyOne('/hyperdrive/configs');
-  const earlier = all.filter(({ name }) => name?.startsWith(`${app}-`) && /^\d{14}$/.test(name.slice(app.length + 1)));
+  const earlier = all.filter(madeFor(app));
   const now = all.filter(({ id }) => uses.includes(id));
   // Left from before this app moved, they're no trouble: then the one it uses now leads to this same database.
   const isThisApp = now.length > 0 && now.every((one) => sameDatabase(one.origin, settings));
@@ -91,16 +107,13 @@ If you moved this app to a new database, run: npm run ${copy}:new-address`);
   const spare = earlier.filter((one) => sameDatabase(one.origin, settings) && !uses.includes(one.id));
 
   const ca = await signerOf(settings);
-  const uploaded = (await everyOne('/mtls_certificates')).find((one) => plain(one.certificates) === plain(ca));
-  const { id: certificate } = uploaded ?? (await askCloudflare('/mtls_certificates', 'POST', { ca: true, certificates: ca, name: `supabase-${SUPABASE_CERTIFICATES.indexOf(ca) + 1}` })).result;
-
   console.log("Setting up Cloudflare's Hyperdrive, which checks Supabase's certificate for the published app. This can take a few minutes the first time.");
-  for (let tries = 0; ; tries++) {
-    const { result } = await askCloudflare('/hyperdrive/mtls/bind', 'POST', { mtls_certificate_id: certificate, enabled: true });
-    if (result.binding_status === 'active') break;
-    if (tries === 60) throw new Refusal(503, "Supabase's certificate isn't ready at Cloudflare yet. Nothing was published. Run the same command again in a few minutes.");
-    await wait();
-  }
+  const certificate = await readyCertificate(ca).catch((error) => {
+    if (!(error instanceof CloudflareError)) throw error;
+    throw Object.assign(new Refusal(502, `${error.message}
+It stopped at the step that gets Supabase's certificate ready. Nothing was published, and an app that's already online wasn't changed.
+Run the same command again, and on Cloudflare's page leave every permission on. If it stops here again, this sign-in can't do that step: show this message to whoever helps you with the app.`), { output: error.output });
+  });
 
   const name = `${app}-${stamp(Date.now())}`;
   const { result: made } = await askCloudflare('/hyperdrive/configs', 'POST', {
@@ -112,9 +125,9 @@ If you moved this app to a new database, run: npm run ${copy}:new-address`);
   }).catch((error) => {
     if (!(error instanceof CloudflareError) || all.length < FREE_PLAN) throw error;
     const names = (ones) => ones.map((one) => one.name).join(', ');
-    throw new Refusal(409, `${error.message}
+    throw Object.assign(new Refusal(409, `${error.message}
 Nothing was published, and an app that's already online wasn't changed. This Cloudflare account has ${all.length} Hyperdrives, and its free plan allows ${FREE_PLAN}, so that may be why.
-${now.length ? `Never delete this one, the app that's online uses it: ${names(now)}\n` : ''}${spare.length ? `These are left from earlier publishes, and this app doesn't use them. In Cloudflare, open Hyperdrive, delete them, then run the same command again: ${names(spare)}` : 'None of them is a spare one of this app. Before you delete any, find out which app uses it.'}`);
+${now.length ? `Never delete this one, the app that's online uses it: ${names(now)}\n` : ''}${spare.length ? `These are left from earlier publishes, and this app doesn't use them. In Cloudflare, open Hyperdrive, delete them, then run the same command again: ${names(spare)}` : 'None of them is a spare one of this app. Before you delete any, find out which app uses it.'}`), { output: error.output });
   });
   // Never publish on a Hyperdrive that isn't what we asked for.
   if (!made?.id || made.caching?.disabled !== true || made.mtls?.sslmode !== 'verify-full' || made.mtls?.ca_certificate_id !== certificate || !sameDatabase(made.origin, settings)) {
@@ -124,8 +137,9 @@ ${now.length ? `Never delete this one, the app that's online uses it: ${names(no
 
   // The one the app used until now stays, so there's a way back to the last version that worked. Others that lead to this same
   // database go, also those of publishes that failed. Not one from the last hour: another window may be about to publish on it.
-  // One that leads anywhere else is never touched.
+  // One that leads anywhere else is never touched. And if we never saw the one in use, nothing goes at all.
   const tidy = async () => {
+    if (!now.length) return;
     const hourAgo = stamp(Date.now() - 3_600_000);
     for (const old of spare.filter((one) => one.name.slice(-14) < hourAgo)) if (!(await remove(old.id))) console.log(`Good to know: an old Hyperdrive, ${old.name}, couldn't be deleted. This app doesn't use it. The next publish tries again.`);
     for (const old of now.filter((one) => !sameDatabase(one.origin, settings))) console.log(`Good to know: ${old.name}, the Hyperdrive this app used until now, still leads to the old database. Nothing here deletes it. Once you're sure you won't go back, delete it in Cloudflare, under Hyperdrive.`);
