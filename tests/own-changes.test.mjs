@@ -11,7 +11,8 @@ import { openApp } from './helpers.mjs';
 
 const OWN = '9999_own_last_visit.sql';
 const folder = mkdtempSync(join(tmpdir(), 'client-board-own-'));
-after(() => rmSync(folder, { recursive: true, force: true }));
+const backups = mkdtempSync(join(tmpdir(), 'client-board-kept-')); // never inside the app's folder
+after(() => { for (const one of [folder, backups]) rmSync(one, { recursive: true, force: true }); });
 let full;
 before(async () => {
   // A full copy from this app, and then a copy of the app where the owner has added a field.
@@ -28,7 +29,7 @@ function check(change) {
   const copy = structuredClone(full);
   change(copy);
   writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));
-  const kept = mkdtempSync(join(folder, 'kept-'));
+  const kept = mkdtempSync(join(backups, 'kept-'));
   const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', 'copy.json'], { cwd: folder, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: kept } });
   return { status: run.status, output: run.stdout + run.stderr, saved: readdirSync(kept).length };
 }

@@ -56,7 +56,9 @@ test('the browser cannot choose the account, or any field that is not on the lis
 test('only data.js talks to the database', () => {
   for (const name of readdirSync(`${ROOT}src`)) {
     const code = readFileSync(`${ROOT}src/${name}`, 'utf8');
-    if (name !== 'data.js') assert.doesNotMatch(code, /[`'"]\s*(select|insert|update|delete)\s/i, name);
+    // An owner's own list may name a statement word for word, but it is only a list: nothing in it can run.
+    if (name === 'own-changes.js') assert.doesNotMatch(code, /^\s*import\b|import\(|=>|\bfunction\b/m, name);
+    else if (name !== 'data.js') assert.doesNotMatch(code, /[`'"]\s*(select|insert|update|delete)\s/i, name);
     const uses = code.match(/env\.DATABASE_URL/g)?.length ?? 0;
     assert.equal(uses, name === 'app.js' ? 1 : 0, `${name} uses env.DATABASE_URL`);
     assert.equal(/from 'pg'/.test(code), name === 'db.js', `${name} uses the database driver`);
