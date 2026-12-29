@@ -49,7 +49,7 @@ GitHub or in a chat.
 
 **Before real clients go in,** read what the free plan leaves out. On December 28, 2026, [Supabase's](https://supabase.com/pricing) had no
 automatic backups and paused a project after a week without use. [Neon's](https://neon.com/docs/introduction/plans) could go back 6 hours at most,
-and stopped for the rest of the month if its hours ran out.
+and stopped until the next billing period if that project's free computing time ran out.
 
 ## 4. Fill the practice database and publish it, closed
 ```
