@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
 import { openData } from '../src/data.js';
+import { seal } from '../src/full-copy.js';
 import { addDays, evenPace, monthOn, summary, todayFor } from '../src/months.js';
 import { OTHER_BUSINESS, newDatabase, openApp } from './helpers.mjs';
 
@@ -462,11 +463,23 @@ test('a full copy brings plans, months and tasks back exactly, an older copy sti
       assert.equal((await there.openMonths()).opened, 1, 'and the months carry on from there');
     } finally { await empty.close(); }
 
-    const old = structuredClone(copy);
-    for (const table of ['plans', 'plan_items', 'months', 'tasks']) { delete old.tables[table]; delete old.counts[table]; }
-    const broken = check(old);
-    assert.deepEqual([broken.status, /incomplete.*plans, plan_items, months, tasks/.test(broken.stderr)], [1, true], 'the clients say there should be plans');
-    for (const row of old.tables.clients) { delete row.plan_id; delete row.looked_after_by; delete row.end_date; }
-    assert.equal(check(old).status, 0, 'a copy from before monthly tasks');
+    // The same file with things taken out, as an older app would have made it, or as damage would leave it.
+    const without = async ({ tables = false, fields = false, listed = true, ...rest }) => {
+      const one = { ...structuredClone(copy), ...rest };
+      if (tables) for (const table of ['plans', 'plan_items', 'months', 'tasks']) { delete one.tables[table]; delete one.counts[table]; }
+      if (fields) for (const row of one.tables.clients) { delete row.plan_id; delete row.looked_after_by; delete row.end_date; }
+      if (listed) return check(await seal(one));
+      const { changes: _, fingerprint: __, ...older } = one;
+      return check({ ...older, format: 'client-board-export-2' });
+    };
+    const before = copy.changes.filter((name) => name !== '0003_monthly_tasks.sql');
+    assert.equal(before.length, copy.changes.length - 1);
+    const loads = async (what, parts) => { const { status, stdout, stderr } = await without(parts); assert.equal(status, 0, `${what}: ${stderr}`); assert.match(stdout, /months: this copy is from before that table/, what); };
+    const refuses = async (what, parts, why) => { const { status, stderr } = await without(parts); assert.equal(status, 1, what); assert.match(stderr, why, what); };
+    await loads('a copy from before monthly tasks', { tables: true, fields: true, changes: before });
+    await loads('one from before copies had a list', { tables: true, fields: true, listed: false });
+    await refuses('its list says there should be months', { tables: true, fields: true }, /incomplete.*plans, plan_items, months, tasks/);
+    await refuses('no list, but its clients have plans', { tables: true, listed: false }, /incomplete.*plans, plan_items, months, tasks/);
+    await refuses('months that its list says can\'t be there', { changes: before }, /damaged/);
   } finally { rmSync(folder, { recursive: true }); }
 });

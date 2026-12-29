@@ -9,14 +9,18 @@ import { after, before, test } from 'node:test';
 import { ROOT, cleanEnv } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { openData } from '../src/data.js';
-import { TABLES } from '../src/fields.js';
 import { connectionSettings, openDatabase } from '../src/db.js';
+import { TABLES } from '../src/fields.js';
+import { OWN_TABLES } from '../src/own-changes.js';
 import firstVersionCopy from './first-version-copy.mjs';
 import { newDatabase, openApp } from './helpers.mjs';
 
 let app;
 before(async () => { app = await openApp(); });
 after(() => app.close());
+// That old, it can't say that an owner's own table is newer. So if this app has any, it gets them, with nobody in them.
+const old = structuredClone(firstVersionCopy);
+for (const table of OWN_TABLES) { old.tables[table] = []; old.counts[table] = 0; }
 const run = (args, env = {}) => new Promise((resolve) => {
   const child = spawn(process.execPath, args, { cwd: ROOT, env: cleanEnv(env), stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
@@ -72,6 +76,7 @@ test('every save takes the lock before anything else', async () => {
     const saves = {
       addClient: [{ name: 'A' }], saveClient: ['client-1', { version: 1, changes: { name: 'B' } }],
       addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage_id: 'stage-won' } }],
+      finishStep: ['clients', 'client-4', { version: 2 }],
       moveToTrash: ['clients', 'client-2', { version: 1 }], restore: ['clients', 'client-2', { version: 2 }],
       erase: ['clients', 'client-3', { version: 2 }], emptyTrash: [{ items: [] }],
       runImport: [{ csv: 'Name\nX', expected: 1 }], exportAll: [],
@@ -85,6 +90,7 @@ test('every save takes the lock before anything else', async () => {
     await local.db.query(`INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('plan-1', 'acct-demo', 'Plan', 'x', 'x');
       INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name) VALUES ('month-1', 'acct-demo', 'client-4', 1, '2026-08-01', '2999-08-31', 'full', 'Plan');
       INSERT INTO tasks (id, account_id, client_id, month_id, name, position, created_at, updated_at) VALUES ('task-1', 'acct-demo', 'client-4', 'month-1', 'T', 1, 'x', 'x')`);
+    await data.saveClient('client-4', { version: 1, changes: { next_step: 'Call' } });
     for (const [name, args] of Object.entries(saves)) {
       if (name === 'openMonths') await local.db.query("UPDATE clients SET plan_id = 'plan-1' WHERE id = 'client-1'"); // so there is one to open
       asked = [];
@@ -196,7 +202,7 @@ test('if the line drops while saving, it says it cannot tell', async () => {
 
 test('one connection setting: across the internet it is always locked and checked', () => {
   const online = connectionSettings('postgresql://me:p%40ss@db.example.com:6543/board?sslmode=disable');
-  assert.deepEqual([online.host, online.port, online.user, online.password, online.database, online.ssl], ['db.example.com', 6543, 'me', 'p@ss', 'board', true]);
+  assert.deepEqual([online.host, online.port, online.user, online.password, online.database, online.ssl], ['db.example.com', 6543, 'me', 'p@ss', 'board', { rejectUnauthorized: true }]);
   assert.equal(connectionSettings('postgres://postgres@127.0.0.1:5432/postgres').ssl, false);
   for (const bad of [undefined, '', 'db.example.com', 'https://db.example.com', 'mysql://a@b/c']) assert.throws(() => connectionSettings(bad), /not set up/);
 });
@@ -227,7 +233,7 @@ test("this computer's database keeps callers apart, even when one hangs up in th
 test('a full copy from the first version of the app still loads', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
   try {
-    writeFileSync(join(folder, 'old.json'), JSON.stringify(firstVersionCopy));
+    writeFileSync(join(folder, 'old.json'), JSON.stringify(old));
     const check = await run(['scripts/restore-check.mjs', join(folder, 'old.json')], { CLIENT_BOARD_BACKUPS: folder });
     assert.equal(check.status, 0, check.output);
     assert.equal(check.output.match(/every field the same/g).length, TABLES.length);
@@ -256,7 +262,7 @@ test('the practice commands: set up, name the owner, refuse a second one, load a
       assert.match((await online(other.url, 'db')).output, /something else in it/);
     } finally { await other.close(); }
 
-    writeFileSync(join(folder, 'old.json'), JSON.stringify(firstVersionCopy));
+    writeFileSync(join(folder, 'old.json'), JSON.stringify(old));
     await run(['scripts/restore-check.mjs', join(folder, 'old.json')], { CLIENT_BOARD_BACKUPS: folder });
     const file = join(folder, readdirSync(folder).find((name) => name.endsWith('.sql')));
     assert.match((await online(practice.url, 'load', file)).output, /already has a business/);

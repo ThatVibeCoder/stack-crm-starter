@@ -2,6 +2,25 @@ import { ask, button, catchUpAfterSave, el, handsOff, heading, keepKeyboard, mom
 import { get, isSaving, newestOf, post } from './server.js';
 import { stageOf } from './stages.js';
 
+// The server takes only so much at once, so a very full Trash goes in groups. Leads go first: erasing a client changes the
+// leads linked to it, and a changed lead is left alone.
+const GROUP = 2000;
+async function eraseAll(items) {
+  const all = ['leads', 'clients'].flatMap((type) => items.filter((item) => item.type === type).map(({ id, version }) => ({ type, id, version })));
+  let [erased, left] = [0, 0];
+  for (let start = 0; start < all.length; start += GROUP) {
+    try {
+      const done = await post('/trash/empty', { items: all.slice(start, start + GROUP) });
+      erased += done.erased;
+      left += done.left;
+    } catch (error) {
+      if (!start) throw error;
+      throw new Error(`Deleted ${erased} forever, then it stopped. ${error.message} Try again to delete the rest.`);
+    }
+  }
+  return { erased, left };
+}
+
 let main, me;
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
@@ -13,11 +32,11 @@ export async function trashScreen(container, person) {
 async function load() {
   const here = main;
   const mine = ++asked;
-  const { items } = await get('/trash');
+  const { items, takesAlong = [] } = await get('/trash');
   if (mine < newest) return;
   newest = mine;
   await handsOff();
-  if (mine === newest && here === main) draw(items);
+  if (mine === newest && here === main) draw(items, takesAlong);
 }
 
 // They may have left and come back while something was saving, so this is for whichever Trash is open now.
@@ -27,14 +46,16 @@ async function again() {
   keepKeyboard();
 }
 
-function draw(items) {
+function draw(items, takesAlong) {
   const isOwner = me.role === 'owner';
-  const forever = 'This can\'t be undone in the app. A client\'s months and tasks go too, and their details are blanked in the history.';
+  const forever = (those) => [those.some((item) => item.type === 'clients') && "A client's months and tasks go too.",
+    those.some((item) => takesAlong.includes(item.type)) && 'This also deletes their records in tables you added.',
+    "This can't be undone in the app. Their details are blanked in the history too."].filter(Boolean).join(' ');
 
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
-      isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
-        const { erased, left } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
+      isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever(items)}`, 'Delete forever', async () => {
+        const { erased, left } = await eraseAll(items);
         const result = `Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`;
         toast(result);
         // The count matters most here, so it stays, even if the list can't load.
@@ -43,7 +64,7 @@ function draw(items) {
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
       el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
       el('span', { class: 'actions' },
-        isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever, 'Delete forever', async () => {
+        isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever([item]), 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });
           toast('Deleted forever.');
           await catchUpAfterSave(again);

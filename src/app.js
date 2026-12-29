@@ -14,20 +14,29 @@ const SAFE_HEADERS = {
   'cache-control': 'private, no-store',
 };
 
+// The app's own scripts, styles and icon. Everyone gets the same ones and there's no client in them, so a good sign-in is
+// enough. Asking the database about the person before each one made a page very slow on a busy computer (issue #35).
+// The page itself, all data and any other file still ask it every time, so turning someone off works at once.
+const OWN_FILE = /^\/(?:[\w-]+\.(?:js|css)|icon\.svg)$/;
+
 export function createApp(login) {
   return {
     async fetch(request, env, ctx) {
-      const isApi = new URL(request.url).pathname.startsWith('/api/');
+      const { pathname } = new URL(request.url);
+      const isApi = pathname.startsWith('/api/');
       let db;
       let response;
       try {
         const loginPage = await login.pages?.(request, env);
         if (loginPage) return loginPage;
         const email = await login.who(request, env);
-        db = openDatabase(env.DATABASE_URL);
-        const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
-        if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
-        response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }) : await env.ASSETS.fetch(request);
+        if (OWN_FILE.test(pathname)) response = await env.ASSETS.fetch(request);
+        else {
+          db = openDatabase(env.DATABASE_URL);
+          const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
+          if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
+          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }) : await env.ASSETS.fetch(request);
+        }
       } catch (error) {
         const wantsPage = request.method === 'GET' && request.headers.get('accept')?.includes('text/html');
         if (error.status === 401 && login.signIn && wantsPage) response = new Response(null, { status: 303, headers: { location: login.signIn } });

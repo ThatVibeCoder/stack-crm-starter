@@ -20,7 +20,7 @@ CREATE TABLE plan_items (
   name TEXT NOT NULL CHECK (name <> ''),
   monthly INTEGER NOT NULL CHECK (monthly > 0), -- how many a month
   position INTEGER NOT NULL,
-  FOREIGN KEY (plan_id, account_id) REFERENCES plans (id, account_id)
+  FOREIGN KEY (plan_id, account_id) REFERENCES plans (id, account_id) ON DELETE CASCADE
 );
 CREATE INDEX plan_items_by_plan ON plan_items (plan_id);
 
@@ -32,14 +32,14 @@ CREATE TABLE months (
   client_id TEXT NOT NULL,
   number INTEGER NOT NULL,
   starts_on TEXT NOT NULL,
-  ends_on TEXT NOT NULL CHECK (ends_on >= starts_on),
+  ends_on TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('full', 'part', 'paused', 'not recorded')),
   plan_name TEXT NOT NULL,
   touched INTEGER NOT NULL DEFAULT 0 CHECK (touched IN (0, 1)), -- 1 once anyone ticks, adds or removes a task: then it is never rebuilt
   set_up_on TEXT NOT NULL DEFAULT '', -- the day a client was put on a plan, or came back, partway through this month
   UNIQUE (id, client_id, account_id),
   UNIQUE (client_id, starts_on), -- so two people opening the same month at once can't make two
-  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id)
+  FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE CASCADE
 );
 CREATE INDEX months_by_account ON months (account_id);
 
@@ -57,7 +57,7 @@ CREATE TABLE tasks (
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  FOREIGN KEY (month_id, client_id, account_id) REFERENCES months (id, client_id, account_id)
+  FOREIGN KEY (month_id, client_id, account_id) REFERENCES months (id, client_id, account_id) ON DELETE CASCADE
 );
 CREATE INDEX tasks_by_month ON tasks (month_id);
 CREATE INDEX tasks_by_client ON tasks (client_id);

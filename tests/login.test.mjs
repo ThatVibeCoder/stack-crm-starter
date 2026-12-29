@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { after, before, test } from 'node:test';
 import { generateKeyPair } from 'jose';
 import { ROOT } from '../scripts/lib.mjs';
-import { AUD, TEAM, openApp, token } from './helpers.mjs';
+import { AUD, TEAM, newDatabase, openApp, token } from './helpers.mjs';
 
 let app;
 before(async () => { app = await openApp(); });
@@ -54,6 +55,42 @@ test('signed in but not on the team, or turned off, is refused', async () => {
   await app.db.query("UPDATE team SET active = 0 WHERE id = 'team-sam'");
   assert.equal(await visit(await token('sam@example.com')), 403);
   assert.equal(await visit(await token('sam@example.com'), '/'), 403);
+});
+
+test('turned off while the app is open: the very next page, data or other file is refused', async () => {
+  const one = await openApp();
+  try {
+    const headers = { 'cf-access-jwt-assertion': await token('sam@example.com') };
+    const status = async (path) => (await one.raw(path, { headers })).status;
+    const closed = ['/', '/index.html', '/example-clients.csv', '/a/app.js', '/app.js/', '/app.json', '/logo.svg', '/api/me', '/api/clients', '/api/leads', '/api/app.js'];
+    for (const path of ['/', '/api/me', '/api/clients', '/api/leads']) assert.equal(await status(path), 200, path);
+    await one.db.query("UPDATE team SET active = 0 WHERE id = 'team-sam'");
+    for (const path of closed) assert.equal(await status(path), 403, path);
+    // On purpose: the same scripts, styles and icon everyone gets, with no client in them.
+    for (const path of ['/app.js', '/styles.css', '/icon.svg']) assert.equal(await status(path), 200, path);
+  } finally { await one.close(); }
+});
+
+test('opening a page asks the database about the person once, not again for every file', async () => {
+  // Every request that needs the database opens its own connection, so stand in between and count them.
+  const database = await newDatabase('practice', true);
+  let asked = 0;
+  const between = createServer((caller) => {
+    asked++;
+    const real = connect(new URL(database.url).port, '127.0.0.1');
+    caller.pipe(real).pipe(caller);
+    for (const [one, other] of [[caller, real], [real, caller]]) one.on('error', () => {}).on('close', () => other.destroy());
+  });
+  await new Promise((resolve) => between.listen(0, '127.0.0.1', resolve));
+  const counted = await openApp({ vars: { DATABASE_URL: `postgresql://postgres@127.0.0.1:${between.address().port}/postgres` } });
+  try {
+    const headers = { 'cf-access-jwt-assertion': await token('olive@example.com') };
+    const questions = async (path) => { const before = asked; assert.equal((await counted.raw(path, { headers })).status, 200, path); return asked - before; };
+    const files = readdirSync(`${ROOT}public`).filter((name) => !/\.(html|csv)$/.test(name));
+    assert.ok(files.length >= 19 && files.includes('app.js'), files.join(' '));
+    for (const name of files) assert.equal(await questions(`/${name}`), 0, name);
+    for (const path of ['/', '/api/me', '/api/leads']) assert.equal(await questions(path), 1, path);
+  } finally { await counted.close(); between.close(); await database.close(); }
 });
 
 test('with the login settings missing or wrong, it is closed to everyone', async () => {

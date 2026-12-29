@@ -1,36 +1,78 @@
 // The only commands that touch the copies online.
 //   npm run practice:db | practice:owner | practice:load | practice:deploy
 //   npm run real:db     | real:owner     | real:load     | real:deploy
+//   npm run practice:new-address | real:new-address: publishes, and moves the app to the database whose address is pasted
+// Agents may run the first three on practice. Publishing, and everything on the real copy, is for the owner.
 //
 // WHAT PROTECTS THE REAL COPY is that these commands leave nothing on this computer that can open it:
-//   - Its database address is a password. The owner pastes it each time. It isn't shown, and it is never saved here.
+//   - Its database address is a password. The owner pastes it when it's needed. It isn't shown, and it is never saved here.
 //   - Publishing uses a Cloudflare sign-in of its own, deleted when it ends, even if it fails (sign-in.mjs). Practice too:
 //     it is the same Cloudflare account, so a sign-in left behind by practice could change the real copy.
 // The typed yes, and stopping when an agent is running this, are only there to prevent accidents. An agent that sets
 // out to get past them can.
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
+import { CHANGES } from '../src/changes.js';
+import { changesHad, everyRow } from '../src/data.js';
+import { fullCopy } from '../src/full-copy.js';
 import { openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
-import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
+import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
+import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
-import { checkStages, copyOf, everyRow, migrate, pending } from './migrate.mjs';
+import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '1'; // always check that a server is who it says it is, whatever this computer's settings say
 
 const [copy, job, ...rest] = process.argv.slice(2);
 const YES = 'yes, change the real one';
 const stop = (message) => { console.error(`\nStopped: ${message}`); process.exit(1); };
 
-if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
+if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy', 'new-address'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
 const isReal = copy === 'real';
-if (rest.some((word) => /postgres(ql)?:/i.test(word)) || process.env.REAL_DATABASE_URL) {
+const publishing = ['deploy', 'new-address'].includes(job);
+
+// Cloudflare keeps the address between publishes, and never shows it again. So when an address is stored there, CHECKED
+// remembers which database it was (scrambled, never the address itself) and which database changes it had. A plain publish
+// that finds the same changes there doesn't ask for the address.
+// Anything else may mean the database is another one now. So that leaves a note, before anything can stop this command, and
+// the next publish asks. Each note is a file of its own, so another window that finishes later can't wipe out one it never saw.
+const NOTES = process.env.CLIENT_BOARD_ONLINE ?? `${ROOT}.online/`; // another one only in the tests
+const CHECKED = `${NOTES}${copy}.json`;
+const notes = () => (existsSync(NOTES) ? readdirSync(NOTES).filter((name) => name.startsWith(`${copy}-ask-`)) : []);
+function askNextTime() {
+  mkdirSync(NOTES, { recursive: true });
+  const note = `${copy}-ask-${randomUUID()}`;
+  writeFileSync(`${NOTES}${note}`, '');
+  for (const old of seen) rmSync(`${NOTES}${old}`, { force: true }); // this one says it all, and nobody else has seen it
+  return note;
+}
+const lost = lostWords();
+const extra = lost.length > 0 || rest.length > ({ owner: 3, load: 1 }[job] ?? 0) || rest.some((word) => word.startsWith('-'));
+const lastCheck = () => { try { return readFileSync(CHECKED, 'utf8'); } catch { return '{}'; } }; // the first time
+const checkedBefore = lastCheck();
+let seen = notes();
+if (job !== 'deploy' || extra) seen = [askNextTime()];
+if (rest.some((word) => /postgres(ql)?:/i.test(word)) || lost.some((name) => /postgres(ql)?:/i.test(process.env[name])) || process.env.REAL_DATABASE_URL) {
   stop('Never put a database address in a command or a setting: the computer keeps those. Run the command without it, and paste it when asked. If that was the real one, change its password now.');
 }
-if (isReal && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
-  stop('An agent is running this. The real copy can only be changed by the owner, in their own terminal window. Give the owner this command and wait.');
+if (extra) {
+  stop(`${lost.length ? `npm kept "${lost.map((name) => name.slice(11)).join('", "')}" to itself, and this command doesn't know it` : 'There is a word after that command that it doesn\'t know'}, so nothing was changed.`
+    + ` Run it again without that. To move the app to a new database, or if its password changed, run: npm run ${copy}:new-address`);
+}
+const pretend = pretending();
+if (pretend) stop(`npm's "${pretend}" setting makes no difference here: this command would still do everything for real. So it stopped, and nothing was changed. Run it again without that.`);
+if ((isReal || publishing) && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
+  stop(`An agent is running this. ${isReal ? 'The real copy can only be changed' : 'Practice is published from the same Cloudflare account as the real copy, so it can only be published'} by the owner, in their own terminal window. Give the owner this command and wait.`);
+}
+if (isReal && publishing) {
+  const other = otherSignIn();
+  if (other) stop(`This computer has another Cloudflare sign-in, and anything here, an agent too, could use it to change the real copy. Nothing was published.\n${other}`);
 }
 if (isReal && !(process.stdin.isTTY && process.stdout.isTTY)) {
   stop('The real copy can only be changed by the owner, in their own terminal window. If you are an agent, give the owner this command and wait.');
@@ -59,6 +101,33 @@ async function ownerSaysYes(what) {
   if ((await ask(`To go ahead, type: ${YES}\n> `)).toLowerCase() !== YES) stop('Nothing was changed.');
 }
 
+// `npm run real:deploy --new-address` arrives here without that word: npm takes it, and only leaves a setting behind. So
+// anything npm left that isn't one of npm's own settings is a word someone typed. If npm's own list can't be read, none are known.
+function lostWords() {
+  let own = [];
+  try { own = Object.keys(createRequire(process.env.npm_execpath)('../node_modules/@npmcli/config/lib/definitions/index.js').definitions); } catch { /* only the usual ones, then */ }
+  const usual = new Set([...own, 'cache', 'global-prefix', 'globalconfig', 'init-module', 'local-prefix', 'node-gyp', 'noproxy', 'npm-version', 'prefix', 'user-agent', 'userconfig'].map((name) => `npm_config_${name.replaceAll('-', '_')}`));
+  return Object.keys(process.env).filter((name) => /^npm_config_/i.test(name) && !usual.has(name.toLowerCase()));
+}
+
+// These are npm's own settings, so they aren't lost words. But someone who types one expects that nothing really happens, or that
+// something is skipped. Some people always have one on, in npm's settings file. Then it says nothing about this command.
+function pretending() {
+  // npm takes them in capitals too, like NPM_CONFIG_DRY_RUN, and hands them on just as they were.
+  const on = (name) => Object.entries(process.env).some(([key, value]) => key.toLowerCase().replaceAll('-', '_') === `npm_config_${name.replaceAll('-', '_')}` && !['', 'false'].includes(value));
+  const always = (name) => [process.env.npm_config_userconfig, process.env.npm_config_globalconfig, `${ROOT}.npmrc`].some((file) => {
+    try { return new RegExp(`^\\s*${name}\\s*(=|$)`, 'm').test(readFileSync(file, 'utf8')); } catch { return false; } // most people don't have that file
+  });
+  return on('dry-run') ? 'dry-run' : ['offline', 'package-lock-only', 'ignore-scripts', 'force'].find((name) => on(name) && !always(name));
+}
+
+// Tells two databases apart without keeping the address: scrambled, with the password left out, so a new password is still the same one.
+function whichDatabase(at, salt) {
+  const { hostname, port, pathname, username, searchParams } = new URL(at);
+  const parts = [hostname.toLowerCase(), port || '5432', pathname, username, ...['host', 'port', 'user', 'database', 'dbname', 'options'].map((name) => searchParams.get(name))];
+  return createHash('sha256').update(JSON.stringify([salt, ...parts])).digest('hex');
+}
+
 // Opens a copy's database, and makes sure it really is that copy's.
 async function open(name) {
   const address = (name === 'practice' && process.env.PRACTICE_DATABASE_URL) || await askHidden(`Paste the ${name} database's address`);
@@ -73,8 +142,28 @@ async function open(name) {
 }
 
 await clearOldSignIns();
-const { address, db, isNew } = await open(copy);
-if (isNew && job !== 'db') stop(`The ${copy} database is new and empty. First run: npm run ${copy}:db`);
+let checked = {};
+try { checked = JSON.parse(checkedBefore) ?? {}; } catch { /* cut off while it was saved, so it counts as the first time */ }
+let kept = job === 'deploy' && !process.env.PRACTICE_DATABASE_URL && JSON.stringify(checked.changes) === JSON.stringify(CHANGES)
+  && seen.every((note) => checked.seen?.includes(note));
+let address, db, isNew, whose;
+async function openThisCopy(missing = false) { // missing: Cloudflare has no address, so there is no "now" to compare with
+  ({ address, db, isNew } = await open(copy));
+  if (isNew && job !== 'db') stop(`The ${copy} database is new and empty. First run: npm run ${copy}:db`);
+  if (publishing && (await pending(db)).length) stop(`The ${copy} database needs updating first: npm run ${copy}:db\nThen publish. The other way round, the app would be closed until the database catches up.`);
+  if (!publishing) return;
+  whose = await describe();
+  if (job === 'deploy' && !missing && checked.database && checked.database !== whichDatabase(address, checked.salt)) {
+    console.log(whose);
+    stop(`That isn't the database the ${copy} app uses now, so nothing was published. If you pasted the wrong one, try again. To move the app to it, run: npm run ${copy}:new-address\nThe same database can have two addresses. If what is shown above is right, that same command is fine.`);
+  }
+}
+async function describe() {
+  const { rows: [{ business, clients, last }] } = await db.query(`SELECT (SELECT string_agg(name, ', ' ORDER BY name) FROM accounts) AS business,
+    (SELECT count(*) FROM clients WHERE deleted_at IS NULL) AS clients, (SELECT max(created_at) FROM activity) AS last`);
+  return `\nThe database you gave:\n  Business:    ${business ?? 'none yet'}\n  Clients:     ${clients}\n  Last change: ${last ? new Date(last).toLocaleString() : 'none yet'}`;
+}
+if (!kept) await openThisCopy();
 const isEmpty = async () => !(await db.query('SELECT 1 FROM accounts')).rows.length;
 
 if (job === 'db') {
@@ -88,19 +177,21 @@ if (job === 'db') {
       await practice.db.close();
     }
     console.log(`Database changes to run:\n${waiting.map((name) => `  ${name}`).join('\n')}`);
-    if (isReal && !isNew) console.log(`Backup saved: ${await backUp()}`);
+    if (isReal && !isNew) console.log(`Backup saved, with every client in it, in a folder only you can open:\n  ${await backUp(waiting)}`);
     await ownerSaysYes('update its database with the files listed above.');
     await migrate(db, copy);
     console.log(`Done. The ${copy} database is up to date.`);
   }
 }
 
-async function backUp() {
-  const copy = await everyRow(db);
-  mkdirSync(`${ROOT}backups`, { recursive: true });
-  const file = `backups/real-${copy.exported_at.replace(/[:.]/g, '-')}.json`;
-  writeFileSync(`${ROOT}${file}`, JSON.stringify(copy));
-  return file;
+// Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
+async function backUp(waiting) {
+  const [tables, changes] = await db.transaction(async (tx) => {
+    const sql = async (text) => (await tx.query(text)).rows;
+    return [await everyRow(sql, tablesComing(waiting)), await changesHad(sql)];
+  });
+  const now = new Date().toISOString();
+  return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify(await fullCopy(tables, changes, now)));
 }
 
 if (job === 'owner') {
@@ -125,13 +216,17 @@ if (job === 'owner') {
 
 if (job === 'load') {
   if (!(await isEmpty())) stop('This copy already has a business in it. A file only goes into an empty one.');
-  if (!rest[0]?.endsWith('.sql')) stop(`Say which .sql file, from restore-check: npm run ${copy}:load -- backups/restore-....sql`);
+  if (!rest[0]?.endsWith('.sql')) stop(`Say which .sql file, from restore-check: npm run ${copy}:load -- "the path it printed"`);
   let sql;
   try { sql = readFileSync(rest[0], 'utf8'); } catch { stop(`Can't open ${rest[0]}.`); }
   await ownerSaysYes(`load everything in ${rest[0]}.`);
-  await db.transaction(async (tx) => { await tx.query(sql); await checkStages(tx); });
+  await db.transaction(async (tx) => {
+    // Postgres can put a person's details in its error, and errors are kept in a file. So only the code is.
+    await tx.query(sql).catch((error) => stop(`The database refused that file (${error.code ?? 'the connection dropped'}). Nothing was changed.`));
+    await checkStages(tx);
+  });
   const { rows: [{ clients, leads }] } = await db.query('SELECT (SELECT count(*) FROM clients) AS clients, (SELECT count(*) FROM leads) AS leads');
-  console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.`);
+  console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.\nThe app uses this database after your next publish: npm run ${copy}:new-address\nThat file still has every client in it. Delete it once you don't need it: ${rest[0]}`);
 }
 
 // So there is always a way back to exactly what was published. Someone who downloaded the app may not have git.
@@ -149,16 +244,26 @@ function keepThisVersion() {
   console.log(`This folder doesn't use git, so a copy of this version of the app is in ${folder}. To go back to it one day, put those files back and publish again.`);
 }
 
-if (job === 'deploy') {
+// Does the app at Cloudflare already have its database's address? It only ever tells the names of what it keeps.
+function hasAddress() {
+  try { return JSON.parse(cloudflare(['secret', 'list', '--env', copy])).some(({ name }) => name === 'DATABASE_URL'); } catch (error) {
+    if (error instanceof CloudflareError && /Worker "[^"]*".* not found/.test(error.output)) return false; // never published in this account
+    throw error;
+  }
+}
+
+if (publishing) {
   const { env } = readConfig();
   if (env.practice.vars.POLICY_AUD === env.real.vars.POLICY_AUD) stop('Practice and real have the same login code (POLICY_AUD). They must be different.');
-  if ((await pending(db)).length) stop(`The ${copy} database needs updating first: npm run ${copy}:db`);
+  checkList();
+  if (kept) console.log(`Nothing to paste: Cloudflare still has the ${copy} database's address. If it is a new database, or its password changed, stop here and run: npm run ${copy}:new-address`);
   if (isReal) {
     keepThisVersion();
     console.log('Running every test first...');
     if (spawnSync(process.execPath, ['scripts/test.mjs'], { cwd: ROOT, stdio: 'inherit' }).status !== 0) stop('A test failed, so nothing was published.');
   }
-  await ownerSaysYes('publish the app you have now.');
+  if (!kept) console.log(whose); // here, right above the yes, because the tests print a lot
+  await ownerSaysYes(`publish the app you have now${job === 'new-address' ? ', and use that database from now on' : ''}.`);
   const problem = await signIn(async (accounts) => {
     console.log(`\nYou have more than one Cloudflare account:\n${accounts.map(({ name }, i) => `  ${i + 1}. ${name}`).join('\n')}`);
     const picked = accounts[Number(await ask('Which number is this app in? ')) - 1];
@@ -166,14 +271,32 @@ if (job === 'deploy') {
     return picked.id;
   });
   if (problem) stop(problem);
-  cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
+  if (kept && !hasAddress()) {
+    console.log('Cloudflare doesn\'t have the address after all.');
+    kept = false;
+    await openThisCopy(true);
+    console.log(whose);
+    await ownerSaysYes('publish the app with this database.');
+  } else if (job === 'deploy' && !kept && !checked.database && hasAddress()) {
+    stop(`The ${copy} app already has a database, and this folder doesn't know which one, so nothing was published. If the one shown above is right, run: npm run ${copy}:new-address`);
+  }
+  if (!kept) {
+    if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) {
+      stop(`Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`);
+    }
+    // If this is cut off before we know whether it was stored, the app could be on either database. So forget which one it was:
+    // then only new-address goes on.
+    seen = [askNextTime()];
+    rmSync(CHECKED, { force: true });
+    cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
+    const salt = randomUUID();
+    writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, seen }));
+    for (const note of seen) rmSync(`${NOTES}${note}`, { force: true });
+  }
   const output = cloudflare(['deploy', '--env', copy]);
   signOut();
   console.log(hideAddresses(output));
-  if (otherSignIn()) {
-    console.log(`Good to know: this computer also has its own Cloudflare sign-in, from something else. This command didn't use it or change it.
-If it is for the same Cloudflare account, anything on this computer, an agent too, could use it to change this app. If you don't need it: npx wrangler logout\n`);
-  }
+  if (!isReal && otherSignIn()) console.log('Good to know: this computer also has its own Cloudflare sign-in, from something else. This command didn\'t use it or change it. Publishing the real copy will stop until you sign out of it.\n');
   const site = /https:\/\/[\w.-]+\.workers\.dev/.exec(output)?.[0];
   if (!site) stop('It published, but the address was not in the answer. Open it in a private window and check it asks you to sign in.');
   // A brand new address can take a minute to start answering.
@@ -189,4 +312,4 @@ If it is for the same Cloudflare account, anything on this computer, an agent to
   else stop(`A signed-out visitor got an answer we did not expect (${visit.status}). Turn the app off in Cloudflare and look into it. ${site}`);
 }
 terminal?.close();
-await db.close();
+await db?.close();

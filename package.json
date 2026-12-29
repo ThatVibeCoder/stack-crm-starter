@@ -17,10 +17,12 @@
     "practice:owner": "node scripts/online.mjs practice owner",
     "practice:load": "node scripts/online.mjs practice load",
     "practice:deploy": "node scripts/online.mjs practice deploy",
+    "practice:new-address": "node scripts/online.mjs practice new-address",
     "real:db": "node scripts/online.mjs real db",
     "real:owner": "node scripts/online.mjs real owner",
     "real:load": "node scripts/online.mjs real load",
-    "real:deploy": "node scripts/online.mjs real deploy"
+    "real:deploy": "node scripts/online.mjs real deploy",
+    "real:new-address": "node scripts/online.mjs real new-address"
   },
   "dependencies": {
     "jose": "6.3.1",

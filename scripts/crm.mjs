@@ -43,7 +43,9 @@ async function ask(method, path, body) {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
-  const answer = JSON.parse(await response.text(), (key, value) => plain(value));
+  const said = await response.text();
+  let answer;
+  try { answer = JSON.parse(said, (key, value) => plain(value)); } catch { stop("The app gave an answer this can't read."); }
   if (!response.ok) throw new Refusal(response.status, answer.error);
   return answer;
 }

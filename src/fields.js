@@ -1,4 +1,5 @@
 // What a client, lead or teammate may contain, and how each value is checked.
+import { OWN_TABLES } from './own-changes.js';
 import { Refusal } from './refusal.js';
 
 export const STATUSES = ['Active', 'Paused', 'Past'];
@@ -10,8 +11,10 @@ const STARTING_STAGES = [['New', 'open', 'blue'], ['Talking', 'open', 'teal'], [
 export const startingStages = (account) => STARTING_STAGES.map(([name, kind, color], i) => (
   { id: crypto.randomUUID(), account_id: account, name, kind, color, position: i + 1 }));
 
-// Everything a full copy holds, in the order the tables depend on each other.
-export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'months', 'tasks', 'activity'];
+// Everything a full copy holds, in the order the tables depend on each other. A new table goes here too (an owner's own: in
+// own-changes.js): until it does,
+// checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'months', 'tasks', 'activity', ...OWN_TABLES];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -55,18 +58,20 @@ const money = (value) => {
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
   tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks'],
-  clientColumns: ['staff_notes', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
+  clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
+
+export const STEP = { next_step: text('Next step', 200), next_step_date: date('Next step date') };
 
 export const CLIENT = {
   name: text('Name', 120, true), business: text('Business', 120), email: email(), phone: text('Phone', 40),
   website, service: text('Service', 120), status: oneOf('Status', STATUSES),
-  start_date: date('Start date'), renewal_date: date('Renewal date'), staff_notes: text('Staff notes', 10_000),
+  start_date: date('Start date'), renewal_date: date('Renewal date'), ...STEP, staff_notes: text('Staff notes', 10_000),
   plan_id: text('Plan', 64), looked_after_by: text('Who looks after them', 64), end_date: date('End date'),
 };
 export const LEAD = {
-  name: text('Name', 120, true), email: email(), source: text('Source', 120), stage_id: text('Stage', 64, true),
-  value: money, next_step: text('Next step', 200), next_step_date: date('Next step date'), staff_notes: text('Staff notes', 10_000),
+  name: text('Name', 120, true), email: email(), phone: text('Phone', 40), source: text('Source', 120), stage_id: text('Stage', 64, true),
+  value: money, ...STEP, staff_notes: text('Staff notes', 10_000),
 };
 export const TEAMMATE = {
   name: text('Name', 120, true), email: email(true), role: oneOf('Role', ['owner', 'member']),
