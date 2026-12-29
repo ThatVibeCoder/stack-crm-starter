@@ -26,6 +26,6 @@ Stop at the first step that fails, and say so in plain words. Never skip a step 
    address in a private window: it must ask them to sign in.
 7. **Write it down.** Add one dated line to NOTES.md: what went live, and the commit.
 
-**If the new version is broken:** go back to the last good version with a new commit, then do step 5 again. The database
+**If the new version is broken:** go back to the last good version with a new commit, then publish practice again with steps 2 to 4. The database
 does not go back with it. If client data is wrong or was seen by someone it shouldn't be: stop using the app, write down
 the time, export what is there, and only then restore. No quick fixes on the real copy.

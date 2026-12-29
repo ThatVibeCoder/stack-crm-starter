@@ -11,14 +11,16 @@ You start from a working app, so nobody builds it from nothing. This is the begi
 
 After step 1, open every new chat in the app's folder and say "Read START-HERE.md and do the next step."
 
+**Made-up people only until step 6.** Don't type in or import a real client before then, on your computer or online. Step 6 isn't open yet.
+
 | Step | What you'll have when it's done |
 |---|---|
 | 1. Set up Claude | Your own copy of the app, open on your computer, and a Claude that checks its own work |
-| 2. Logins and your database | A web address where each person signs in, as owner or staff, with your data in your own Supabase or Neon |
-| 3. Clients | Your client list, set up your way |
+| 2. Logins and your database | A web address where each person signs in, as owner or staff, with made-up people, in your own Supabase or Neon database |
+| 3. Clients | The client list set up your way, still with made-up people |
 | 4. Leads | Your leads board, set up your way |
 | 5. This month | Every client's work, done out of owed, and who's behind |
-| 6. Real clients | Your team using it |
+| 6. Real clients | Your real clients in it, and your team using it. Not open yet |
 | Next | A money page only the people you pick can open, and whatever you want after that |
 
 **Your part:** look at what Claude shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
@@ -68,7 +70,7 @@ checking line and the merging line. If it doesn't, fix that before step 2.
 The login is already built. It's Cloudflare's, and the database is Supabase or Neon. Don't swap in another login: it's the most sensitive part of the app.
 
 1. **Follow `SETUP.md`, steps 2 to 7.** The owner makes the accounts and types every password and address, in their own Terminal window. Some commands refuse to run for you, on purpose.
-   On Supabase, also turn off **Data API** in the project's settings. The app doesn't use it, and off is one less way in.
+   On Supabase, also open the Data API page under **Integrations** and turn **Enable Data API** off. The app doesn't use it, and off is one less way in.
 2. **Two levels.** Go through this table with them, and write their answer in `NOTES.md`:
 
 | | Owner | Staff |
