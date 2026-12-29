@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { settingsWith } from '../scripts/hyperdrive.mjs';
 import { ROOT, WRANGLER, cleanEnv } from '../scripts/lib.mjs';
-import { atSupabase, connectionSettings } from '../src/db.js';
+import { atSupabase, connectionSettings, reason } from '../src/db.js';
 import { CERTIFICATE, changes, database, FAILED, folder, HOST, inUse, live, NOW, OLDER, publish, server, settled, signer, there } from './hyperdrive-app.mjs';
 import { openApp } from './helpers.mjs';
 
@@ -98,7 +98,10 @@ test('the app works through a Hyperdrive: it reads, saves, and sees its own save
 
 test("only Cloudflare's own door skips our lock, never an address that looks like one", () => {
   const door = 'postgresql://a:b@made-up.hyperdrive.local:5432/x?sslmode=disable';
-  assert.equal(connectionSettings({ connectionString: door }).ssl, false);
+  const connect = () => {};
+  assert.equal(connectionSettings({ connectionString: door, connect }).ssl, false);
+  assert.equal(connectionSettings({ connectionString: 'postgresql://a:b@any-name-cloudflare-makes-up:5432/x', connect }).ssl, false, 'a published app gets a name we have never seen');
+  assert.deepEqual(connectionSettings({ connectionString: door }).ssl, { rejectUnauthorized: true }, 'the right name without the real door gets the lock');
   assert.deepEqual(connectionSettings(door).ssl, { rejectUnauthorized: true });
   const looksLikeOne = connectionSettings({ connectionString: 'postgresql://a:b@db.example.com/x?sslmode=disable' });
   assert.deepEqual(looksLikeOne.ssl, { rejectUnauthorized: true }, 'a door that leads somewhere else still gets the lock');
@@ -115,4 +118,12 @@ test("Cloudflare's real tool accepts the settings we publish with", () => {
   assert.match(stdout, /practice/);
   assert.ok(readdirSync(`${ROOT}.tmp/through-hyperdrive`).includes('index.js'));
   assert.equal(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8'), own, "the owner's own file is untouched");
+});
+
+test('the log says why it could not connect, without any part of the address', () => {
+  const settings = connectionSettings('postgresql://made-up-user:p%40ss%2Fword@db.example.com:5432/made-up-data');
+  const said = reason(new Error('no entry for made-up-user p@ss/word p%40ss%2Fword at db.example.com, made-up-data, postgresql://a:b@c/d: Connection terminated'), settings);
+  assert.match(said, /Connection terminated/);
+  assert.doesNotMatch(said, /made-up|p@ss|p%40|example|a:b/);
+  assert.equal(reason(new Error(''), settings), 'no message');
 });

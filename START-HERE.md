@@ -11,7 +11,7 @@ You start from a working app, so nobody builds it from nothing. This is the begi
 
 After step 1, open every new chat in the app's folder and say "Read START-HERE.md and do the next step."
 
-**Made-up people only until step 6.** Don't type in or import a real client before then, on your computer or online. Step 6 isn't open yet.
+**Made-up people only until step 6.** Don't type in or import a real client before then, on your computer or online.
 
 | Step | What you'll have when it's done |
 |---|---|
@@ -20,13 +20,13 @@ After step 1, open every new chat in the app's folder and say "Read START-HERE.m
 | 3. Clients | The client list set up your way, still with made-up people |
 | 4. Leads | Your leads board, set up your way |
 | 5. This month | Every client's work, done out of owed, and who's behind |
-| 6. Real clients | Your real clients in it, and your team using it. Not open yet |
+| 6. Real clients | Your real clients in it, and your team using it |
 | Next | A money page only the people you pick can open, and whatever you want after that |
 
 **Your part:** look at what Claude shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
 **Not your part:** code, branches, merging and testing. Claude does those without asking you. If you see a word you don't know, ask what it means.
 
-**What it costs:** your Claude plan, and later your database. Supabase and Cloudflare have free plans to start. Cloudflare asks for a card, even on the free plan.
+**What it costs:** your Claude plan, and later your database. Supabase and Cloudflare have free plans to start. Cloudflare asks for a card or PayPal, even on the free plan.
 **To make your Claude plan last,** use a new chat for each step. If you run out in the middle, start a new chat later and say the same thing. Claude writes down where you are.
 
 ---
@@ -61,7 +61,7 @@ loosen a check to get past an error.
 6. **Is there something they already built,** like a tracker or a dashboard? Ask for its column names, with no real clients in it, and save them in `NOTES.md`. Steps 3 and 5 use them.
 7. **Make the task list.** Put steps 2 to 6 under "Next" in `NOTES.md`, split into small pieces.
 
-**Prove it:** `npm test` ends with `fail 0`. Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
+**Prove it:** `npm test` ends with `fail 0`, and skips nothing (Windows always skips one). Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
 checking line and the merging line. If it doesn't, fix that before step 2.
 
 ## Step 2. Logins and your database
@@ -122,8 +122,12 @@ It's built: plans, each client's month, done out of owed, and ticking work off. 
 
 ## Step 6. Real clients
 
-**Not open yet.** The app's own `AGENTS.md` says when it is. Until then, stay on practice with made-up people, and the team keeps using what it uses now. When it opens: `SETUP.md` step 8, the
-break-ins from step 2 again on the real address, then five clients, then a week, then the rest.
+**Goal:** the team stops using the old tracker, and nothing gets lost on the way.
+
+Start only when steps 2 to 5 are proven on practice. Read them what the database's free plan leaves out (`SETUP.md` step 3) and let them pick a plan. Then `SETUP.md` step 8, which the owner types.
+Do the break-ins from step 2 again on the real address. Then five clients, then a week, then the rest. The old tracker stays as it is until that week is over.
+
+**Prove it:** the five clients match the old tracker, a full copy passes `npm run restore-check`, and an email that isn't on the team can't get in.
 
 ## Next, one piece at a time
 

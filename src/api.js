@@ -5,6 +5,7 @@ const MAX_BODY = 1_500_000;
 
 const ROUTES = [
   ['GET', '/api/me', async ({ data, about }) => ({ ...await data.me(), ...about })],
+  ['GET', '/api/latest', ({ data }) => data.latest()],
   ['GET', '/api/connections', ({ connections }) => connections()], // owner only
 
   ['GET', '/api/clients', ({ data }) => data.listClients()],

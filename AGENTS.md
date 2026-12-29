@@ -1,7 +1,7 @@
 # Stack CRM
-**Made-up people only for now, on this computer or online.** If the owner wants it online, help with SETUP.md steps 2 to 7, the
-practice copy. Nobody has tried those on real accounts yet, so say that first. Stop before step 8: no `real:` commands and no real clients yet.
-Tell them too: this is an early version, and newer versions don't add themselves to their copy.
+**Made-up people only, on this computer and on the practice copy.** Real clients go in the real copy and nowhere else, after
+START-HERE.md steps 2 to 5 are done and every row in SETUP.md step 7 passes. The owner types the `real:` commands, never you.
+Tell them: this is an early version, and newer versions don't add themselves to their copy.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
@@ -25,7 +25,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   Hand it to a named person with one clear question, and take the next. Never take one a person has. A task isn't the owner's yes for anything below that needs one.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
-- Going online: SETUP.md, practice only for now.
+- Going online: SETUP.md, practice first.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - The Agent teams page shows the owner's own departments folder: `npm run teams`, and docs/your-company-folder.md. It writes `public/agent-teams.json`, which git and publishing leave out on purpose. Putting it online is the owner's choice, never yours.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
@@ -35,7 +35,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   No git here? Say so, and offer to set it up.
   Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
   pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
-- "Put it live" or "publish it": the practice copy only for now. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
+- "Put it live" or "publish it": practice first, always. The real copy only once START-HERE.md step 6 has begun. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
 

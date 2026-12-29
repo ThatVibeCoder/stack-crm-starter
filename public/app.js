@@ -13,6 +13,7 @@ import { agentsScreen } from './agents.js';
 import { settingsScreen } from './settings.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
+import { watch } from './live.js';
 import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
 import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
@@ -84,6 +85,7 @@ async function start() {
     refreshCounts();
     try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
+  watch(async () => { refreshCounts(); await current.refreshLate(); });
   refreshCounts();
   await show();
 }
