@@ -1,0 +1,131 @@
+# Start here: build your team's CRM
+
+**If you own the business, read this page only.** The rest is for your Claude.
+
+You're getting one place your team signs in to and sees every client: who looks after them, what's done, what's owed and who's behind.
+You start from a working app, so nobody builds it from nothing. This is the beginning. Get your team in first, then keep adding to it.
+
+**How to start.** Open a new chat in Claude Code (it's in the Claude desktop app too) and paste this:
+
+> Go to https://github.com/ThatVibeCoder/stack-crm-starter and read START-HERE.md. Do step 1 with me, then stop and show me.
+
+After step 1, open every new chat in the app's folder and say "Read START-HERE.md and do the next step."
+
+| Step | What you'll have when it's done |
+|---|---|
+| 1. Set up Claude | Your own copy of the app, open on your computer, and a Claude that checks its own work |
+| 2. Logins and your database | A web address where each person signs in, as owner or staff, with your data in your own Supabase or Neon |
+| 3. Clients | Your client list, set up your way |
+| 4. Leads | Your leads board, set up your way |
+| 5. This month | Every client's work, done out of owed, and who's behind |
+| 6. Real clients | Your team using it |
+| Next | A money page only the people you pick can open, and whatever you want after that |
+
+**Your part:** look at what Claude shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
+**Not your part:** code, branches, merging and testing. Claude does those without asking you. If you see a word you don't know, ask what it means.
+
+**What it costs:** your Claude plan, and later your database. Supabase and Cloudflare have free plans to start. Cloudflare asks for a card, even on the free plan.
+**To make your Claude plan last,** use a new chat for each step. If you run out in the middle, start a new chat later and say the same thing. Claude writes down where you are.
+
+---
+
+# For Claude
+
+The owner is new to code and doesn't want to learn it to use this. Explain things in one plain sentence. When there are accounts to make, give one click at a time.
+These are goals and checks, not a script. You choose how.
+
+**`AGENTS.md` is how you work here.** Read it first, in every chat. It has the checking line and the merging line, and every change goes through both without the
+owner asking. The pictures: [checking line](docs/pictures/checking-line.png), [merging line](docs/pictures/merging-line.png), and
+[software factory](docs/pictures/software-factory.png), which is the whole loop. If a picture and `AGENTS.md` differ, `AGENTS.md` is right.
+
+**At the end of each step:** leave something open for them to look at, say what they should see, say what was checked, who checked it and what wasn't. Write where you are
+in `NOTES.md`. Then stop for their yes. A yes covers one step.
+
+**Keep it cheap.** One builder and one fresh checker is enough. Read what the step needs, and build only what they asked for.
+
+**Never:** put a real client in the app before step 6, or in the code, a test, GitHub or a chat at any time. Never ask them to paste a password or a database address to you. Never
+loosen a check to get past an error.
+
+## Step 1. Set up Claude
+
+**Goal:** their own private copy, running, and a Claude that follows both lines from any folder they work in.
+
+1. **Get the app.** The README has the steps, and what to install first. Put the folder somewhere it will stay, never a temporary one, and put it in their own **private** GitHub repo.
+   GitHub is the backup, like Google Drive for the app's code.
+2. **Run it.** `npm start`, then show them the board as **Olive Owner**, and again as a staff person.
+3. **Fill in `BUSINESS.md`** together, one question at a time.
+4. **Do they work from a company folder too?** Follow `docs/your-company-folder.md` so an agent opened there uses the same two lines. Show them what you'll add, and keep what they have.
+5. **Is there something they already built,** like a tracker or a dashboard? Ask for its column names, with no real clients in it, and save them in `NOTES.md`. Steps 3 and 5 use them.
+6. **Make the task list.** Put steps 2 to 6 under "Next" in `NOTES.md`, split into small pieces.
+
+**Prove it:** `npm test` ends with `fail 0`. Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
+checking line and the merging line. If it doesn't, fix that before step 2.
+
+## Step 2. Logins and your database
+
+**Goal:** a practice copy online, with made-up people, where each person signs in with a code sent to their email, as owner or staff.
+
+The login is already built. It's Cloudflare's, and the database is Supabase or Neon. Don't swap in another login: it's the most sensitive part of the app.
+
+1. **Follow `SETUP.md`, steps 2 to 7.** The owner makes the accounts and types every password and address, in their own Terminal window. Some commands refuse to run for you, on purpose.
+   On Supabase, also turn off **Data API** in the project's settings. The app doesn't use it, and off is one less way in.
+2. **Two levels.** Go through this table with them, and write their answer in `NOTES.md`:
+
+| | Owner | Staff |
+|---|---|---|
+| See and change clients, leads and this month's work | Yes | Yes |
+| See what a lead is worth | Yes | **Yes** |
+| Change plans, import, export, the team list, delete forever | Yes | No |
+
+   **Nothing about money is locked from staff yet.** So leave out what clients pay, and leave a lead's value blank, until there's a money page.
+3. **Try to break in.** Hiding a button isn't a lock: the server has to say no. With a second email signed in as staff, open the owner-only addresses, and send the owner-only requests in
+   `src/api.js` straight to the server, with the header `x-client-board: 1`. Then try signed out, try an email that isn't on the team, and turn a person off while they're signed in. Do it on this
+   computer yourself. On the practice address, give the owner short steps, because the sign-ins are theirs.
+
+**Prove it:** every row of the table in `SETUP.md` step 7, and a fresh checker that tries the same break-ins without seeing your results.
+
+**If a code email never arrives:** check that the person is on the list in Cloudflare, then spam. The sender is `noreply@notify.cloudflare.com`.
+
+## Step 3. Clients
+
+**Goal:** the client list says what this team needs, and no more.
+
+Most of it is there: who looks after each client, their plan and their dates. Compare it with the column names from step 1, name what's missing, and ask which ones they'd really miss. Add only those, one
+at a time. A new field changes the database, so it needs their yes.
+
+**Prove it:** add, change, trash and restore a client. Export a full copy, run `npm run restore-check` on it, and find the new field in there. Publish it to practice, and look at it there as staff.
+
+## Step 4. Leads
+
+**Goal:** the board matches how they sell.
+
+Ask what their stages are called. There's no screen to rename one yet, so different names are a small build. Say so, and build it only on a yes. Don't polish here: step 5 matters more.
+
+**Prove it:** drag a card and refresh. Move a lead to Won, and there's one client, not two.
+
+## Step 5. This month
+
+**Goal:** they look at the page for ten seconds and know who's behind.
+
+It's built: plans, each client's month, done out of owed, and ticking work off. Don't build a second one. How it counts is in `docs/how-its-built.md`.
+
+1. **Put in their plans,** with what each one owes a month, like 5 blogs and 3 Google posts. Only an owner can change plans.
+2. **Make a few made-up clients like theirs:** one on track, one behind, one in the last month, one just started.
+3. **Explain "behind",** and ask if it fits. Red means work is left from an earlier month, or it's the last 7 days of the month and they're behind pace. Before that, being under pace shows in grey.
+4. **Show them how to add tasks without filling in cards.** Ask Claude for a list, open a client, press **Add tasks** and paste it, one on each line. On this computer, `npm run crm` also lets you do it when
+   they say it, like "mark the second blog done for Ada Lark". That command doesn't reach the online copy.
+
+**Prove it:** count one client by hand. Then a fresh checker opens the page with no explanation and says, for each client, who has them, what's done out of owed, and who's behind.
+
+## Step 6. Real clients
+
+**Not open yet.** The app's own `AGENTS.md` says when it is. Until then, stay on practice with made-up people, and the team keeps using what it uses now. When it opens: `SETUP.md` step 8, the
+break-ins from step 2 again on the real address, then five clients, then a week, then the rest.
+
+## Next, one piece at a time
+
+Put these on the task list and let the owner pick the order.
+- **Money.** Its own page, an extra click away, that only the people they pick can open. The server must refuse everyone else, in lists, search, history and exports. Settle who, by name, before you build.
+- **Anything else they ask for.** Say what done looks like, build one piece, and send it through both lines.
+
+**Stop and get a person when** the same step fails three times, something costs money they didn't expect, or you're not sure who can see something. Write down the exact words on the screen, never a password.

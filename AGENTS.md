@@ -7,6 +7,7 @@ A small team's leads and clients. The owner is new to code: use plain words and 
 technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Start here
+- Setting this up for the first time, or the owner says "next step"? START-HERE.md has the steps, in order.
 - BUSINESS.md says whose app this is. Not filled in? Offer to do it, after what they asked for.
 - If BUSINESS.md names someone who merges, or someone else is changing the app too, read docs/working-together.md first.
 - Before a change bigger than a color or a word, read docs/how-its-built.md, docs/changing-the-app.md and NOTES.md
@@ -50,7 +51,7 @@ Do this by yourself, every time, without being asked. The owner never has to kno
 3. **The checking line.** Someone who didn't build it checks that exact commit: the `checker` agent in Claude Code. In Codex, a new
    session told "Read .claude/agents/checker.md and do what it says, for commit" and the commit's id. FIX goes back to step 2, and the new commit gets a
    new check. After three FIXes, stop and tell the owner what was tried and what you'd do instead.
-4. **The merging line.** Only a commit with a PASS joins main, one at a time: `git switch main`, then `git merge --no-ff short-name`. If main moved since the
+4. **The merging line.** The owner asking for the change is the yes to merge it, except for what needs its own yes below. Only a commit with a PASS joins main, one at a time: `git switch main`, then `git merge --no-ff short-name`. If main moved since the
    check, bring main into the branch and check again first. Then run `npm test` on main. If it broke, undo it with `git revert -m 1 <the merge's id>`.
 5. **Tell the owner** what changed, who checked it, what wasn't checked, and whether it's saved, on practice or live.
 

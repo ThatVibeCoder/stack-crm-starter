@@ -1,5 +1,7 @@
 # Stack CRM
 
+**Setting this up for your business? Open [START-HERE.md](START-HERE.md).** It has every step in order, for you and your Claude.
+
 A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
 **This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
