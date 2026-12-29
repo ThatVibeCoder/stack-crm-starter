@@ -292,6 +292,19 @@ test('an end date that has passed, then cleared or moved: the month it cut short
   }
 });
 
+test('no task is added once their last day has passed, because nobody would see it. On the last day it still is', async () => {
+  const { id } = await newClient('2027-01-15');
+  const { month } = await see('2027-01-20', id);
+  await save('2027-01-20', id, { end_date: '2027-01-25' });
+  await (await on('2027-01-25')).addTasks(month.id, { names: ['Goodbye note'] });
+  assert.equal((await see('2027-01-25', id)).month.owed, 4);
+  await assert.rejects((await on('2027-01-26')).addTasks(month.id, { names: ['Too late'] }), { status: 400, message: /last day has passed/ });
+  assert.equal((await rows('SELECT id FROM tasks WHERE month_id = $1', month.id)).length, 4);
+  await save('2027-01-26', id, { end_date: '' });
+  await (await on('2027-01-26')).addTasks(month.id, { names: ['Staying'] });
+  assert.equal((await see('2027-01-26', id)).month.owed, 5);
+});
+
 test('extra tasks never change the pace, but still show, count and carry over', async () => {
   const { id } = await newClient('2027-01-15');
   const { month: m } = await see('2027-02-09', id);
@@ -321,6 +334,24 @@ test('active again before they have a plan: the paused month fills in once they 
   await save('2027-02-19', id, { plan_id: planId });
   const one = await see('2027-02-19', id);
   assert.deepEqual([(await monthsOf(id))[1], one.month.owed, one.state], ['2 2027-02-15 2027-03-14 part', 3, 'part month']);
+});
+
+test('active again with a start date still to come: nothing is owed until that day, and then a full month', async () => {
+  // Later than the paused month, and inside it.
+  for (const [start, before, first] of [['2027-07-10', '2027-07-09', '2027-07-10 2027-08-09'], ['2027-06-20', '2027-06-19', '2027-06-20 2027-07-19']]) {
+    const { id } = await (await on('2027-06-01')).addClient({ name: `Back ${start}`, status: 'Paused', plan_id: (await rows('SELECT id FROM plans'))[0]?.id ?? (await plan()).id, start_date: '2027-06-01' });
+    assert.deepEqual(await monthsOf(id), ['1 2027-06-01 2027-06-30 paused']);
+    await save('2027-06-10', id, { status: 'Active', start_date: start });
+    assert.equal((await rows('SELECT id FROM tasks WHERE client_id = $1', id)).length, 0, start);
+    for (const day of ['2027-06-10', before]) { await open(day); const one = await see(day, id); assert.deepEqual([one.state, one.month], ['not started', null], `${start}, seen on ${day}`); }
+    await open(start);
+    assert.deepEqual([(await monthsOf(id)).at(-1), (await see(start, id)).month.owed], [`1 ${first} full`, 3], start);
+  }
+  // The date was a slip: put back, they are in the month they were in, as a part one.
+  const { id } = await (await on('2027-06-01')).addClient({ name: 'Slip', status: 'Paused', plan_id: (await rows('SELECT id FROM plans'))[0].id, start_date: '2027-06-01' });
+  await save('2027-06-10', id, { status: 'Active', start_date: '2027-07-10' });
+  await save('2027-06-11', id, { start_date: '2027-06-01' });
+  assert.deepEqual([await monthsOf(id), (await see('2027-06-11', id)).month.owed], [['1 2027-06-01 2027-06-30 part'], 3]);
 });
 
 test('pausing where it is still yesterday: a month someone already ticked in, further east, is a part one too', async () => {
@@ -398,6 +429,18 @@ test('plans: the owner makes and changes them, and each value is checked', async
   assert.deepEqual((await data.listPlans()).map((one) => [one.name, one.active, one.items]), [['Growth', 1, [{ name: 'Report', monthly: 2 }]]]);
   const [line] = (await data.listHistory({ type: 'plan', id: p.id })).items;
   assert.deepEqual([line.before.work, line.after.work], ['Blog 2, Report 1', 'Report 2']);
+});
+
+test('a plan is saved when its tasks change but read the same in one line', async () => {
+  const p = await plan('Odd names', [{ name: 'Blog 1, Photo', monthly: 2 }]);
+  const items = [{ name: 'Blog', monthly: 1 }, { name: 'Photo', monthly: 2 }];
+  const { id } = await (await on('2027-01-15')).addClient({ name: 'New Person', plan_id: p.id, start_date: '2027-01-15' });
+  assert.deepEqual((await (await on('2027-01-20')).savePlan(p.id, { version: 1, changes: { items } })).items, items);
+  assert.deepEqual((await (await on('2027-01-20')).listPlans())[0].items, items);
+  await open('2027-02-15');
+  assert.deepEqual((await see('2027-02-15', id)).month.tasks.map((task) => task.name), ['Blog', 'Photo 1', 'Photo 2']);
+  const saved = await (await on('2027-02-16')).savePlan(p.id, { version: 2, changes: { items: items.map(({ name, monthly }) => ({ monthly, name })) } });
+  assert.equal(saved.version, 2, 'the same tasks again change nothing');
 });
 
 test('the history shows a plan and a teammate by name', async () => {
