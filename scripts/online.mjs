@@ -179,7 +179,8 @@ if (job === 'deploy') {
   // Cloudflare keeps the address locked, and only the app can use it. A Supabase one goes in a Hyperdrive instead of a secret.
   const hyperdrive = atSupabase(address) && await setUpHyperdrive(copy, address);
   if (!hyperdrive) cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address });
-  const output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive)] : [])]);
+  const output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]);
+  if (hyperdrive) await hyperdrive.tidy();
   signOut();
   console.log(hideAddresses(output));
   if (otherSignIn()) {

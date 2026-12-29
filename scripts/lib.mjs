@@ -64,7 +64,8 @@ export function neverShow(address) {
   for (const piece of [url.password, url.hostname, url.username, url.pathname.slice(1)]) {
     let plain = piece;
     try { plain = decodeURIComponent(piece); } catch { /* a stray % sign: hide it as it is */ }
-    for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
+    // A password with a quote or a % in it is written differently inside JSON and inside a web address.
+    for (const text of [piece, plain, JSON.stringify(plain).slice(1, -1), encodeURIComponent(plain)]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
   }
 }
 export const neverShowWord = (word) => { if (word) pieces.add(word); };

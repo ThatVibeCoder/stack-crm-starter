@@ -43,6 +43,7 @@ before(async () => {
     if (args[0] === 'whoami') { if (!fs.existsSync(state)) process.exit(1); console.log('{"accounts":[{"id":"account-one","name":"One"}]}'); }
     if (args[0] === 'auth') console.log('{"type":"oauth","token":"publish-only"}');
     if (args[0] === 'logout') fs.rmSync(state, { force: true });
+    if (args[0] === 'deploy' && process.env.FAIL) { console.error('[ERROR] No luck with deploy'); process.exit(1); }
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
   // Cloudflare itself: writes down each question, and answers in the shape its own API pages show.
   writeFileSync(join(folder, 'cloudflare.mjs'), `
@@ -50,7 +51,7 @@ before(async () => {
     import { appendFileSync } from 'node:fs';
     dns.lookup = (host, options, done) => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4));
     const START = 'https://api.cloudflare.com/client/v4/accounts/account-one';
-    const { HAS, REFUSE, CHANGE } = process.env;
+    const { HAS = '[]', REFUSE, CHANGE } = process.env;
     let binds = 0;
     globalThis.fetch = async (url, { method, headers, body } = {}) => {
       if (!String(url).startsWith(START)) return new Response('', { status: 401 });
@@ -58,12 +59,13 @@ before(async () => {
       const said = body && JSON.parse(body);
       appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ method, path, said, signedIn: headers.authorization === 'Bearer publish-only', checks: process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' }) + '\\n');
       const answer = (result) => Response.json({ success: true, errors: [], messages: [], result, ...(Array.isArray(result) && { result_info: { total_count: result.length } }) });
-      if (REFUSE && path.startsWith(REFUSE)) return Response.json({ success: false, errors: [{ code: 2008, message: 'No luck with secret-word at ${HOST} for publish-only' }], messages: [], result: null }, { status: 400 });
-      if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
+      if (REFUSE && path.startsWith(REFUSE)) return Response.json({ success: false, errors: [{ code: 2008, message: 'No luck with secret-word at ${HOST} for publish-only: ' + body + encodeURIComponent(said?.origin?.password ?? '') }], messages: [], result: null }, { status: 400 });
+      if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS !== '[]' ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
       if (path === '/hyperdrive/mtls/bind') return answer({ mtls_certificate_id: said.mtls_certificate_id, binding_status: ++binds < 3 ? 'pending_deployment' : 'active' });
-      if (method === 'GET') return answer(HAS ? [{ id: 'not-ours', name: 'something-else' }, { id: 'the-same-one', name: 'client-board-practice' }] : []);
+      if (method === 'GET') return answer(JSON.parse(HAS));
+      if (method === 'DELETE') return answer(null);
       const { password, ...origin } = said.origin;
-      return answer({ ...said, id: HAS ? 'the-same-one' : 'a-new-one', origin, ...(CHANGE && JSON.parse(CHANGE)) });
+      return answer({ ...said, id: 'a-new-one', origin, ...(CHANGE && JSON.parse(CHANGE)) });
     };`);
 });
 after(async () => { server.close(); await database.close(); rmSync(folder, { recursive: true, force: true }); });
@@ -89,9 +91,10 @@ test('publishing with a Supabase address: the full check on, no remembered answe
   assert.deepEqual([upload.ca, upload.certificates], [true, signer.text], 'the one this database is signed with, not the first on the list');
   assert.equal(questions.filter((one) => one.path === '/hyperdrive/mtls/bind').length, 3, 'it waits until the certificate is ready');
   const made = questions.at(-1);
+  assert.match(made.said.name, /^client-board-practice-\d{14}$/);
   assert.deepEqual([made.method, made.path], ['POST', '/hyperdrive/configs']);
   assert.deepEqual(made.said, {
-    name: 'client-board-practice', caching: { disabled: true }, mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'verify-full' }, origin_connection_limit: 10,
+    name: made.said.name, caching: { disabled: true }, mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'verify-full' }, origin_connection_limit: 5,
     origin: { scheme: 'postgresql', host: HOST, port: server.port, database: 'postgres', user: 'postgres.ref', password: 'secret-word' },
   });
   assert.ok(ran.includes('deploy --env practice --config .tmp/publish-practice.json'), ran.join('\n'));
@@ -101,34 +104,70 @@ test('publishing with a Supabase address: the full check on, no remembered answe
   for (const text of [output, ran.join('\n'), settings]) assert.doesNotMatch(text, /secret-word|publish-only|pooler\.supabase/);
 });
 
-test('publishing again uses the same certificate and the same Hyperdrive', async () => {
-  const { status, output, questions } = await publish({ HAS: '1' });
+// Hyperdrives already in the account: an id, a name, and where it leads if not to this shop's database.
+const origin = () => ({ scheme: 'postgresql', host: HOST, port: server.port, database: 'postgres', user: 'postgres.ref' });
+const there = (...ones) => JSON.stringify(ones.map(([id, name, elsewhere]) => ({ id, name, origin: { ...origin(), ...elsewhere } })));
+const changes = (questions) => questions.filter((one) => one.method !== 'GET' && one.path.startsWith('/hyperdrive/configs')).map((one) => `${one.method} ${one.path}`);
+const OLDER = ['older', 'client-board-practice-20260101000000'];
+const LAST = ['last', 'client-board-practice-20260202000000'];
+
+test("publishing again makes a new Hyperdrive, and never changes one that's there", async () => {
+  const HAS = there(OLDER, LAST, ['by-hand', 'client-board-practice', { user: 'postgres.other' }], ['another-app', 'client-board-practice-two-20260101000000', { user: 'postgres.other' }]);
+  const { status, output, questions } = await publish({ HAS });
   assert.equal(status, 0, output);
-  assert.ok(!questions.some((one) => one.method === 'POST' && one.path === '/mtls_certificates'));
-  assert.deepEqual([questions.at(-1).method, questions.at(-1).path], ['PUT', '/hyperdrive/configs/the-same-one']);
+  assert.ok(!questions.some((one) => one.method === 'POST' && one.path === '/mtls_certificates'), 'the certificate is only uploaded once');
+  assert.deepEqual(changes(questions), ['POST /hyperdrive/configs', 'DELETE /hyperdrive/configs/older'], 'the last one stays, for a way back');
+  rmSync(asked);
+  const failed = await publish({ HAS, FAIL: '1' });
+  assert.equal(failed.status, 1);
+  assert.deepEqual(changes(failed.questions), ['POST /hyperdrive/configs'], 'nothing goes until the new one is in use');
 });
 
-test("another app in the same Cloudflare account keeps its own Hyperdrive, and the computer's settings can't turn the check on Cloudflare off", async () => {
+test("a name that's taken by an app with another database stops it, before anything is changed", async () => {
+  for (const elsewhere of [{ user: 'postgres.other' }, { host: 'aws-1-made-up.pooler.supabase.com' }, { port: 1 }, { database: 'other' }]) {
+    rmSync(asked, { force: true });
+    const { status, output, questions, commands: ran } = await publish({ HAS: there(['taken', LAST[1], elsewhere]) });
+    assert.equal(status, 1, JSON.stringify(elsewhere));
+    assert.match(output, /Nothing was changed or published\..*client-board-practice is already used by an app with a different database/);
+    assert.ok(questions.length && questions.every((one) => one.method === 'GET'), 'it only looked');
+    assert.ok(!ran.some((line) => /^(deploy|secret)/.test(line)), 'not published');
+  }
+});
+
+test("an app with its own name is fine beside it, and the computer's settings can't turn the check on Cloudflare off", async () => {
   const file = join(folder, 'wrangler.jsonc');
   const was = readFileSync(file, 'utf8');
   try {
     writeFileSync(file, was.replace('"client-board-practice"', '"second-shop-practice"'));
-    const { status, output, questions } = await publish({ HAS: '1', NODE_TLS_REJECT_UNAUTHORIZED: '0' });
+    const { status, output, questions } = await publish({ HAS: there([...OLDER, { user: 'postgres.other' }], [...LAST, { user: 'postgres.other' }]), NODE_TLS_REJECT_UNAUTHORIZED: '0' });
     assert.equal(status, 0, output);
-    assert.deepEqual([questions.at(-1).method, questions.at(-1).path, questions.at(-1).said.name], ['POST', '/hyperdrive/configs', 'second-shop-practice']);
+    assert.deepEqual(changes(questions), ['POST /hyperdrive/configs']);
+    assert.match(questions.at(-1).said.name, /^second-shop-practice-\d{14}$/);
     assert.ok(questions.every((one) => one.checks));
   } finally { writeFileSync(file, was); }
 });
 
-test('if Cloudflare refuses, or saves something weaker, nothing is published and nothing secret is shown', async () => {
-  const weaker = [{ caching: { disabled: false } }, { caching: {} }, { mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'require' } }, { mtls: {} }];
-  for (const env of [{ REFUSE: '/mtls_certificates' }, { REFUSE: '/hyperdrive/mtls' }, { REFUSE: '/hyperdrive/configs' }, ...weaker.map((one) => ({ CHANGE: JSON.stringify(one) }))]) {
-    rmSync(commands, { force: true });
-    const { status, output, commands: ran } = await publish(env);
+test('if Cloudflare refuses, or saves something else, nothing is published and nothing secret is shown', async () => {
+  const wrong = [{ caching: { disabled: false } }, { caching: {} }, { mtls: { ca_certificate_id: CERTIFICATE, sslmode: 'require' } }, { mtls: {} }, { origin: { ...origin(), user: 'postgres.other' } }, { id: null }];
+  for (const env of [{ REFUSE: '/mtls_certificates' }, { REFUSE: '/hyperdrive/mtls' }, { REFUSE: '/hyperdrive/configs' }, ...wrong.map((one) => ({ CHANGE: JSON.stringify(one) }))]) {
+    for (const file of [asked, commands]) rmSync(file, { force: true });
+    const { status, output, questions, commands: ran } = await publish(env);
     assert.equal(status, 1, JSON.stringify(env));
-    assert.match(output, env.REFUSE ? /It said: No luck/ : /didn't save the Hyperdrive the way it was asked to/);
+    assert.match(output, env.REFUSE ? /It said: No luck/ : /didn't save the new Hyperdrive.*Nothing was published, and an app that's already online wasn't changed/);
+    if (env.CHANGE) assert.deepEqual(changes(questions), ['POST /hyperdrive/configs', ...(env.CHANGE.includes('null') ? [] : ['DELETE /hyperdrive/configs/a-new-one'])], 'the wrong one is taken away again');
     assert.ok(!ran.some((line) => line.startsWith('deploy')), 'not published');
     for (const text of [output, readFileSync(join(folder, '.tmp', 'last-error.txt'), 'utf8')]) assert.doesNotMatch(text, /secret-word|publish-only|pooler\.supabase/);
+  }
+});
+
+test('a password with odd characters is hidden too, however it is written', async () => {
+  const password = `q"uo\\te%'`;
+  const { status, output } = await publish({ REFUSE: '/hyperdrive/configs' }, `postgresql://postgres.ref:${encodeURIComponent(password)}@${HOST}:${server.port}/postgres`);
+  assert.equal(status, 1);
+  assert.match(output, /It said: No luck/);
+  for (const text of [output, readFileSync(join(folder, '.tmp', 'last-error.txt'), 'utf8')]) {
+    for (const form of [password, JSON.stringify(password).slice(1, -1), encodeURIComponent(password)]) assert.ok(!text.includes(form), form);
+    assert.doesNotMatch(text, /q"uo|q\\"uo|q%22uo|te%/);
   }
 });
 
@@ -154,6 +193,8 @@ test("only Cloudflare's own door skips our lock, never an address that looks lik
   const door = 'postgresql://a:b@made-up.hyperdrive.local:5432/x?sslmode=disable';
   assert.equal(connectionSettings({ connectionString: door }).ssl, false);
   assert.deepEqual(connectionSettings(door).ssl, { rejectUnauthorized: true });
+  const looksLikeOne = connectionSettings({ connectionString: 'postgresql://a:b@db.example.com/x?sslmode=disable' });
+  assert.deepEqual(looksLikeOne.ssl, { rejectUnauthorized: true }, 'a door that leads somewhere else still gets the lock');
   for (const bad of [{}, null, { connectionString: '' }]) assert.throws(() => connectionSettings(bad), /not set up/);
 });
 
