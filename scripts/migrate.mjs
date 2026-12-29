@@ -102,7 +102,7 @@ function badPart(table, brackets) {
 // Does this rule say the same on every day and every server? Then a row that was fine once can always go back in. It may only
 // compare fields of its own table with each other or with fixed values. More and less are for numbers, because servers sort words differently.
 function isSteady(rule, kinds) {
-  if (!oneBracket(rule) || /[^\w\s'().,<>=!-]/.test(rule) || /\b(?!(?:AND|OR|NOT|IN)\b)[a-z_]\w* ?\(/i.test(rule)) return false;
+  if (!oneBracket(rule) || /[^\w\s'().,<>=!-]/.test(rule) || /\b(?!(?:AND|OR|NOT|IN)\b)[a-z_]\w* ?\(/i.test(rule) || /\b(?!(?:AND|OR|NOT|LIKE|BETWEEN)\b)[a-z_]\w* ?'/i.test(rule)) return false;
   const names = rule.replace(/'\d+'/g, ' ').match(/\b[a-z_]\w*/gi)?.map((word) => word.toLowerCase()).filter((word) => !/^(and|or|not|in|is|null|true|false|between|like)$/.test(word)) ?? [];
   const order = /[<>]/.test(rule.replace(/<>/g, '')) || /\bBETWEEN\b/i.test(rule);
   const may = whole(`(?:${NUMBERS}${order ? '' : `|${WORDS}|BOOLEAN`})`);
@@ -121,7 +121,7 @@ export function refused(sql, also = []) {
   for (const { plain, words } of statements) {
     if (ONLY_ADDS.some((allowed) => allowed.test(plain)) || named.includes(words)) continue;
     const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
-    if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b/i.test(plain) ? advice(plain) : undefined };
+    if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b|^CREATE UNIQUE INDEX\b/i.test(plain) ? advice(plain) : undefined };
     const part = badPart(table, brackets);
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
@@ -131,6 +131,7 @@ export function refused(sql, also = []) {
 // What to write instead. It only helps: what is allowed is decided above.
 const INSTEAD = [
   [/^INSERT\b/i, 'These rows would be made a second time when a full copy is loaded. Let the app add them.'],
+  [/^ALTER TABLE \w+ ADD (?!COLUMN\b|CONSTRAINT\b)/i, 'Write ADD COLUMN, not only ADD.'],
   [/, without /i, 'Each table needs that field, as the app\'s own tables have.'],
   [/^id /i, 'Write "id TEXT PRIMARY KEY", and let the app fill it in with crypto.randomUUID(), as it does for clients.'],
   [/^account_id /i, `Write "${NEEDS[1]}". Without that, a full copy can leave rows out.`],
@@ -138,9 +139,10 @@ const INSTEAD = [
   [/SERIAL\b|\bIDENTITY\b/i, 'A number that counts by itself starts again after a restore. Use INTEGER, and let the app fill in the next number.'],
   [/\bGENERATED\b/i, 'Leave that field out, and let the app work it out when it shows it.'],
   [/\bNOT VALID\b/i, 'Leave the rule out, and let the app check it, in src/fields.js.'],
+  [/\bDEFAULT CURRENT_TIMESTAMP\b/i, 'In a new table, write DEFAULT now(). On a table that is there already, leave it out and let the app fill in the time.'],
   [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE or ON DELETE SET NULL after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
   [/\bCHECK\b/i, 'Only a new table can have CHECK, and it only compares that table\'s fields with each other or with fixed values: more and less for numbers, = and IN for words too. Let the app check the rest, in src/fields.js.'],
-  [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table that is there already, it has to be named in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason.'],
+  [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table that is there already, it can only name fields, and has to be in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason.'],
   [/./, 'A field can be TEXT, INTEGER, BIGINT, NUMERIC(12, 2), BOOLEAN, DATE, TIMESTAMPTZ, JSONB or TEXT[]. The rest of the list is TYPE in scripts/migrate.mjs. One added to a table that is there already needs a fixed DEFAULT to be NOT NULL.'],
 ];
 // A link that is fine once it says what happens on delete: the same line, with that in it.

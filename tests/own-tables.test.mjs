@@ -32,6 +32,10 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
     // A link has to say what happens on delete, or a client with such a row can't be deleted forever.
     [table('client_id TEXT REFERENCES clients (id)'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE".*ON DELETE SET NULL"/],
     [table("client_id TEXT DEFAULT 'x' REFERENCES clients ON UPDATE CASCADE ON DELETE RESTRICT UNIQUE"), /^Write "client_id TEXT DEFAULT 'x' REFERENCES clients \(id\) ON DELETE CASCADE UNIQUE"/],
+    [table('client_id TEXT REFERENCES clients ON DELETE CASCADE'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE"/],
+    [table('made_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP'), /DEFAULT now\(\)/],
+    ['ALTER TABLE clients ADD own_x TEXT', /^Write ADD COLUMN/],
+    ['CREATE UNIQUE INDEX own_one ON leads (email)', /OWN_ALSO_ALLOWED/],
     [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id)'), /^Write "FOREIGN KEY \(client_id, account_id\) REFERENCES clients \(id, account_id\) ON DELETE CASCADE"/],
     [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/], // it would empty account_id too
     [table('client_id TEXT NOT NULL REFERENCES clients (id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/],
@@ -39,6 +43,7 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
     [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, CHECK (client_id IS NOT NULL)'), /Let the app check the rest/],
     [table('day DATE CHECK (day >= CURRENT_DATE)'), /Let the app check the rest/],
     [table("day DATE CHECK (day >= 'today')"), /Let the app check the rest/], // "today" is another day when it is loaded back in
+    [table("date INTEGER, CHECK (date 'today' < date '2027-01-01')"), /Let the app check the rest/],
     [table('day TIMESTAMPTZ, CHECK (day <= now())'), /Let the app check the rest/],
     [table("name TEXT CHECK (name > 'a')"), /numbers/], // servers sort words differently
     [table("name TEXT CHECK (lower(name) = name)"), /Let the app check the rest/],

@@ -17,7 +17,7 @@ const PARSERS = { [BOOL]: (text) => text === 't', [INT2]: Number, [INT4]: Number
 // full copy has them exactly, and they go back in as they are.
 const types = { getTypeParser: (id, format) => (format === 'binary' ? pg.types.getTypeParser(id, format) : PARSERS[id] ?? ((text) => text)) };
 // The same words on every server, wherever it is.
-export const SAME_WORDS = "SET LOCAL TimeZone = 'UTC'; SET LOCAL DateStyle = 'ISO, YMD'; SET LOCAL IntervalStyle = 'postgres'; SET LOCAL extra_float_digits = 1";
+export const SAME_WORDS = "SET LOCAL TimeZone = 'UTC'; SET LOCAL DateStyle = 'ISO, YMD'; SET LOCAL IntervalStyle = 'postgres'; SET LOCAL extra_float_digits = 1; SET LOCAL bytea_output = 'hex'";
 
 export function connectionSettings(address) {
   let url;

@@ -90,19 +90,19 @@ test('very big numbers in the owner\'s own fields come back exactly', async () =
 });
 
 test('dates, times, JSON and lists in the owner\'s own fields come back exactly, wherever the server is', async () => {
-  const fields = ['own_zz_at TIMESTAMPTZ', 'own_zz_seen TIMESTAMP', 'own_zz_day DATE', 'own_zz_wait INTERVAL', 'own_zz_more JSONB', 'own_zz_tags TEXT[]'].map((field) => `ALTER TABLE clients ADD COLUMN ${field}`);
+  const fields = ['own_zz_at TIMESTAMPTZ', 'own_zz_seen TIMESTAMP', 'own_zz_day DATE', 'own_zz_wait INTERVAL', 'own_zz_more JSONB', 'own_zz_tags TEXT[]', 'own_zz_file BYTEA', 'own_zz_size DOUBLE PRECISION'].map((field) => `ALTER TABLE clients ADD COLUMN ${field}`);
   const own = { '9998_own_zz_a.sql': fields.join('; ') };
   const mine = await openApp();
   try {
     await runOwn(mine.db, own);
     await mine.db.query(`UPDATE clients SET own_zz_at = '2026-12-28 19:00:00.123456-05', own_zz_seen = '2026-12-28 19:00:00.123456', own_zz_day = '2026-12-28', own_zz_wait = '1 day 02:03:04',
-      own_zz_more = '{"by": "O''Brien", "ad": 120210000000000123}', own_zz_tags = ARRAY['a, b', 'say "hi"', NULL] WHERE id <> 'client-1'`);
+      own_zz_more = '{"by": "O''Brien", "ad": 120210000000000123}', own_zz_file = '\\x00ff27', own_zz_size = 0.30000000000000004, own_zz_tags = ARRAY['a, b', 'say "hi"', NULL] WHERE id <> 'client-1'`);
     const copy = (await mine.owner.post('/export', {})).body;
     const folder = appCopy(own);
     const { status, output, sql } = restoreCheck(folder, copy);
     assert.equal(status, 0, output);
     // The same from a server that is set to another place and writes its dates another way.
-    await mine.db.query("SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'");
+    await mine.db.query("SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'; SET bytea_output = 'escape'; SET extra_float_digits = 0");
     const elsewhere = (await mine.owner.post('/export', {})).body;
     assert.deepEqual(elsewhere.tables.clients, copy.tables.clients);
     assert.equal(copy.tables.clients.find((row) => row.id === 'client-2').own_zz_at, '2026-12-29 00:00:00.123456+00');
@@ -110,7 +110,7 @@ test('dates, times, JSON and lists in the owner\'s own fields come back exactly,
     try {
       await runOwn(other.db, own);
       await other.db.query(sql);
-      const inWords = async (db) => { await db.query("SET TimeZone = 'UTC'; SET DateStyle = 'ISO'"); return (await db.query('SELECT row_to_json(clients)::text AS words FROM clients ORDER BY id')).rows; };
+      const inWords = async (db) => { await db.query("SET TimeZone = 'UTC'; SET DateStyle = 'ISO'; SET bytea_output = 'hex'; SET extra_float_digits = 1"); return (await db.query('SELECT row_to_json(clients)::text AS words FROM clients ORDER BY id')).rows; };
       assert.deepEqual(await inWords(other.db), await inWords(mine.db));
     } finally { await other.close(); }
   } finally { await mine.close(); }
