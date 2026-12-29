@@ -1,7 +1,7 @@
 // One client's page: what's next, their details, their leads and their history.
-import { ask, button, catchUpAfterSave, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { get, getFresh, patch } from './server.js';
-import { openRecord } from './form.js';
+import { ask, button, catchUpAfterSave, closeDialog, current, day, el, handsOff, heading, keepFocus, keepKeyboard, money, toast, today } from './ui.js';
+import { get, getFresh, isSaving, newestOf, patch } from './server.js';
+import { openRecord, sayIfInTrash, whenSaved } from './form.js';
 import { historyList } from './history.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
@@ -35,9 +35,12 @@ export async function reload() {
   if (!client || !older) return;
   // Something changed, so the history has a new line. Swap it in once it has loaded.
   const turn = ++pastAsked;
-  const fresh = theirHistory(Math.max(50, older.querySelectorAll('li').length));
-  const loaded = await fresh.loaded;
-  if (box !== main || !past || turn < pastShown) return;
+  let fresh, loaded;
+  do { // again if they asked for older lines while this was loading, or the press would be undone
+    fresh = theirHistory(past.wanted);
+    loaded = await fresh.loaded;
+    if (box !== main || !past || turn < pastShown) return;
+  } while (loaded && past.wanted > fresh.wanted);
   if (!loaded) { drawn = ''; return; } // keep the one on screen, and try again next time
   pastShown = turn;
   const before = past;
@@ -62,8 +65,19 @@ const editLead = (lead, only = {}, which = id) => openRecord('leads', leads.find
   if (saved) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, draw); }
   return again();
 } });
-const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}` });
-const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
+const planStep = (lead) => editLead(lead, { just: ['next_step', 'next_step_date'], title: `Next step for ${lead.name}`, say: (saved, before) => {
+  if (!saved.next_step && !saved.next_step_date) return before.next_step || before.next_step_date ? 'The step was taken off.' : 'Nothing was planned, because both boxes were empty.';
+  return stageOf(saved).kind === 'lost' ? `Saved, but ${saved.name} is in ${stageOf(saved).name} now, so the step doesn't show here.` : 'Saved.';
+} });
+const finish = (lead) => {
+  const check = (latest) => {
+    if (latest.next_step || latest.next_step_date) askDone(latest);
+    else { closeDialog(); toast('That step is already off this page.'); }
+  };
+  if (isSaving(lead.id)) whenSaved('leads', lead, check);
+  else if (!sayIfInTrash(newestOf(lead))) check(newestOf(lead));
+};
+const askDone = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" comes off this page. The history keeps it.`, 'Mark as done', async (close) => {
   let saved;
   // Uses the version they were looking at, so it can never finish a newer step they haven't seen.
   const clear = (version) => patch(`/leads/${lead.id}`, { version, changes: { next_step: '', next_step_date: '' } });
@@ -79,7 +93,7 @@ const finish = (lead, which = id) => ask('Is this done?', `"${stepName(lead)}" c
   if (here(which)) {
     leads = leads.map((other) => (other.id === saved.id ? saved : other));
     keepFocus(main, draw);
-    if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true }); // the button they pressed is gone
+    keepKeyboard();
   }
   await catchUpAfterSave(here(which) ? again : current.refresh);
 }, { look: 'main' });
@@ -151,7 +165,7 @@ function website(text) {
 
 function theirLeads() {
   if (!leads.length) return nothing('No leads yet. A lead shows here once it is won.');
-  const order = (lead) => me.stages.indexOf(lead.stage);
+  const order = (lead) => stageOf(lead).position;
   return el('div', { class: 'their-leads' }, [...leads].sort((a, b) => order(a) - order(b) || a.position - b.position).map((lead) => {
     const { name, color } = stageOf(lead);
     return el('button', { type: 'button', 'data-id': lead.id, onclick: () => editLead(lead) },

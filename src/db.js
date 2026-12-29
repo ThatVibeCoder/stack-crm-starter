@@ -4,8 +4,10 @@
 // Made for any Postgres. Tested so far: the one on this computer, and an ordinary Postgres 18 server. Not yet: Neon, Supabase, AWS. Only data.js and the scripts use this file.
 import pg from 'pg';
 import { Refusal } from './refusal.js';
+import { SUPABASE_CERTIFICATES } from './supabase-certificates.js';
 
 const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'];
+const AT_SUPABASE = /\.supabase\.(co|com)$/i;
 // Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number. An owner's own field can
 // hold one that doesn't, like an 18-digit ad number. That one stays text, because as a number its last digits would change.
 const { BOOL, INT2, INT4, INT8, NUMERIC, FLOAT4, FLOAT8 } = pg.types.builtins;
@@ -28,7 +30,8 @@ export function connectionSettings(address) {
     host: hostname, port: Number(port) || 5432, user: decodeURIComponent(username), password: decodeURIComponent(password),
     database: decodeURIComponent(pathname.slice(1)) || 'postgres',
     // Across the internet the connection is always locked and the server's certificate checked, whatever the address says.
-    ssl: !ON_THIS_COMPUTER.includes(hostname),
+    // rejectUnauthorized is said out loud because a setting on the computer (NODE_TLS_REJECT_UNAUTHORIZED) could turn the check off.
+    ssl: !ON_THIS_COMPUTER.includes(hostname) && { rejectUnauthorized: true, ...(AT_SUPABASE.test(hostname) && { ca: SUPABASE_CERTIFICATES }) },
     connectionTimeoutMillis: 10_000,
     types,
   };
@@ -86,6 +89,7 @@ function couldNotConnect(error) {
   if (/^28/.test(error.code)) return new Refusal(503, "The database didn't accept the name or password in its address. Copy the whole address again.");
   if (error.code === '3D000') return new Refusal(503, 'The database server answered, but it has no database with the name in the address. Copy the whole address again.');
   if (error.code === 'ENOTFOUND') return new Refusal(503, "The database couldn't be found. Check the internet, and that the whole address was copied.");
+  if (/CERT|UNABLE_TO_VERIFY/.test(error.code)) return new Refusal(503, "The database couldn't prove it's the right one, so we didn't connect and sent it nothing. Check that the whole address was copied, and that this app is up to date.");
   return new Refusal(503, "The database couldn't be reached just now. Nothing was saved. Try again in a minute.");
 }
 

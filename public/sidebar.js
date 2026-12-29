@@ -1,4 +1,4 @@
-// The menu down the side. On a phone it slides in from the menu button.
+// The menu down the side. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { el } from './ui.js';
 import { get } from './server.js';
 import { icon } from './icons.js';
@@ -8,6 +8,7 @@ const COPIES = { local: 'On this computer', practice: 'Practice copy' };
 const phone = matchMedia('(max-width: 760px)');
 const side = document.getElementById('side');
 const topBar = document.getElementById('top');
+const bar = document.getElementById('bar');
 const main = document.getElementById('main');
 let counts = {};
 let asked = 0;
@@ -26,6 +27,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       closeMenu(main);
     },
   }, !view && icon(name), el('span', {}, label), el('b', {}));
+  const quick = (name) => el('a', { href: address(name, ''), onclick: (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onSame(name, address(name, '') === location.hash); } }, icon(name), el('span', {}, screens[name].label));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
   const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name]).map(([view, { label }]) => link(name, view, label)));
 
@@ -56,8 +58,8 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
-      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account}. ${copy}` : me.account }, letter(me.account)),
-      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account), copy && el('span', { class: 'copy' }, copy)), fold),
+      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account.name}. ${copy}` : me.account.name }, letter(me.account.name)),
+      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
     el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
@@ -69,8 +71,8 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
-    el('span', { class: 'names' }, el('strong', {}, me.account), copy && el('span', { class: 'copy' }, copy)),
-    el('button', { type: 'button', 'aria-label': 'Find anyone', onclick: onFind }, icon('find')));
+    el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
+  bar.replaceChildren(quick('leads'), quick('clients'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.
   setFolded((remembered() ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
@@ -84,7 +86,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
 function openMenu() {
   document.body.classList.add('menu-open');
-  main.inert = true; topBar.inert = true;
+  for (const behind of [main, topBar, bar]) behind.inert = true;
   document.getElementById('open-menu').setAttribute('aria-expanded', 'true');
   side.querySelector('.find').focus();
 }
@@ -92,14 +94,14 @@ function openMenu() {
 export function closeMenu(focusOn = document.getElementById('open-menu')) {
   if (!document.body.classList.contains('menu-open')) return;
   document.body.classList.remove('menu-open');
-  main.inert = false; topBar.inert = false;
+  for (const behind of [main, topBar, bar]) behind.inert = false;
   document.getElementById('open-menu').setAttribute('aria-expanded', 'false');
   focusOn?.focus({ preventScroll: true });
 }
 
 export function markPlace(name, view, parent = name) {
   const here = address(name, view);
-  for (const link of side.querySelectorAll('nav a')) {
+  for (const link of [...side.querySelectorAll('nav a'), ...bar.querySelectorAll('a')]) {
     const href = link.getAttribute('href');
     // Inside a shortcut, its parent is marked too. When the menu is folded, that is the only one showing.
     if (href === here) link.setAttribute('aria-current', 'page');

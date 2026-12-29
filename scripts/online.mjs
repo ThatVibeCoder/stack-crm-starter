@@ -27,6 +27,7 @@ import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sig
 import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '1'; // always check that a server is who it says it is, whatever this computer's settings say
 
 const [copy, job, ...rest] = process.argv.slice(2);
 const YES = 'yes, change the real one';

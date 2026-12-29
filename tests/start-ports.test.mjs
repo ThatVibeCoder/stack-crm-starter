@@ -22,7 +22,7 @@ test('several ports in a row turn out to be taken: it keeps trying, and stops in
     if (process.env.BROKEN) { console.error('[ERROR] Something else is wrong.'); process.exit(3); }
     if (port !== process.env.OPENS_ON) { console.error('[ERROR] Address already in use (127.0.0.1:' + port + '). Please check that you are not already running a server on this address.'); process.exit(1); }
     require('node:http').createServer((_, response) => response.setHeader('x-started-as', word).end()).listen(port, '127.0.0.1');`);
-  const first = 20_000 + ((process.pid * 41) % 19_000);
+  const first = 20_000 + ((process.pid * 41) % 12_000);
   const log = join(folder, 'tried.txt');
   const run = async (env) => {
     rmSync(log, { force: true });

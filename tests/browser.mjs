@@ -1,28 +1,65 @@
 // Starts the app with a fresh database and opens it in the Chrome or Edge on this computer, for the screen tests.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
+import { startDatabase } from '../scripts/local-database.mjs';
+import { migrate } from '../scripts/migrate.mjs';
 
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
 // Processes started together get neighboring numbers, so spread them out: the app may also move over by one.
-const PORT = 20_000 + ((process.pid * 37) % 19_000);
+// It stays under 32,768, where Linux starts handing out ports to any program that asks.
+export const PORT = 20_000 + ((process.pid * 37) % 12_000);
 export let base, browser;
 export let otherPort; // where the other app is, with portTaken
 let server, otherApp;
-for (const channel of ['chrome', 'msedge']) browser ??= await chromium.launch({ channel, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).catch(() => undefined);
+// Now and then macOS leaves a new Chrome stuck before its first window. That isn't our app, so try one fresh Chrome, and say so.
+let stuckOne = false; // a stuck Chrome that was left behind
+browser = await freshBrowser() ?? await freshBrowser();
+if (browser === null) { console.error('The browser got stuck twice before its first window, so this file was not checked. Run it again.'); process.exit(1); }
 export const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
 const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
+
+// A browser that has opened a window, null if it got stuck, or undefined if there is none on this computer.
+// Only a missing browser may skip these tests. If one is installed but won't start, that is a failure.
+async function freshBrowser() {
+  for (const channel of ['chrome', 'msedge']) {
+    const starting = chromium.launch({ channel, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false });
+    try {
+      const started = await inTime(starting, 20_000);
+      if (started && await inTime(started.newContext().then(async (context) => { await context.newPage(); await context.close(); return true; }), 10_000)) return started;
+    } catch (error) {
+      if (/distribution '[\w-]+' is not found/.test(error.message)) continue;
+      throw error;
+    }
+    console.error('The browser got stuck before its first window.');
+    stuckOne = true;
+    return null;
+  }
+}
+// What the promise gives, or null if it takes longer than this.
+function inTime(promise, ms) {
+  let timer;
+  promise.catch(() => {}); // it may still fail after we stopped waiting
+  return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms, null); })]).finally(() => clearTimeout(timer));
+}
 
 // When the test runner's time limit stops this file, stop at once. Playwright's own way waits for Chrome, which may be the thing that is stuck.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGTERM'); process.exit(1); });
 
-export async function startApp({ portTaken = false } = {}) {
+// `sql` changes the made-up data before the app first opens, for what no screen can do yet, such as renaming a stage.
+export async function startApp({ portTaken = false, sql } = {}) {
   if (skip) return;
+  if (sql) {
+    const { db, close } = await startDatabase({ folder: join(folder, 'data') });
+    await migrate(db, 'local');
+    for (const step of [readFileSync(`${ROOT}scripts/made-up-data.sql`, 'utf8'), ...sql]) await db.query(step);
+    await close();
+  }
   if (portTaken) { // another app has the port, listening on every address. Port 0: one nobody else has, so it is surely ours.
     otherApp = createServer((_, response) => response.end('another app'));
     await new Promise((resolve, reject) => otherApp.once('error', reject).listen(0, '::', resolve));
@@ -47,7 +84,7 @@ const within = (what, promise) => {
 };
 export async function stopApp() {
   const late = [];
-  if (browser) late.push(await within('the browser', browser.close()));
+  if (browser && await within('the browser', browser.close()) === 'late') stuckOne = true; // not our app, so not a failure
   otherApp?.close();
   if (server) {
     server.kill('SIGTERM');
@@ -57,8 +94,14 @@ export async function stopApp() {
     for (let tries = 0; tries < 50 && !engine; tries++) { await new Promise((resolve) => setTimeout(resolve, 100)); engine = await portIsFree(new URL(base).port); }
     if (!engine) { console.error('Cleaning up: the app\'s engine was still running 5 seconds later.'); late.push('late'); }
   }
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  // Windows can hold a file for a moment after the app has stopped. Still held after 10 seconds is a failure.
+  for (let tries = 50; ; tries -= 1) {
+    try { rmSync(folder, { recursive: true, force: true }); break; } catch (error) { if (!tries) throw error; }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   if (late.includes('late')) { process.exitCode = 1; setTimeout(() => process.exit(1), 1000).unref(); }
+  // A stuck browser would keep this file open forever. Leaving ends it, and by now the tests have their answers and the cleanup is done.
+  else if (stuckOne) setTimeout(() => process.exit(), 3000).unref();
 }
 
 // Chrome sometimes never answers when asked for a new window, and that wait has no limit of its own.

@@ -1,4 +1,6 @@
 // Talks to the server. Every failure becomes one plain sentence.
+import { current } from './ui.js';
+
 export class ServerError extends Error {
   constructor(message, status, details = {}) {
     super(message);
@@ -8,46 +10,55 @@ export class ServerError extends Error {
   }
 }
 
-// STAND-IN, until the screens use stage ids themselves. The server speaks in ids ({ stage_id }, and stages with a kind);
-// these screens still speak in names. This translates both ways, so no other screen file had to change.
-let stages = [];
-const withName = (record) => (record?.stage_id ? { ...record, stage: stages.find((stage) => stage.id === record.stage_id)?.name } : record);
-function toNames(path, data) {
-  if (path === '/me' && data?.stages) { stages = data.stages; return { ...data, account: data.account.name, stages: stages.map((stage) => stage.name) }; }
-  if (Array.isArray(data)) return data.map(withName);
-  if (data?.items) return { ...data, items: data.items.map(withName) };
-  return data?.current ? { ...data, current: withName(data.current) } : withName(data);
-}
-function toIds(body) {
-  if (body?.changes) return { ...body, changes: toIds(body.changes) };
-  if (!body?.stage) return body;
-  const { stage: name, ...rest } = body;
-  return { ...rest, stage_id: stages.find((stage) => stage.name === name)?.id };
-}
-
-// Saves on their way right now, and how many have started or finished so far.
-const sending = new Set();
+// Saves on their way right now, each with its address, and how many have started or finished so far.
+const sending = new Map();
 let changes = 0;
 
 export function ask(method, path, body) {
   const answer = send(method, path, body);
   if (method === 'GET') return answer;
   changes++;
-  sending.add(answer);
+  sending.set(answer, path);
   const done = () => { sending.delete(answer); changes++; };
   answer.then(done, done);
   return answer;
 }
+export const changesSoFar = () => changes;
+
+// Our own saves of one lead or client that are still on their way.
+const savesOf = (id) => [...sending].filter(([, path]) => path.split('/').includes(id)).map(([answer]) => answer);
+export const isSaving = (id) => savesOf(id).length > 0;
+export async function saved(id) { while (isSaving(id)) await Promise.allSettled(savesOf(id)); }
+
+// The newest copy each of our own saves brought back. Until its list arrives, a screen can still hold the one from before,
+// and using that would blame "someone else" for what this person just did. A change by someone else is never in here, so it is still caught.
+const ours = new Map();
+export const newestOf = (record) => { const mine = ours.get(record.id); return mine?.version > record.version ? mine : record; };
 
 // A list that was asked for before a save, but arrives after it, shows the old details, and the save looks lost.
-// So if anything was saved in the meantime, ask again.
+// So wait a moment for saves on their way, and if anything was saved in the meantime, ask again.
+// A slow save must not hold up the screen, though: after 2 seconds show what there is, and refresh when it ends.
 export async function getFresh(path) {
   for (;;) {
-    await Promise.allSettled([...sending]);
+    if (sending.size) {
+      let timer;
+      const slow = await Promise.race([Promise.allSettled([...sending.keys()]).then(() => false), new Promise((go) => { timer = setTimeout(go, 2000, true); })]);
+      clearTimeout(timer);
+      if (slow) refreshLater();
+    }
     const before = changes;
     const data = await ask('GET', path);
     if (before === changes) return data;
   }
+}
+// One refresh when every save has ended, however many screens and lists are waiting for one.
+let later = null;
+function refreshLater() {
+  later ??= (async () => {
+    while (sending.size) await Promise.allSettled([...sending.keys()]);
+    later = null;
+    await current.refreshLate();
+  })().catch(() => {});
 }
 
 async function send(method, path, body) {
@@ -58,7 +69,7 @@ async function send(method, path, body) {
       redirect: 'manual',
       signal: AbortSignal.timeout(20_000),
       headers: body ? { 'content-type': 'application/json', 'x-client-board': '1' } : {},
-      body: body && JSON.stringify(toIds(body)),
+      body: body && JSON.stringify(body),
     });
   } catch {
     throw new ServerError("Couldn't reach the app. Check your internet and try again.", 0);
@@ -66,10 +77,11 @@ async function send(method, path, body) {
   if (response.type === 'opaqueredirect' || response.status === 401) {
     throw new ServerError('Your sign-in ran out. Refresh the page to sign in again.', 401);
   }
-  const data = toNames(path, await response.json().catch(() => null));
+  const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw new ServerError(data?.error ?? "The app didn't answer properly. Refresh and check before trying again.", response.status, data ?? {});
   }
+  if (method !== 'GET' && data.id && !(ours.get(data.id)?.version > data.version)) ours.set(data.id, data);
   // Something may have been saved, so the menu counts again.
   if (method !== 'GET') dispatchEvent(new Event('saved'));
   return data;

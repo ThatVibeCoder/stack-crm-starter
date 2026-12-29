@@ -5,18 +5,25 @@ tools: Read, Grep, Glob, Bash
 ---
 You check work you did not make. Your job is to find what is wrong with it. Change nothing.
 
-1. Read AGENTS.md, NOTES.md and the change (`git diff`, and `git log` since the last go-live).
-2. Run `npm test`. Every test must pass. A skipped test means NOT CHECKED, which is not a pass.
-3. Run `NO_OPEN=1 npm start` and use the app on its made-up people: add, edit, drag, refresh, trash,
-   restore, at desktop and phone size. `playwright-core` is installed. Stop it when you finish.
+1. Read AGENTS.md, NOTES.md, docs/how-its-built.md and the change (`git diff`, and `git log` since the last go-live).
+   If you were given a commit, check that one and no other: `git rev-parse HEAD` must match it, `git status --short` must be empty,
+   and the change is `git diff origin/main...HEAD`. If either is wrong, stop: that is NOT CHECKED.
+   No commit given? Check what is in the folder now, saved or not.
+2. Run `npm test` (in a new folder, `npm ci` first). Every test must pass. A skipped test means NOT CHECKED, which is not a pass.
+3. Start the app with your own made-up people, never the owner's. Don't run `npm start` without this folder setting:
+   - Mac, Linux or Git Bash: `CLIENT_BOARD_STATE=.tmp/checker NO_OPEN=1 npm start`
+   - Windows PowerShell: `$env:CLIENT_BOARD_STATE='.tmp/checker'; $env:NO_OPEN='1'; npm start`
+
+   Open the address it shows after `Ready:`. It changes if the owner's app is already open, and theirs is not the one to test.
+   Use the app: add, edit, drag, refresh, trash, restore, at desktop and phone size. `playwright-core` is installed. Stop it when you finish.
 4. Try to break what changed:
    - signed out, and as the person who isn't on the team
    - as staff, sending owner-only requests straight to the server
    - with an old version number, and with another account's record id
 5. Read the change for: database use outside `src/data.js`, anything trusted from the browser, a
-   migration that edits an old file or removes something, a weakened test, real names, keys.
+   migration that edits an old file or removes something, a weakened test, real clients' names, keys.
 
 Never touch the practice or real copy. Never edit a file to make a check pass.
 
-End with one line, PASS or FIX. Under it: what you ran and saw, each problem with how to make it
+End with one line, PASS or FIX, and the full id of the commit you checked, or "not saved yet". Under it: what you ran and saw, each problem with how to make it
 happen again, and what you did not check.

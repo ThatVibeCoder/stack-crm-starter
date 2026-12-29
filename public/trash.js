@@ -1,5 +1,6 @@
-import { ask, button, el, heading, moment, toast } from './ui.js';
-import { get, post } from './server.js';
+import { ask, button, catchUpAfterSave, el, handsOff, heading, keepKeyboard, moment, toast } from './ui.js';
+import { get, isSaving, newestOf, post } from './server.js';
+import { stageOf } from './stages.js';
 
 // The server takes only so much at once, so a very full Trash goes in groups. Leads go first: erasing a client changes the
 // leads linked to it, and a changed lead is left alone.
@@ -20,31 +21,57 @@ async function eraseAll(items) {
   return { erased, left };
 }
 
-export async function trashScreen(main, me) {
+let main, me;
+let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
+
+export async function trashScreen(container, person) {
+  main = container; me = person;
+  await load();
+}
+
+async function load() {
+  const here = main;
+  const mine = ++asked;
   const { items, takesAlong = [] } = await get('/trash');
+  if (mine < newest) return;
+  newest = mine;
+  await handsOff();
+  if (mine === newest && here === main) draw(items, takesAlong);
+}
+
+// They may have left and come back while something was saving, so this is for whichever Trash is open now.
+async function again() {
+  if (!location.hash.startsWith('#trash')) return;
+  await load();
+  keepKeyboard();
+}
+
+function draw(items, takesAlong) {
   const isOwner = me.role === 'owner';
-  const again = () => location.hash.startsWith('#trash') && trashScreen(main, me);
   const forever = (those) => `${those.some((item) => takesAlong.includes(item.type)) ? 'This also deletes their records in tables you added. ' : ''}This can't be undone in the app. Their details are blanked in the history too.`;
 
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',
       isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever(items)}`, 'Delete forever', async () => {
         const { erased, left } = await eraseAll(items);
-        toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
-        await again();
+        const result = `Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`;
+        toast(result);
+        // The count matters most here, so it stays, even if the list can't load.
+        try { await again(); } catch { toast(`${result} This screen couldn't update. Refresh the page to see it.`, true); }
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
-      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${item.stage}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
+      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
       el('span', { class: 'actions' },
         isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever([item]), 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });
           toast('Deleted forever.');
-          await again();
+          await catchUpAfterSave(again);
         }), 'danger-text'),
         button('Restore', async () => {
+          if (isSaving(item.id) || newestOf(item) !== item) { toast(`${item.name} is already on the way back.`); await again(); return; }
           await post(`/${item.type}/${item.id}/restore`, { version: item.version });
           toast(`${item.name} is back.`);
-          await again();
+          await catchUpAfterSave(again);
         })))))
       : el('p', { class: 'empty' }, 'Trash is empty.'));
 }

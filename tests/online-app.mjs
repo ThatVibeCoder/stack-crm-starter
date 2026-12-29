@@ -60,7 +60,8 @@ before(async () => {
     }
     if (args[1] === 'put') fs.writeFileSync(${JSON.stringify(join(folder, 'stored'))}, '');
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
-  writeFileSync(join(folder, 'no-internet.mjs'), 'globalThis.fetch = async () => new Response("", { status: 401 });');
+  writeFileSync(join(folder, 'no-internet.mjs'), `const real = fetch;
+    globalThis.fetch = async (_, options) => (process.env.VISIT ? real(process.env.VISIT, options) : new Response('', { status: 401 }));`);
 });
 after(async () => { await database.close(); rmSync(folder, { recursive: true, force: true }); });
 beforeEach(() => { rmSync(log, { force: true }); rmSync(join(folder, 'stored'), { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });

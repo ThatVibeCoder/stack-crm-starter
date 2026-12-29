@@ -4,6 +4,9 @@ description: Publishes the app safely. Use when the owner says "put it live", "p
 ---
 # Put it live
 
+**Not ready yet. Stop here:** tell the owner the app can't go online yet, and that it works on their own computer with made-up people.
+Don't do the steps below.
+
 Stop at the first step that fails, and say so in plain words. Never skip a step to save time.
 
 1. **Save.** Commit everything on main. `git status` must be clean.

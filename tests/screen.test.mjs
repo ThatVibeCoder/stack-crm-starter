@@ -8,11 +8,11 @@ import { base, newWindow, open, otherPort, skip, startApp, stopApp } from './bro
 before(() => startApp({ portTaken: true })); // ours must move over and open itself
 after(stopApp);
 
-const cardIn = (page, stage, name) => page.locator(`.column[data-stage="${stage}"] .card`, { hasText: name });
+const cardIn = (page, stage, name) => page.locator(`.column[aria-label="${stage}"] .card`, { hasText: name });
 const settled = (page) => page.waitForFunction(() => !document.querySelector('.card[aria-busy=true]'));
 async function drag(page, name, stage) {
   const from = await page.locator('.card', { hasText: name }).boundingBox();
-  const to = await page.locator(`.column[data-stage="${stage}"]`).boundingBox();
+  const to = await page.locator(`.column[aria-label="${stage}"]`).boundingBox();
   await page.mouse.move(from.x + 40, from.y + 20);
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 30, { steps: 3 });
@@ -233,7 +233,7 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   await send('touchStart', x, y);
   for (; x < 375; x += 8) await send('touchMove', x, y);
   await send('touchMove', 375, y); // hold at the edge until the board has scrolled to a column that started off screen
-  await page.waitForFunction(() => document.querySelector('.column.over')?.dataset.stage === 'Proposal');
+  await page.waitForFunction(() => document.querySelector('.column.over')?.ariaLabel === 'Proposal');
   await send('touchEnd');
   await cardIn(page, 'Proposal', 'Finn Abbott').waitFor();
   await settled(page);
@@ -250,4 +250,15 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   await page.waitForTimeout(300);
   const save = await page.getByRole('button', { name: 'Save', exact: true }).boundingBox();
   assert.ok(save.y + save.height <= 844, 'Save is on screen without scrolling');
+});
+
+test('opening the app asks for the page once, and for no more data than it shows', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  const asks = []; // everything but the app's own files, because each of these asks the database about the person
+  page.on('request', (request) => { const { pathname } = new URL(request.url()); if (!/^\/([\w-]+\.(js|css)|icon\.svg)$/.test(pathname)) asks.push(pathname); });
+  await page.reload();
+  await page.locator('.card').first().waitFor();
+  await page.waitForLoadState('networkidle');
+  // Leads twice: once for the board and once for the counts in the menu.
+  assert.deepEqual(asks.sort(), ['/', '/api/clients', '/api/leads', '/api/leads', '/api/me']);
 });

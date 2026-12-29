@@ -161,10 +161,10 @@ test('a list asked for before a drag cannot put the card back when it arrives la
   const lead = await api(page, 'POST', '/leads', { name: 'Late Answer', stage_id: 'stage-lost' });
   await page.reload();
   const card = page.locator('.card', { hasText: 'Late Answer' });
-  const inProposal = page.locator('.column[data-stage="Proposal"] .card', { hasText: 'Late Answer' });
+  const inProposal = page.locator('.column[aria-label="Proposal"] .card', { hasText: 'Late Answer' });
   await card.scrollIntoViewIfNeeded();
   const from = await card.boundingBox();
-  const to = await page.locator('.column[data-stage="Proposal"]').boundingBox();
+  const to = await page.locator('.column[aria-label="Proposal"]').boundingBox();
   const held = await holdNextList(page, 'leads');
   await page.mouse.move(from.x + 40, from.y + 20);
   await page.mouse.down();
@@ -195,4 +195,24 @@ test('a list asked for before a save cannot bring the old details back', { skip 
     assert.equal(await page.locator(target, { hasText: `Before ${screen}` }).count(), 0);
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('going to Clients with the question open, then restoring the client: they are on the list, and the question is gone', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  let lead = await api(page, 'POST', '/leads', { name: 'Wyn Back', email: 'wyn@example.com' });
+  lead = await api(page, 'PATCH', `/leads/${lead.id}`, { version: lead.version, changes: { stage_id: 'stage-won' } });
+  const client = (await api(page, 'GET', '/clients')).find((one) => one.name === 'Wyn Back');
+  await api(page, 'POST', `/clients/${client.id}/trash`, { version: client.version });
+  await api(page, 'PATCH', `/leads/${lead.id}`, { version: lead.version, changes: { stage_id: 'stage-talking' } });
+  await page.reload();
+  await page.locator('.card .open', { hasText: 'Wyn Back' }).click();
+  await page.getByLabel('Stage').selectOption('Won');
+  // They go to Clients while the question is still open.
+  await page.locator('dialog button[type=submit]').click();
+  await page.getByText('Bring this client back?').waitFor();
+  await page.evaluate(() => { location.hash = 'clients'; });
+  await page.locator('.row').first().waitFor();
+  await page.getByRole('button', { name: 'Restore client' }).click();
+  await page.locator('.row', { hasText: 'Wyn Back' }).waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('dialog[open]').count(), 0);
 });

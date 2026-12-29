@@ -1,9 +1,10 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
 import { button, current, day, el, handsOff, heading, keepFocus, money, toast, today } from './ui.js';
-import { getFresh, patch } from './server.js';
-import { openRecord } from './form.js';
+import { getFresh, isSaving, newestOf, patch } from './server.js';
+import { openRecord, sayIfInTrash } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
+import { stageOf } from './stages.js';
 
 let leads = [];
 let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
@@ -24,7 +25,9 @@ export async function reload() {
   const latest = await getFresh('/leads');
   if (mine < newest) return;
   newest = mine;
-  leads = latest; // kept at once: a drop that happens while we wait must build on it, not be undone by it
+  // A card whose save is still on its way stays where it was put.
+  const mineStill = new Map(leads.filter((lead) => saving.has(lead.id)).map((lead) => [lead.id, lead]));
+  leads = latest.map((lead) => mineStill.get(lead.id) ?? lead); // kept at once: a drop that happens while we wait must build on it, not be undone by it
   await handsOff();
   if (here !== main) return;
   if (main.querySelector('.board') && drawn === state()) return;
@@ -46,14 +49,14 @@ function render() {
   board.scrollLeft = scroll;
 }
 
-const visible = (stage) => inStage(stage).filter((lead) => !view || view.has(lead));
-const inStage = (stage) => leads.filter((lead) => lead.stage === stage).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+const visible = (stageId) => inStage(stageId).filter((lead) => !view || view.has(lead));
+const inStage = (stageId) => leads.filter((lead) => lead.stage_id === stageId).sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
 
 function column(stage) {
-  const cards = visible(stage);
-  return el('section', { class: `column ${stage.toLowerCase()}`, 'data-stage': stage, 'aria-label': stage },
-    el('h2', {}, stage, el('span', {}, String(cards.length))),
-    el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage === 'Won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
+  const cards = visible(stage.id);
+  return el('section', { class: `column ${stage.color}`, 'data-stage': stage.id, 'aria-label': stage.name },
+    el('h2', {}, el('strong', {}, stage.name), el('span', {}, String(cards.length))),
+    el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage.kind === 'won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')));
 }
 
 function card(lead) {
@@ -79,9 +82,12 @@ const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (
 // ---- dragging ----
 // With a mouse, grab a card anywhere. With a finger, use the dots, so swiping still scrolls the page.
 
+// Where the bottom bar starts on a phone, or the bottom of the window where there is none.
+const bottomBar = () => document.getElementById('bar').getBoundingClientRect().top || innerHeight;
+
 function pickUp(event, node, lead) {
   const byHand = event.pointerType !== 'mouse';
-  if (event.button !== 0 || drag || saving.has(lead.id) || (byHand && !event.target.closest('.grip'))) return;
+  if (event.button !== 0 || drag || saving.has(lead.id) || isSaving(lead.id) || (byHand && !event.target.closest('.grip'))) return;
   const from = { x: event.clientX, y: event.clientY };
   const box = node.getBoundingClientRect();
   let ghost = null, slot = null, spot = null, frame = 0, last = 0, at = from;
@@ -119,8 +125,10 @@ function pickUp(event, node, lead) {
     const target = columns.find((c) => { const r = c.getBoundingClientRect(); return x >= r.left - 7 && x < r.right + 7; });
     if (!target) return;
     const others = [...target.querySelectorAll('.card')].filter((other) => other !== node);
-    const below = others.find((other) => { const r = other.getBoundingClientRect(); return at.y < r.top + r.height / 2; });
-    spot = { stage: target.dataset.stage, before: below?.dataset.id ?? null };
+    // Behind a phone's bottom bar nothing shows, so the card lands just above it, where the outline can be seen.
+    const y = Math.min(at.y, bottomBar() - 1);
+    const below = others.find((other) => { const r = other.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    spot = { stageId: target.dataset.stage, before: below?.dataset.id ?? null };
     if (below) below.before(slot); else target.querySelector('.cards').append(slot);
     columns.forEach((c) => c.classList.toggle('over', c === target));
   }
@@ -133,8 +141,9 @@ function pickUp(event, node, lead) {
     const edge = 56;
     const { left, right } = board.getBoundingClientRect();
     const sideways = at.x < menuEdge() ? 0 : at.x < left + edge ? -1 : at.x > right - edge ? 1 : 0;
-    const upDown = at.y < 90 ? -1 : at.y > innerHeight - 100 ? 1 : 0;
-    if (sideways) board.scrollLeft += sideways * step;
+    const upDown = at.y < 90 ? -1 : at.y > Math.min(innerHeight - 100, bottomBar() - 40) ? 1 : 0;
+    // On a phone one column fills the screen, so go slowly enough to stop at the next one.
+    if (sideways) board.scrollLeft += sideways * step * (byHand ? 0.45 : 1);
     if (upDown) scrollBy(0, upDown * step);
     if (sideways || upDown) place();
     frame = requestAnimationFrame(glide);
@@ -158,27 +167,29 @@ function pickUp(event, node, lead) {
   for (const [type, run] of Object.entries(handlers)) addEventListener(type, run);
 }
 
-async function drop(lead, { stage, before }) {
-  const column = inStage(stage).filter((other) => other.id !== lead.id);
+async function drop(shown, { stageId, before }) {
+  const column = inStage(stageId).filter((other) => other.id !== shown.id);
   const index = before ? column.findIndex((other) => other.id === before) : column.length;
-  const neighbors = visible(lead.stage);
-  const wasNext = neighbors[neighbors.findIndex((other) => other.id === lead.id) + 1]?.id ?? null;
-  if (stage === lead.stage && before === wasNext) { render(); return; } // dropped where it started
+  const neighbors = visible(shown.stage_id);
+  const wasNext = neighbors[neighbors.findIndex((other) => other.id === shown.id) + 1]?.id ?? null;
+  if (stageId === shown.stage_id && before === wasNext) { render(); return; } // dropped where it started
+  const lead = newestOf(shown);
+  if (sayIfInTrash(lead)) { render(); return; }
 
   const low = column[index - 1]?.position ?? (column[index]?.position ?? 1024) - 1024;
   const high = column[index]?.position ?? low + 2048;
   const put = (id, version) => { leads = leads.map((other) => (other.id === id ? version : other)); };
-  put(lead.id, { ...lead, stage, position: (low + high) / 2 });
+  put(lead.id, { ...lead, stage_id: stageId, position: (low + high) / 2 });
   saving.add(lead.id);
   render();
   try {
-    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stage === lead.stage ? {} : { stage }, before_id: before });
+    const saved = await patch(`/leads/${lead.id}`, { version: lead.version, changes: stageId === lead.stage_id ? {} : { stage_id: stageId }, before_id: before });
     put(lead.id, saved);
     // In a shortcut, a card that no longer fits leaves the screen, so say where it went.
-    sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${saved.stage} now.` : undefined);
+    sayWhatHappened(saved, view && !view.has(saved) ? `${saved.name} is in ${stageOf(saved).name} now.` : undefined);
   } catch (error) {
     put(lead.id, lead);
-    toast(`${lead.name} went back to ${lead.stage}. ${error.message}`, true);
+    toast(`${lead.name} went back to ${stageOf(lead).name}. ${error.message}`, true);
     // Show what is really saved, in case someone else moved it or the answer got lost on the way.
     reload().catch(() => {});
   } finally {
