@@ -99,9 +99,25 @@ export function button(label, run, className = '') {
 
 export const mayDiscard = () => confirm('Close without saving what you typed?');
 
+// A dialog and a Settings form can both have unsaved changes.
+const drafts = new Set();
+export const unsaved = () => [...drafts].some((dirty) => dirty());
+const warn = (event) => { if (unsaved()) event.preventDefault(); };
+export function guardDraft(dirty) {
+  drafts.add(dirty);
+  addEventListener('beforeunload', warn);
+  return () => {
+    drafts.delete(dirty);
+    if (!drafts.size) removeEventListener('beforeunload', warn);
+  };
+}
+
 // Opens a dialog. `isDirty` can ask before typed text is thrown away.
 export function openDialog(title, content, isDirty = () => false) {
   const dialog = document.getElementById('dialog');
+  dialog.unguard?.(); // replacing one form with another in the same box
+  dialog.unguard = guardDraft(() => dialog.open && isDirty());
+  dialog.onclose = () => { if (!dialog.open) dialog.unguard(); };
   document.body.append(document.getElementById('toast'));
   const mayClose = () => !isDirty() || mayDiscard();
   dialog.mayClose = mayClose;

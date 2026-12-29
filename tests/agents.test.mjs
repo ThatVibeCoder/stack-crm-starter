@@ -81,12 +81,31 @@ test('vault pages keep link words and leave comments, paths and addresses out of
   assert.equal(other.flow.nodes[0].detail, 'Read notes');
 });
 
+const everyday = '24/7, and/or, $500/month, A/B test, SEO/AEO, Facebook/Instagram/TikTok, blogs/posts/emails, America/New_York, /website-team, 12/29/2026, w/o.';
 test('everyday words with a slash stay when paths to files come out', () => {
-  const purpose = (words) => about(`---\nname: x\npurpose: ${words}\n---\n# X\n`).purpose;
-  for (const words of ['Answers 24/7 and books calls.', 'Writes the email and/or text.', 'Checks SEO/AEO and the A/B test.', 'Costs $500/month.', 'Type /website-team to start.'])
-    assert.equal(purpose(words), words);
+  const purpose = (words) => about('---\nname: x\npurpose: ' + words + '\n---\n# X\n').purpose;
+  assert.equal(purpose(everyday), everyday);
+  for (const path of ['/example/PRIVATE/My Client Files/notes.md', 'C:\\Example\\PRIVATE\\My Files\\x', 'departments/PRIVATE/intake', 'clients/PRIVATE/'])
+    assert.equal(purpose('Read ' + path + ', then check 24/7.'), 'Read a file, then check 24/7.');
+  assert.equal(purpose('Read /example/My Files/Call Notes.md and/or email.'), 'Read a file and/or email.');
+  assert.equal(purpose('Check C:\\Example\\My Files\\x and 24/7.'), 'Check a file and 24/7.');
   assert.equal(purpose('Reads clients/jane-doe.md, then /Users/jane/notes.txt.'), 'Reads a file, then a file.');
   assert.equal(purpose('Opens https://example.test/private?key=1 first.'), 'Opens a link first.');
+});
+
+test('paths can start in the vault or in departments, even without a file ending', () => {
+  put('vault/accounts/example.txt', 'PRIVATE');
+  put('vault/departments/care/desk/team.md', [
+    '---', 'purpose: Read accounts/PRIVATE/intake and care/PRIVATE/notes.', '---', '# Desk',
+    '## Workflow: Start', '### Welcome', '1. **Guide** Check accounts/PRIVATE first.',
+  ].join('\n'));
+  put('vault/departments/care/desk/helper/helper.md', '# Helper\n\nReads care/PRIVATE and ' + everyday);
+  const [dept] = readTeams(join(folder, 'vault/departments'));
+  const [team] = dept.teams;
+  assert.equal(team.about, 'Read a file and a file.');
+  assert.equal(team.workflows[0].nodes[0].detail, 'Check a file first.');
+  assert.equal(team.members[0].about, 'Reads a file and ' + everyday);
+  assert.doesNotMatch(JSON.stringify(dept), /PRIVATE/);
 });
 
 test('a half-written step on refresh only skips that line and reports its original location', () => {
@@ -505,8 +524,9 @@ test('a late directory response cannot clear the newer team’s return filter', 
   assert.equal(await page.locator('.agent-team').count(), 2);
 });
 
-test('the optional directory accepts plain jobs, clears invalid lists and never prints their contents', () => {
-  const opts = { app: folder, remembered: join(folder, 'jobs-folder'), shown: join(folder, 'output.json'), say: (line) => assert.doesNotMatch(line, /PRIVATE/) };
+test('the directory names a bad job, keeps the others and never prints private fields', () => {
+  const notes = [];
+  const opts = { app: folder, remembered: join(folder, 'jobs-folder'), shown: join(folder, 'output.json'), say: (line) => notes.push(line) };
   const read = () => JSON.parse(readFileSync(opts.shown, 'utf8'));
   const job = { id: 'report', name: 'Report', type: 'schedule', when: 'Monday 8 am UTC', runner: 'Mac', team: 'Sales', purpose: 'List calls', check: 'Reports' };
   put('job-list-fixture/sales/desk/SKILL.md', '# Desk');
@@ -520,7 +540,18 @@ test('the optional directory accepts plain jobs, clears invalid lists and never 
   use([job]);
   assert.deepEqual(read().automations, [job]);
   assert.equal(read().shareAutomations, false);
-  for (const jobs of [[job, job], [{ ...job, secret: 'PRIVATE' }], [{ ...job, check: 'https://PRIVATE' }], [{ ...job, type: 'script' }]]) {
+  const other = { ...job, id: 'second', purpose: everyday };
+  for (const bad of [null, job, { ...job, id: 'broken', secret: 'PRIVATE' }, { ...job, id: 'broken', check: 'sales/PRIVATE/intake' },
+    { ...job, id: 'broken', check: '/example/My PRIVATE Files/log' }, { ...job, id: 'broken', runner: 'token=PRIVATE' }]) {
+    notes.length = 0;
+    use([job, bad, other]);
+    assert.deepEqual(read().automations, [job, other]);
+    assert.equal(read().automationError, undefined);
+    assert.equal(notes.length, 1);
+    assert.ok(notes[0].includes(bad?.id ?? '#2'));
+    assert.doesNotMatch(notes[0], /PRIVATE/);
+  }
+  for (const jobs of [[{ ...job, secret: 'PRIVATE' }], [{ ...job, check: 'https://PRIVATE' }], [{ ...job, type: 'script' }], 'not a list']) {
     use(jobs);
     assert.equal(read().automationError, true);
     assert.ok(!read().automations && read().departments.length);

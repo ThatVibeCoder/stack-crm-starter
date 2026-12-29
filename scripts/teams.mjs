@@ -4,7 +4,7 @@
 // The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
 // The list stays on this computer until the owner chooses `npm run teams -- online their@email`. `offline` takes that back.
 import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, stopPlainly } from './lib.mjs';
 import { Refusal } from '../src/refusal.js';
@@ -16,16 +16,30 @@ const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to pu
 
 // Keep the original line numbers for warnings, even across a whole commented-out workflow.
 const uncomment = (text, keepLines = false) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, (note) => keepLines ? note.replace(/[^\n]/g, '') : '');
+// Only the names of folders at these two levels help tell a path from everyday words.
+// Don't follow links or read files in the rest of the vault.
+function vaultWords(folder) {
+  if (!folder) return wordsOnly;
+  const names = new Set([basename(folder).toLowerCase()]);
+  for (const path of [dirname(folder), folder]) {
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const one of readdirSync(path, { withFileTypes: true })) if (one.isDirectory()) names.add(one.name.toLowerCase());
+  }
+  return (text) => wordsOnly(text, names);
+}
+const spacing = (text) => text.replace(/[ \t]+/g, ' ').replace(/ +([.,;!?])/g, '$1').trim();
 // Remove link destinations before shortening descriptions, and paths to files, which can name a client or a computer.
 // Everyday words with a slash stay: 24/7, and/or, $500/month, /content-team.
-function wordsOnly(text = '') {
-  return text.replace(/(!?)\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, (_, image, label) => image ? '' : label)
+function wordsOnly(text = '', folders) {
+  return spacing(text.replace(/(!?)\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, (_, image, label) => image ? '' : label)
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
     .replace(/<?(?:mailto:)?[^\s<>()\[\],;:@]+@[^\s<>()\[\],;:]*[\p{L}\d]>?/gu, '')
     .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>()[\]\x60]*(?<![.,;!?])/gi, 'a link')
     .replace(/(["'\x60])(?=[^"'\x60\n]*[/\\])[^"'\x60\n]*\.[A-Za-z]\w{0,5}\1/g, 'a file')
-    .replace(/(?<![\w/\\.~:-])(?:file:\/\/)?(?:(?:~|\.{1,2}|[A-Za-z]:)[/\\][^\s"'<>()[\]\x60]*|\/[^\s"'<>()[\]\x60/]+\/[^\s"'<>()[\]\x60]*|[^\s"'<>()[\]\x60/\\]+[/\\][^\s"'<>()[\]\x60]*\.[A-Za-z]\w{0,5}(?!\w))(?<![.,;!?])/g, 'a file')
-    .replace(/[ \t]+/g, ' ').replace(/ +([.,;!?])/g, '$1').trim();
+    // Follow the same separator through folders with spaces. Stop at a file ending before more words.
+    .replace(/(?<![\w/\\.~:-])(?:(?:~|\.{1,2}|[A-Za-z]:)|\/[^\s"'<>()[\]\x60/]+)([/\\])(?:\.?[^\n"'<>()[\]\x60/\\.,;!?]+\1)*(?:[^\n"'<>()[\]\x60/\\.,;!?]+\.[A-Za-z]\w{0,5}(?![\w/\\])|[^\s"'<>()[\]\x60]*)(?<![.,;!?])/g, 'a file')
+    .replace(/(?<![\w/\\.~:-])([^\s"'<>()[\]\x60/\\]+)[/\\][^\s"'<>()[\]\x60]*(?<![.,;!?])/g, (path, first) =>
+      /[/\\]$|\.[A-Za-z]\w{0,5}$/.test(path) || first.toLowerCase() === 'departments' || folders?.has(first.toLowerCase()) ? 'a file' : path));
 }
 const inWords = (name) => wordsOnly(name).replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 // The title at the top of its page, like "# Content Team", or else the folder's name in words.
@@ -34,7 +48,7 @@ const titled = (folder, read) => (read?.title && read.title.length <= 40 && /^[\
 // A description says what it does, and then when Claude should use it. People only need the first part.
 const whatItDoes = (text) => (text.split(/(?<=[.!?]["')]?) (?=(?:Use|Do not use|Don't use|Not for|NOT for|Trigger)\b)/)[0]).slice(0, 400);
 // The first plain sentence on a page, for a member with no description. Never from code, a table, a list, a quote or a heading.
-function firstSentence(body) {
+function firstSentence(body, clean) {
   const text = body.replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gm, '\n').replace(/^ {0,3}#{1,6} .*$/gm, '\n');
   for (const block of text.split(/\n[ \t]*\n/)) {
     const lines = block.split('\n').filter((line) => line.trim());
@@ -43,14 +57,14 @@ function firstSentence(body) {
     const list = lines.findIndex((line) => /^\s*([-*+] |\d+[.)] )/.test(line)); // a list can start right under a sentence
     const words = (list < 0 ? lines : lines.slice(0, list)).join(' ');
     if (/\|.*\|/.test(words.replace(/\[\[.*?\]\]/g, '')) || lines.some((line) => /^[\s|:-]*-[\s|:-]*$/.test(line))) continue;
-    const plain = wordsOnly(words).replace(/\*\*|__|`/g, '').replace(/(^|\s)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2').replace(/\s+/g, ' ').trim();
+    const plain = clean(words).replace(/\*\*|__|`/g, '').replace(/(^|\s)[*_](\S.*?)[*_](?=\W|$)/g, '$1$2').replace(/\s+/g, ' ').trim();
     const sentence = /^.*?(?<!\b(?:e\.g|i\.e|etc|vs))[.!?]["')]?(?= |$)/.exec(plain)?.[0];
     if (sentence && /\p{L}/u.test(sentence)) return sentence.slice(0, 400);
   }
   return '';
 }
 // The name and description at the top of a page, between the two --- lines, and its title if that comes first after them.
-export function about(text) {
+export function about(text, clean = wordsOnly) {
   text = uncomment(text);
   const [settings, top = ''] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text) ?? ['\uFEFF'.repeat(text.startsWith('\uFEFF'))];
   const read = (key) => {
@@ -60,12 +74,12 @@ export function about(text) {
   };
   const body = text.slice(settings.length).replaceAll('\r\n', '\n').replace(/^(?:[ \t]*\n)+/, ''); // blank lines only: spaces before the first words can mean it's code
   const closed = !body.startsWith('---'); // settings that never end aren't words for people
-  return { title: wordsOnly(/^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? ''), name: wordsOnly(read('name')), command: read('command'),
-    purpose: wordsOnly(read('purpose')).slice(0, 400), description: whatItDoes(wordsOnly(read('description'))), first: closed ? firstSentence(body) : '' };
+  return { title: clean(/^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? ''), name: clean(read('name')), command: read('command'),
+    purpose: clean(read('purpose')).slice(0, 400), description: whatItDoes(clean(read('description'))), first: closed ? firstSentence(body, clean) : '' };
 }
 
 // Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
-function reader(root, say) {
+function reader(root, say, clean = wordsOnly) {
   const top = realpathSync(root);
   const named = (path) => relative(root, path).replaceAll('\\', '/');
   const skip = (path, why) => say(`Not shown: ${named(path)}. ${why}`);
@@ -94,15 +108,15 @@ function reader(root, say) {
   const page = (path, names = ['SKILL.md', `${basename(path)}.md`, 'README.md']) => {
     for (const file of names) {
       const read = has(join(path, file)) ? text(join(path, file)) : null;
-      if (read !== null) return { file, ...about(read) };
+      if (read !== null) return { file, ...about(read, clean) };
     }
     return null;
   };
   const skillsIn = (path) => (has(join(path, 'skills')) ? folders(join(path, 'skills')) : []).flatMap((name) => {
     const read = page(join(path, 'skills', name), ['SKILL.md']);
-    return read ? [{ name: read.name || wordsOnly(name), about: read.description }] : [];
+    return read ? [{ name: read.name || clean(name), about: read.description }] : [];
   });
-  return { skip, has, text, folders, page, skillsIn, named, attempt };
+  return { clean, skip, has, text, folders, page, skillsIn, named, attempt };
 }
 
 // A team's flow.json: phases (the boxes), nodes (the steps inside them) and edges (the arrows). docs/your-company-folder.md has an example.
@@ -140,7 +154,7 @@ function flowIn(path, from, say) {
   if (text === null) return {};
   try {
     let flow;
-    try { flow = JSON.parse(text.replace(/^\uFEFF/, ''), (_, value) => typeof value === 'string' ? wordsOnly(uncomment(value)) : value); }
+    try { flow = JSON.parse(text.replace(/^\uFEFF/, ''), (_, value) => typeof value === 'string' ? from.clean(uncomment(value)) : value); }
     catch { throw new Error("It isn't valid JSON. A missing or extra comma or quote is the usual reason."); }
     return { flow: checkFlow(flow) };
   } catch (error) {
@@ -161,7 +175,7 @@ function workflowsIn(path, from) {
     fence = /^ *(\x60{3,}|~{3,})/.exec(line)?.[1];
     if (fence) continue;
     if (/^#{1,2} /.test(line)) {
-      const name = wordsOnly(/^## Workflow:\s*(.+)/i.exec(line)?.[1]);
+      const name = from.clean(/^## Workflow:\s*(.+)/i.exec(line)?.[1]);
       flow = phase = null;
       if (name) {
         flow = { name, phases: [], nodes: [], edges: [] };
@@ -171,14 +185,14 @@ function workflowsIn(path, from) {
     }
     if (!flow) continue;
     if (/^###(?: |$)/.test(line)) {
-      const label = wordsOnly(line.slice(3));
+      const label = from.clean(line.slice(3));
       phase = label ? { id: 'p' + i, label } : null;
       continue;
     }
     if (!/^\s*\d+[.)]/.test(line)) continue;
     const approve = /\[you approve\]\s*$/i;
     const step = /^\s*\d+\. +\*\*([^*]+)\*\* +(?:· +([^·]+?) +· +)?([^·\s].*)$/.exec(line.replace(approve, '').trimEnd());
-    const member = wordsOnly(step?.[1]), skill = wordsOnly(step?.[2]), detail = wordsOnly(step?.[3]);
+    const member = from.clean(step?.[1]), skill = from.clean(step?.[2]), detail = from.clean(step?.[3]);
     if (!phase || !member || !detail || (step?.[2] && !skill)) {
       from.skip(file, 'Could not read workflow step on line ' + (i + 1) + '.');
       flow.last = null;
@@ -194,8 +208,8 @@ function workflowsIn(path, from) {
   return valid.length ? { workflows: valid } : {};
 }
 
-export function readTeams(folder, say = console.log) {
-  const from = reader(folder, say);
+export function readTeams(folder, say = console.log, clean = vaultWords(folder)) {
+  const from = reader(folder, say, clean);
   const membersOf = (path) => from.folders(path).filter((name) => name !== 'skills').flatMap((name) => {
     const one = join(path, name);
     const read = from.page(one);
@@ -225,7 +239,7 @@ export function readTeams(folder, say = console.log) {
 }
 
 // A deliberate, display-only list. No scripts, credentials, file locations or job output.
-function automationList(folder, say) {
+function automationList(folder, say, clean) {
   const file = join(folder, 'automations', 'index.json');
   const from = reader(folder, say);
   if (!from.has(file)) return {};
@@ -233,15 +247,20 @@ function automationList(folder, say) {
     const data = JSON.parse(from.text(file));
     const ids = new Set();
     if (!Array.isArray(data.jobs)) throw new Error();
-    const automations = data.jobs.map((job) => {
-      const fields = ['id', 'name', 'purpose', 'type', 'when', 'runner', 'team', 'check'];
-      if (Object.keys(job).length !== fields.length || fields.some((key) =>
-        typeof job[key] !== 'string' || !job[key].trim() || job[key].length > 200 ||
-        /[\r\n]|:\/\/|www\.|@|[/\\]|\b(?:password|token|secret|api[_ -]?key)\s*[:=]/i.test(job[key]))) throw new Error();
-      if (!/^[a-z0-9-]{1,64}$/.test(job.id) || ids.has(job.id) || !['schedule', 'event'].includes(job.type)) throw new Error();
-      ids.add(job.id);
-      return Object.fromEntries(fields.map((key) => [key, job[key].trim()]));
+    const fields = ['id', 'name', 'purpose', 'type', 'when', 'runner', 'team', 'check'];
+    const plain = (value) => typeof value === 'string' && value.trim() && value.length <= 200 &&
+      !/[\r\n\\]|:\/\/|www\.|@|\b(?:password|token|secret|api[_ -]?key)\s*[:=]/i.test(value) && clean(uncomment(value)) === spacing(value);
+    const automations = data.jobs.flatMap((job, i) => {
+      const id = typeof job?.id === 'string' && /^[a-z0-9-]{1,64}$/.test(job.id) ? job.id : '';
+      if (!id || ids.has(id) || !['schedule', 'event'].includes(job.type) ||
+        Object.keys(job).length !== fields.length || !fields.every((key) => plain(job[key]))) {
+        say('Not shown: automation ' + (id || '#' + (i + 1)) + '. Check its ID and eight plain text fields in automations/index.json.');
+        return [];
+      }
+      ids.add(id);
+      return [Object.fromEntries(fields.map((key) => [key, job[key].trim()]))];
     });
+    if (data.jobs.length && !automations.length) return { automationError: true };
     return { automations, shareAutomations: data.shareOnline === true };
   } catch {
     say('Check automations/index.json against docs/your-company-folder.md. No automations were added.');
@@ -257,11 +276,11 @@ const count = (departments) => {
 };
 
 const EXAMPLE = 'npm run teams -- "../My Company/departments"';
-function teamsAt(folder, say) {
+function teamsAt(folder, say, clean) {
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: ${EXAMPLE}`);
   const deeper = readdirSync(folder).find((name) => name.toLowerCase() === 'departments' && statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory());
   if (deeper) throw new Refusal(400, `There's a departments folder inside that one. Use it instead: npm run teams -- "${join(folder, deeper)}"`);
-  const departments = readTeams(folder, say);
+  const departments = readTeams(folder, say, clean);
   if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
   return departments;
 }
@@ -270,14 +289,15 @@ function teamsAt(folder, say) {
 // If the remembered one has no teams any more, the old list goes, so the page never shows teams that aren't there.
 export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, app = ROOT, say = console.log } = {}) {
   const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
-  const jobs = automationList(app, say);
+  const clean = vaultWords(folder);
+  const jobs = automationList(app, say, clean);
   if (!folder && !jobs.automations && !jobs.automationError) {
     if (existsSync(shown) && JSON.parse(readFileSync(shown, 'utf8')).example) rmSync(shown);
     return null;
   }
   let departments;
   if (!folder) departments = JSON.parse(readFileSync(`${ROOT}public/agent-teams-example.json`, 'utf8')).departments;
-  else try { departments = teamsAt(folder, say); } catch (error) {
+  else try { departments = teamsAt(folder, say, clean); } catch (error) {
     if (given || !(error instanceof Refusal)) throw error;
     rmSync(shown, { force: true });
     throw new Refusal(400, `${error.message}\nSo your old list was cleared, and the page shows the examples until that folder has teams again.`);

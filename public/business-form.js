@@ -1,4 +1,4 @@
-import { mayDiscard } from './ui.js';
+import { guardDraft, mayDiscard } from './ui.js';
 
 // Settings forms stay on the page, so changing the address would throw a draft away.
 export function guardSettings(form) {
@@ -16,8 +16,7 @@ export function guardSettings(form) {
     finished.observe(field, { attributeFilter: ['disabled'] });
   }, true);
 
-  const unload = (event) => { if (form.dirty()) event.preventDefault(); };
-  addEventListener('beforeunload', unload);
+  const unguard = guardDraft(form.dirty);
   const entry = window.navigation?.currentEntry;
   const here = location.href;
   const state = history.state;
@@ -29,7 +28,7 @@ export function guardSettings(form) {
       else history.pushState(state, '', here);
       return false;
     }
-    removeEventListener('beforeunload', unload);
+    unguard();
     return true;
   };
 }

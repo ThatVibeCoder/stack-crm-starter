@@ -7,6 +7,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+body:has(> .signed-out) > :not(.signed-out) { display: none !important; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -.02em; }
 h2 { font-size: 15px; margin: 0; }

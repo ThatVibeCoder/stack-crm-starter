@@ -126,10 +126,11 @@ async function start() {
   });
   // Coming back to this window picks up what others changed.
   addEventListener('focus', async () => {
+    if (document.querySelector('.signed-out')) return;
     refreshCounts();
     try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
-  watch(async () => { refreshCounts(); await current.refreshLate(); });
+  watch(async () => { refreshCounts(); await current.refreshLate(); }, me);
   refreshCounts();
   await show();
 }

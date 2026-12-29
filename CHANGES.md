@@ -2,6 +2,11 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 10. Open tabs, unsaved forms and Agent teams (December 29, 2026)
+- When your sign-in ends, other tabs hide the business at their next check. If you were typing, sign in again in another tab, then choose **Try again** to finish.
+- Forms warn before Back or a refresh would lose your changes. Saving or closing the form clears the warning.
+- Agent teams catches more file and folder paths. Everyday words like "and/or" still show up. A bad automation gets its own note and the other jobs stay on the list.
+
 ## 9. New client setup and meetings (December 29, 2026)
 - When a win makes a new client, their setup tasks appear once. The owner can edit the steps in **Settings > New client setup**. The button on Task list opens that section.
 - **Meetings** keeps calls and notes with each client or lead. Turn a promise into a task and open the meeting from the task. Agents can add meetings on this computer with `npm run crm`.

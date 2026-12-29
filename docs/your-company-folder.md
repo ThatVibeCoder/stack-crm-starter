@@ -21,7 +21,7 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
 that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows names, descriptions, team flows and the optional automation list. A member with no `description` gets the first plain sentence on its page.
-After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and file paths it spots. It can't tell which other words are private.
+After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and paths it spots. It checks folder names at the top of your company folder and inside departments to tell paths from words like "and/or". It can't tell which other words are private.
 
 **The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
 to your business will see it. Then run `npm run teams -- online owner@example.com`, with the email you sign in with. Each publish says it's included, and
@@ -89,6 +89,6 @@ In the CRM repo, create `automations/index.json`. Keep the jobs and their code h
 
 Use exactly these eight fields per job. Each takes 1 to 200 characters of plain text. Give each job a different ID of up to 64 lowercase letters, digits or hyphens. Use `schedule` with a time zone or `event` with the trigger. Keep private information, web addresses, file paths, commands and secrets out. Everyone in your business who can open the list can read these words.
 
-Run `npm run teams` from the CRM folder and reload. You can do this before you connect a company folder. You'll see your jobs alongside the example teams. A bad list leaves the teams visible and shows a warning. To clear the list, use an empty `jobs` array.
+Run `npm run teams` from the CRM folder and reload. You can do this before you connect a company folder. You'll see your jobs alongside the example teams. Slashes in words like "24/7" and "America/New_York" are fine. If a job has a problem, the command gives its ID or its place in the list and skips just that job. If the whole list is unreadable, the page shows a warning and keeps the teams. To clear the list, use an empty `jobs` array.
 
 Even when your teams are online, jobs stay local unless you choose `"shareOnline": true` too. Review the words before sharing. Run the command again after a change. The online copy changes at the next publish.
