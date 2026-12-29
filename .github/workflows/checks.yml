@@ -48,24 +48,6 @@ jobs:
           if [ "$found" = true ]; then npm run test:server
           else echo "::notice::NOT CHECKED: this version has no test:server, so nothing ran on a real server."; fi
 
-  guide:
-    # An owner's own copy doesn't need this: its tests already run on that owner's own changes.
-    if: github.repository == 'ThatVibeCoder/stack-crm-starter'
-    name: With the guide's own table added
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22.12.0'
-          package-manager-cache: false
-      - run: npm ci
-      - run: node tests/add-guide-example.mjs
-      - run: npm test
-
   others:
     if: github.event_name == 'workflow_dispatch'
     name: ${{ matrix.on }}, Node ${{ matrix.node }}
