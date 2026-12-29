@@ -50,15 +50,18 @@ async function everyOne(path) {
 // earlier one, or split visitors between two.
 export async function inUse(copy) {
   const app = `/workers/scripts/${readConfig().env[copy].name}`;
-  let live;
-  try { [live] = (await askCloudflare(`${app}/deployments`)).result.deployments; } catch (error) {
-    if (error instanceof CloudflareError && /\(10007\)/.test(error.output)) return []; // Cloudflare's code for: no such app in this account
+  // Anything but a full answer stops the publish. Taken for "nothing there", it could cost the app its database.
+  const full = (list) => { if (!Array.isArray(list)) throw new CloudflareError("[ERROR] It didn't say what the published app uses, so nothing was changed or published."); return list; };
+  let deployments;
+  try { ({ deployments } = (await askCloudflare(`${app}/deployments`)).result ?? {}); } catch (error) {
+    if (error.codes?.length === 1 && error.codes[0] === 10007) return []; // Cloudflare's code for: no such app in this account
     throw error;
   }
   const uses = new Set();
-  for (const { version_id: version } of live?.versions ?? []) {
-    const { result: { resources: { bindings } } } = await askCloudflare(`${app}/versions/${version}`);
-    if (!Array.isArray(bindings)) throw new CloudflareError("[ERROR] It didn't say what the published app uses, so nothing was changed or published.");
+  const [live] = full(deployments);
+  if (!live) return []; // made at Cloudflare, but never published
+  for (const { version_id: version } of full(live.versions?.length ? live.versions : undefined)) {
+    const bindings = full((await askCloudflare(`${app}/versions/${version}`)).result?.resources?.bindings);
     const door = bindings.find(({ type, name }) => type === 'hyperdrive' && name === 'HYPERDRIVE');
     if (door) uses.add(door.id); // the app takes this one first (src/app.js)
     else if (bindings.some(({ name }) => name === 'DATABASE_URL')) uses.add('DATABASE_URL');
@@ -80,7 +83,15 @@ async function readyCertificate(ca) {
 
 // The ones publishing made for this app: its name, then when.
 const madeFor = (app) => ({ name }) => name?.startsWith(`${app}-`) && /^\d{14}$/.test(name.slice(app.length + 1));
-export const isThere = async (copy, id) => (await everyOne('/hyperdrive/configs')).filter(madeFor(readConfig().env[copy].name)).some((one) => one.id === id);
+// Checks the server in full, and remembers no answers: with a memory, someone taken off the team could still get in for a while.
+const isSafe = (one) => one.caching?.disabled === true && one.mtls?.sslmode === 'verify-full' && Boolean(one.mtls.ca_certificate_id);
+// What stops a publish from keeping this Hyperdrive, if anything. Someone may have changed it by hand at Cloudflare.
+export async function whyNotKeep(copy, id) {
+  const one = (await everyOne('/hyperdrive/configs')).filter(madeFor(readConfig().env[copy].name)).find((each) => each.id === id);
+  if (!one) return "The Hyperdrive this app reached its database with isn't in this Cloudflare account any more";
+  if (!isSafe(one)) return `Someone changed ${one.name}, the Hyperdrive this app uses, at Cloudflare. It no longer checks the database's certificate in full, or it remembers answers, and then someone taken off the team could still get in`;
+  return undefined;
+}
 
 const remove = (id) => askCloudflare(`/hyperdrive/configs/${id}`, 'DELETE').then(() => true, () => false);
 
@@ -104,7 +115,13 @@ If that is another app: give this one a name of its own, in place of "${app}" in
 If you moved this app to a new database, run: npm run ${copy}:new-address`);
   }
 
-  const spare = earlier.filter((one) => sameDatabase(one.origin, settings) && !uses.includes(one.id));
+  // This app's own that nothing needs any more. Not one from the last hour: another window may be about to publish on it. And
+  // none at all if we can't see the one in use.
+  const hourAgo = stamp(Date.now() - 3_600_000);
+  const sees = now.length > 0 && now.length === uses.filter((one) => one !== 'DATABASE_URL').length;
+  const others = earlier.filter((one) => sameDatabase(one.origin, settings) && !uses.includes(one.id));
+  const spare = others.filter((one) => sees && one.name.slice(-14) < hourAgo);
+  const unsure = others.filter((one) => !spare.includes(one));
 
   const ca = await signerOf(settings);
   console.log("Setting up Cloudflare's Hyperdrive, which checks Supabase's certificate for the published app. This can take a few minutes the first time.");
@@ -127,21 +144,24 @@ Run the same command again, and on Cloudflare's page leave every permission on. 
     const names = (ones) => ones.map((one) => one.name).join(', ');
     throw Object.assign(new Refusal(409, `${error.message}
 Nothing was published, and an app that's already online wasn't changed. This Cloudflare account has ${all.length} Hyperdrives, and its free plan allows ${FREE_PLAN}, so that may be why.
-${now.length ? `Never delete this one, the app that's online uses it: ${names(now)}\n` : ''}${spare.length ? `These are left from earlier publishes, and this app doesn't use them. In Cloudflare, open Hyperdrive, delete them, then run the same command again: ${names(spare)}` : 'None of them is a spare one of this app. Before you delete any, find out which app uses it.'}`), { output: error.output });
+${[
+    now.length && `Never delete this one, the app that's online uses it: ${names(now)}`,
+    spare.length && `These are left from earlier publishes, and this app doesn't use them. In Cloudflare, open Hyperdrive, delete them, then run the same command again: ${names(spare)}`,
+    unsure.length && (sees ? `By their names, these are less than an hour old, so another window may still need them. If you can't free up enough, wait an hour and run the same command again: ${names(unsure)}`
+      : `This app's publishes made these, but we can't see which one the app uses. Before you delete one, open the app in Cloudflare's Workers & Pages and check under Bindings that it isn't there: ${names(unsure)}`),
+    !others.length && 'None of them is a spare one of this app. Before you delete any, find out which app uses it.',
+  ].filter(Boolean).join('\n')}`), { output: error.output });
   });
   // Never publish on a Hyperdrive that isn't what we asked for.
-  if (!made?.id || made.caching?.disabled !== true || made.mtls?.sslmode !== 'verify-full' || made.mtls?.ca_certificate_id !== certificate || !sameDatabase(made.origin, settings)) {
+  if (!made?.id || !isSafe(made) || made.mtls.ca_certificate_id !== certificate || !sameDatabase(made.origin, settings)) {
     const gone = made?.id && await remove(made.id);
     throw new Refusal(502, `Cloudflare didn't save the new Hyperdrive the way it was asked to. Nothing was published, and an app that's already online wasn't changed.${gone ? '' : `\nIn Cloudflare, open Hyperdrive and delete ${name}. Nothing uses it.`}`);
   }
 
   // The one the app used until now stays, so there's a way back to the last version that worked. Others that lead to this same
-  // database go, also those of publishes that failed. Not one from the last hour: another window may be about to publish on it.
-  // One that leads anywhere else is never touched. And if we never saw the one in use, nothing goes at all.
+  // database go, also those of publishes that failed. One that leads anywhere else is never touched.
   const tidy = async () => {
-    if (!now.length) return;
-    const hourAgo = stamp(Date.now() - 3_600_000);
-    for (const old of spare.filter((one) => one.name.slice(-14) < hourAgo)) if (!(await remove(old.id))) console.log(`Good to know: an old Hyperdrive, ${old.name}, couldn't be deleted. This app doesn't use it. The next publish tries again.`);
+    for (const old of spare) if (!(await remove(old.id))) console.log(`Good to know: an old Hyperdrive, ${old.name}, couldn't be deleted. This app doesn't use it. The next publish tries again.`);
     for (const old of now.filter((one) => !sameDatabase(one.origin, settings))) console.log(`Good to know: ${old.name}, the Hyperdrive this app used until now, still leads to the old database. Nothing here deletes it. Once you're sure you won't go back, delete it in Cloudflare, under Hyperdrive.`);
   };
   return { id: made.id, tidy };

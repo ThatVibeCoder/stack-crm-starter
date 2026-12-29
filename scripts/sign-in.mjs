@@ -45,7 +45,7 @@ export async function askCloudflare(path, method = 'GET', body = undefined) {
     });
     answer = await response.json();
   } catch { throw new CloudflareError('fetch failed'); }
-  if (!answer.success) throw new CloudflareError(`[ERROR] ${oneLine(answer.errors?.map(({ code, message }) => `${message} (${code})`).join(' ') || 'No reason given.')}`);
+  if (!answer.success) throw Object.assign(new CloudflareError(`[ERROR] ${oneLine(answer.errors?.map(({ code, message }) => `${message} (${code})`).join(' ') || 'No reason given.')}`), { codes: answer.errors?.map(({ code }) => Number(code)) });
   return answer;
 }
 
