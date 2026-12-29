@@ -1,7 +1,7 @@
 # Stack CRM
-**Going online isn't ready yet. Use this on your own computer, with made-up people.** If the owner asks to publish it or add
-real clients, say so and stop: no SETUP.md steps past step 1, no `practice:` or `real:` commands, no Cloudflare sign-in.
-Tell them too: this is an early version, the first full release will be a fresh copy, and what they put in this one won't move over by itself.
+**Made-up people only for now, on this computer or online.** If the owner wants it online, help with SETUP.md steps 2 to 7, the
+practice copy. Nobody has tried those on real accounts yet, so say that first. Stop before step 8: no `real:` commands and no real clients yet.
+Tell them too: this is an early version, and newer versions don't add themselves to their copy.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
 technical choices yourself. Explain any that cost money or are hard to undo.
@@ -22,7 +22,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
-- Going online: SETUP.md, not ready yet.
+- Going online: SETUP.md, practice only for now.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses

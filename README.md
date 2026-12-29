@@ -6,7 +6,7 @@ A simple CRM for a small team. You get both parts: the screens people see, and t
 What you change or add here won't move over by itself.
 
 **What works today:** trying it on your own computer with made-up people.
-**Not ready yet:** the guided setup, and putting it online for your team. Don't put real clients in it yet.
+**Not ready yet:** real clients. You can put a practice copy online with made-up people, but nobody has tried those steps on real accounts yet.
 
 - **You bring** your own accounts. You need none to try it. GitHub is only for making your own copy of the code there. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
 - **GitHub holds** the code and the made-up people. Never put clients or passwords there.
@@ -62,7 +62,7 @@ Run `npm start` once first, because it installs what the tests need. Stop the ap
 
 Some tests can be skipped, and the end of the list says how many. Windows always skips one, because it's only for Macs. The tests that click through the screens need Google Chrome or Microsoft Edge, and a few need Git, so without those more are skipped.
 
-[SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
+[SETUP.md](SETUP.md) has the steps for going online. Do the practice steps only, with made-up people, and stop before the real one. Nobody has tried them on real accounts yet.
 
 ## Using it and sharing it
 
