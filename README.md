@@ -2,6 +2,9 @@
 
 A simple CRM for a small team. You get both parts: the screens people see, and the part behind them that saves your leads and clients.
 
+**This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
+What you change or add here won't move over by itself.
+
 **What works today:** trying it on your own computer with made-up people.
 **Not ready yet:** the guided setup, and putting it online for your team. Don't put real clients in it yet.
 
