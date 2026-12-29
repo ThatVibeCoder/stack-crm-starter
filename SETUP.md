@@ -119,7 +119,7 @@ Use made-up people only.
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
 | Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice. Delete only the generated .sql file it names after the check. Keep the full copy. |
-| Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
+| Add a client called TEST ZEBRA | It's in practice. Step 8 has you check that it is not in real |
 
 ## 8. The real one
 Only when every row in step 7 passed (for TEST ZEBRA, that it's in practice) and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, and one owner has run them on real accounts, with made-up people only.
