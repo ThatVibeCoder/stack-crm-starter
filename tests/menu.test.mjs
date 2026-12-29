@@ -227,7 +227,7 @@ test('on a phone, picking a screen shows it from the top', { skip }, async () =>
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
   for (const [link, title] of [[/^Clients/, 'Clients'], [/^Due soon/, 'Due soon'], [/^Active/, 'Active clients'], ['History', 'History']]) {
     await page.getByRole('button', { name: 'Open the menu' }).click();
-    await page.getByRole('link', { name: link }).click();
+    await page.locator('#side').getByRole('link', { name: link }).click();
     await page.getByRole('heading', { name: title, exact: true }).waitFor();
     await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => scrollY), 0, title);
