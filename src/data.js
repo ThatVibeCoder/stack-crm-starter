@@ -268,6 +268,10 @@ function dataFor(db, user, today) {
 
   async function addTasks(monthId, input) {
     const names = taskNames(input.names);
+    // Each pasted list has an id of its own, and its tasks' ids start with it. So if the answer got lost and the same list
+    // comes again, only what isn't here yet is added.
+    const { paste = crypto.randomUUID() } = input;
+    if (typeof paste !== 'string' || !/^[\w-]{16,40}$/.test(paste)) throw new Refusal(400, 'The app sent something it should not have.');
     return write(async (sql, now) => {
       const [month] = await sql('SELECT * FROM months WHERE id = $1 AND account_id = $2', monthId, account);
       if (!month) throw new Refusal(404, 'That month was just made again, because the plan or the client changed. Refresh the page.', { gone: true });
@@ -275,12 +279,16 @@ function dataFor(db, user, today) {
       if (month.kind === 'paused' || month.kind === 'not recorded') throw new Refusal(400, `Nothing is owed for this month, because it is ${month.kind}.`);
       if (month.ends_on < today) throw new Refusal(400, 'That month is over. Add it to the month they are in now.');
       const [{ count, last }] = await sql('SELECT CAST(count(*) AS INTEGER) AS count, max(position) AS last FROM tasks WHERE month_id = $1 AND account_id = $2', month.id, account);
-      if (count + names.length > 500) throw new Refusal(400, 'A month can hold 500 tasks at most.');
-      const rows = await insert(sql, 'tasks', names.map((name, i) => (
-        { id: crypto.randomUUID(), account_id: account, client_id: client.id, month_id: month.id, name, position: (last ?? 0) + i + 1, created_at: now, updated_at: now })));
+      const here = (await sql('SELECT name FROM tasks WHERE month_id = $1 AND account_id = $2 AND starts_with(id, $3)', month.id, account, `${paste}-`)).map((task) => task.name);
+      const had = here.length;
+      const fresh = names.filter((name) => { const at = here.indexOf(name); if (at >= 0) here.splice(at, 1); return at < 0; });
+      if (!fresh.length) return { added: names.length };
+      if (count + fresh.length > 500) throw new Refusal(400, 'A month can hold 500 tasks at most.');
+      const rows = await insert(sql, 'tasks', fresh.map((name, i) => (
+        { id: `${paste}-${had + i + 1}`, account_id: account, client_id: client.id, month_id: month.id, name, position: (last ?? 0) + i + 1, created_at: now, updated_at: now })));
       await touch(sql, month.id);
       await history(sql, now, 'added', 'tasks', rows.map((row) => ({ ...row, name: `${row.name} for ${client.name}` })));
-      return { added: rows.length };
+      return { added: names.length };
     });
   }
 

@@ -42,7 +42,9 @@ const database = await startDatabase({ folder: `${state}/data` });
 await migrate(database.db, 'local');
 if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
   await database.db.query(readFileSync(`${root}scripts/made-up-data.sql`, 'utf8'));
-  console.log('Added made-up clients and leads.');
+  const { addMadeUpMonths } = await import('./made-up-months.mjs');
+  await addMadeUpMonths(database.db, 'local', new Date().toLocaleDateString('en-CA'));
+  console.log('Added made-up clients, leads and monthly tasks.');
 }
 
 let child;
