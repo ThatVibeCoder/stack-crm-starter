@@ -83,6 +83,27 @@ test('with an end date it says which month of how many, and only while that adds
   assert.equal(on({ start_date: '2027-03-01', end_date: '2027-06-30' }, april), null);
   assert.equal(on({ start_date: '2027-04-15', end_date: '2027-06-30' }, april), null);
   assert.equal(summary({ ...client, start_date: '2027-01-31', end_date: '2027-04-29' }, [month({ number: 2, starts_on: '2027-02-28', ends_on: '2027-03-30' })], [], '2027-03-01').month.of, 3, 'a short month');
+  // The start date moved from the 15th to the 1st: April has the same number both ways, but not the same days.
+  const moved = (row, today, end = '2027-05-10') => { const { is_last, of, number } = summary({ ...client, start_date: '2027-01-01', end_date: end }, [month(row)], [], today).month; return [number, of, is_last]; };
+  assert.deepEqual(moved({ number: 4, starts_on: '2027-04-15', ends_on: '2027-05-14' }, '2027-04-20'), [4, null, true]);
+  assert.deepEqual(moved({ number: 4, starts_on: '2027-04-15', ends_on: '2027-05-14' }, '2027-04-20', '2027-06-10'), [4, null, false]);
+  // The one after it only fills the days left, and ends where the new dates say, so it counts again.
+  const rest = { number: 5, starts_on: '2027-05-15', ends_on: '2027-05-31', kind: 'part' };
+  assert.deepEqual([moved(rest, '2027-05-20', '2027-05-25'), moved(rest, '2027-05-20', '2027-07-25')], [[5, 5, true], [5, 7, false]]);
+});
+
+test('"of how many" never disagrees with "Final month", whatever the dates were changed to', () => {
+  const days = ['2027-01-01', '2027-01-15', '2027-01-31', '2027-02-10'];
+  let shown = 0;
+  for (const was of days) for (const start of days) for (const ahead of [1, 40, 75, 100]) for (let on = 0; on < 120; on += 3) {
+    const today = addDays('2027-02-10', on);
+    const now = summary({ ...client, start_date: start, end_date: addDays(today, ahead) }, [month(monthOn(was, today))], [], today).month;
+    if (now.of === null) { assert.notEqual(was, start, 'the dates never changed, so it always counts'); continue; }
+    shown++;
+    assert.equal(now.is_last, now.of === now.number, `${was} to ${start}, on ${today}, ${ahead} days left`);
+    assert.ok(now.of >= now.number);
+  }
+  assert.ok(shown > 600);
 });
 
 test('"not recorded" is said until a later month has been recorded in full', () => {

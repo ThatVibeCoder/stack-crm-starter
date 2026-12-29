@@ -97,7 +97,8 @@ function row(client) {
         client.state !== 'paused' && month.days_left <= 7 && left > 0 && el('em', {}, `${left} left, ${month.days_left === 1 ? 'last day' : `${month.days_left} days`}`)),
       month.owed > 0 && bar(month)],
       el('span', {}, month?.by_kind.map(({ item, owed, done }) => `${item || 'Added'} ${done} of ${owed}`).join(' · '), extra.map((one, i) => [(i > 0 || month?.by_kind.length > 0) && ' · ', one]).flat())),
-    el('div', { class: 'who-looks' }, client.looked_after_by && [el('i', {}, 'Looked after by '), client.looked_after_by]),
+    el('div', { class: 'who-looks' }, client.needs_someone ? [el('b', { class: 'last' }, 'Pick someone new'), ' ', el('span', {}, `${client.looked_after_by} is off the team`)]
+      : client.looked_after_by && [el('i', {}, 'Looked after by '), client.looked_after_by]),
     el('span', { class: `state ${color}` }, words));
 }
 
