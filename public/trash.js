@@ -1,4 +1,4 @@
-import { ask, button, el, handsOff, heading, keepKeyboard, moment, toast } from './ui.js';
+import { ask, button, catchUpAfterSave, el, handsOff, heading, keepKeyboard, moment, toast } from './ui.js';
 import { get, isSaving, newestOf, post } from './server.js';
 import { stageOf } from './stages.js';
 
@@ -36,7 +36,7 @@ function draw(items) {
       isOwner && items.length > 0 && button('Empty Trash', () => ask('Empty Trash?', `This deletes ${items.length} ${items.length === 1 ? 'thing' : 'things'} forever. ${forever}`, 'Delete forever', async () => {
         const { erased, left } = await post('/trash/empty', { items: items.map(({ type, id, version }) => ({ type, id, version })) });
         toast(`Deleted ${erased} forever.${left ? ` ${left} stayed, because someone changed or restored ${left === 1 ? 'it' : 'them'} after you looked.` : ''}`);
-        await again();
+        await catchUpAfterSave(again);
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
       el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
@@ -44,13 +44,13 @@ function draw(items) {
         isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever, 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });
           toast('Deleted forever.');
-          await again();
+          await catchUpAfterSave(again);
         }), 'danger-text'),
         button('Restore', async () => {
-          if (isSaving(item.id) || newestOf(item) !== item) { toast(`${item.name} is already on the way back.`); return; }
+          if (isSaving(item.id) || newestOf(item) !== item) { toast(`${item.name} is already on the way back.`); await again(); return; }
           await post(`/${item.type}/${item.id}/restore`, { version: item.version });
           toast(`${item.name} is back.`);
-          await again();
+          await catchUpAfterSave(again);
         })))))
       : el('p', { class: 'empty' }, 'Trash is empty.'));
 }

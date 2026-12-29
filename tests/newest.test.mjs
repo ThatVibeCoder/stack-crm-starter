@@ -321,3 +321,35 @@ test('trash a lead and restore it ourselves: it opens and saves like before', { 
   assert.equal((await lead(page, id)).source, 'Back');
   assert.deepEqual(page.errors, []);
 });
+
+test('Trash: when only the list fails to load, it says the change is saved, and the next press puts the list right', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  for (const name of ['Fail Back', 'Fail Gone', 'Fail Rest']) {
+    const { id, version } = await api(page, 'POST', '/leads', { name });
+    await api(page, 'POST', `/leads/${id}/trash`, { version });
+  }
+  await go(page, 'trash');
+  const failOnce = () => page.route(/\/api\/trash$/, (route) => route.abort(), { times: 1 });
+  const saved = () => page.locator('#toast', { hasText: /^It is saved, but/ }).waitFor({ timeout: 4000 });
+  const restore = row(page, 'Fail Back').getByRole('button', { name: 'Restore' });
+
+  await failOnce();
+  await restore.click();
+  await saved();
+  await restore.click();
+  await row(page, 'Fail Back').waitFor({ state: 'detached', timeout: 4000 });
+
+  await failOnce();
+  await row(page, 'Fail Gone').getByRole('button', { name: 'Delete forever' }).click();
+  await page.locator('#dialog').getByRole('button', { name: 'Delete forever' }).click();
+  await saved();
+  await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 4000 });
+
+  await failOnce();
+  await page.getByRole('button', { name: 'Empty Trash' }).click();
+  await page.locator('#dialog').getByRole('button', { name: 'Delete forever' }).click();
+  await saved();
+  await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 4000 });
+  assert.ok((await api(page, 'GET', '/leads')).some((one) => one.name === 'Fail Back'));
+  assert.deepEqual((await api(page, 'GET', '/trash')).items.filter((one) => one.name.startsWith('Fail')), []);
+});
