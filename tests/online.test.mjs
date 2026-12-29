@@ -248,6 +248,7 @@ test("a setting on the computer, or in a .env file, can't turn off the check tha
     process.env[name] = '0';
     assert.ok((await tool({ ...cleanEnv(), [name]: '0' })).heard, 'with the setting passed on it is told, so this test means something');
     refused(await tool(cleanEnv()), 'the setting');
+    assert.equal(cleanEnv({ [name]: '0' })[name], '1', "a script can't turn it off either");
     delete process.env[name];
     writeFileSync(keep, `${name}=0\n`);
     const { [name]: _, ...leftOut } = cleanEnv();

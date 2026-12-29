@@ -12,7 +12,7 @@ export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what 
 // it says it is. That one is said out loud, not only left out, because Cloudflare's tool also reads settings from a .env file.
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', NODE_TLS_REJECT_UNAUTHORIZED: '1', ...extra };
+  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', ...extra, NODE_TLS_REJECT_UNAUTHORIZED: '1' };
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
