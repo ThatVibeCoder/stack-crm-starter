@@ -90,7 +90,7 @@ jobs:
           check-latest: true
           package-manager-cache: false
       - run: npm ci
-      # This steadies the tests. It does NOT fix the app: a page can still be very slow when the disk is busy (issue #35).
+      # This steadies the tests. What made the app's pages slow on a busy disk is fixed in cleanEnv (issue #35).
       # Windows does its own work on C:, and the tests keep their database in the temp folder, so here that goes on D:.
       - if: runner.os == 'Windows'
         run: '"TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV'
