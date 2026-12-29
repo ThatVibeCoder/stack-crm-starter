@@ -19,7 +19,7 @@ if (!file) { console.error('Say which file: npm run restore-check -- path/to/fil
 const stop = (message, next = 'Download a new full copy from the app: Clients, Export, Full copy.') => { console.error(`Stopped: ${message}\nNothing was restored. ${next}`); process.exit(1); };
 let text, copy;
 try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Check the name and where it was saved.`); }
-try { copy = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
+try { copy = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { stop('This file is cut short or damaged, or another program saved it again in a way this can\'t read, such as UTF-16.'); }
 const isOld = copy?.format === 'client-board-export-1'; // from before stages had their own table
 const isListed = copy?.format === FORMAT; // the two before it had no fingerprint, and no list of database changes
 if (!isOld && !isListed && copy?.format !== 'client-board-export-2') stop('That file is not a full copy from this app.');
@@ -70,7 +70,7 @@ const database = await startDatabase();
 let failed = false;
 try {
   const { db } = database;
-  await migrate(db, 'local');
+  await migrate(db, 'local').catch((error) => stop(error.message, 'The file may be fine. It is this version of the app that needs the fix.'));
   await checkTables(async (text) => (await db.query(text)).rows).catch((error) => stop(error.message, 'The file may be fine. It is this version of the app that needs the fix.'));
   // The names in the file go into the statements below, so each one has to be a field this database really has.
   const { rows: columns } = await db.query('SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()');

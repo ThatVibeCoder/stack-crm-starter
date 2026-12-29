@@ -17,50 +17,122 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/${isOwn(name) ? 'own-changes' : 'changes'}.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
-    const found = takesAway(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name]);
-    if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. Naming it as an exception needs the whole statement and a reason, and can never let one delete, drop or overwrite anything. Nothing was changed.`);
+    const { found, instead } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name]) ?? {};
+    if (instead) throw new Refusal(500, `${name} has "${found}" in it. A full copy with that in it might not load back in exactly, so it isn't allowed. ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
+    if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. docs/changing-the-app.md has an example that works. Nothing was changed.`);
   }
 }
 
-// The only statements a database change may use, because they only add. This names what is allowed, not what isn't: a list of
-// bad words can always be got around. It can't judge what a change is for, so someone still reads each one.
+// The only statements a database change may use. This names what is allowed, not what isn't: a list of bad words can always be got
+// around. They only add, and what they add is known to come back exactly from a full copy (tests/own-tables.test.mjs tries each kind).
+// It can't judge what a change is for, so someone still reads each one.
 const NAME = '[a-z_][a-z0-9_]*';
-const TYPE = '(TEXT|INTEGER|BIGINT|BOOLEAN|DOUBLE PRECISION|NUMERIC ?\\( ?\\d+ ?(, ?\\d+ ?)?\\))';
-const VALUE = "('\\d+'|-?\\d+(\\.\\d+)?|TRUE|FALSE)"; // words in quotes are a number here, see readStatements()
+const NAMES = `\\( ?${NAME}(?: ?, ?${NAME})* ?\\)`;
+const SIZE = ' ?\\( ?\\d+ ?\\)';
+const NUMBERS = `SMALLINT|INTEGER|BIGINT|REAL|DOUBLE PRECISION|NUMERIC(?: ?\\( ?\\d+ ?(?:, ?\\d+ ?)?\\))?`;
+const WORDS = `TEXT|VARCHAR(?:${SIZE})?|CHAR(?:${SIZE})?|UUID`;
+const TYPE = `(?:(?:TEXT|INTEGER|BOOLEAN|JSONB)\\[\\]|${NUMBERS}|${WORDS}|BOOLEAN|DATE|TIMESTAMPTZ|TIMESTAMP|TIMETZ|TIME|INTERVAL|JSONB|JSON|BYTEA|INET|INT4RANGE|XML|BIT(?:${SIZE})?|POINT)`;
+const VALUE = "(?:'\\d+'|-?\\d+(?:\\.\\d+)?|TRUE|FALSE)"; // words in quotes are a number here, see readStatements()
 // NOT NULL only with a DEFAULT: the app from before doesn't know the column, so it can't fill it in.
-const COLUMN = `ADD COLUMN ${NAME} ${TYPE}( (NOT NULL )?DEFAULT ${VALUE}| DEFAULT ${VALUE} NOT NULL)?`;
-const KEY = `${NAME}( ASC| DESC)?`;
+const COLUMN = `ADD COLUMN ${NAME} ${TYPE}(?: (?:NOT NULL )?DEFAULT ${VALUE}| DEFAULT ${VALUE} NOT NULL)?`;
+const KEY = `${NAME}(?: ASC| DESC)?`;
+const whole = (pattern) => new RegExp(`^${pattern}$`, 'i');
 const ONLY_ADDS = [
-  `ALTER TABLE ${NAME} ${COLUMN}( ?, ?${COLUMN})*`,
+  `ALTER TABLE ${NAME} ${COLUMN}(?: ?, ?${COLUMN})*`,
   `ALTER TABLE ${NAME} ENABLE ROW LEVEL SECURITY`, // every new table needs it: see the end of 0001_start.sql
-  `CREATE INDEX ${NAME} ON ${NAME} ?\\( ?${KEY}( ?, ?${KEY})* ?\\)`,
-].map((one) => new RegExp(`^${one}$`, 'i'));
-const NEW_TABLE = new RegExp(`^CREATE TABLE ${NAME} ?(\\(.*\\))$`, 'i'); // what is in the brackets is about a table nobody uses yet
+  `CREATE INDEX ${NAME} ON ${NAME} ?\\( ?${KEY}(?: ?, ?${KEY})* ?\\)`,
+].map(whole);
 
-// One of the template's that needs more (an owner's own goes in src/own-changes.js): the whole statement, word for word, and why nobody loses anything by it.
-// Never one that deletes, drops or overwrites: see MORE below.
+// One of the template's that needs more (an owner's own goes in src/own-changes.js): the whole statement, word for word, and why
+// nobody loses anything by it. Only the kinds in MORE can be named, because the app that is online has to live with it.
 //   '0009_example.sql': [{ statement: 'CREATE UNIQUE INDEX ...', why: '...' }],
 const ALSO_ALLOWED = {};
+const MORE = [`CREATE UNIQUE INDEX ${NAME} ON ${NAME} ?${NAMES}`, `ALTER TABLE ${NAME} ADD CONSTRAINT ${NAME} UNIQUE ?${NAMES}`].map(whole);
 
-// What a named exception may be, whoever names it: rows added, another kind of index, or one more thing on a table. None of
-// the words in TAKES may be anywhere in it, so nothing is deleted, dropped or overwritten.
-const MORE = [`INSERT INTO ${NAME}\\b.*`, `CREATE( UNIQUE)? INDEX ${NAME} ON .*`, `ALTER TABLE ${NAME} ADD (COLUMN(?! IF )|CONSTRAINT) .*`].map((one) => new RegExp(`^${one}$`, 'i'));
-const TAKES = /\b(DELETE|DROP|TRUNCATE|UPDATE|MERGE|ALTER|RENAME|REPLACE|SETVAL)\b/i;
-function mayBeNamed(plain) {
-  if (!MORE.some((one) => one.test(plain)) || TAKES.test(plain.replace(/^ALTER TABLE /i, ''))) return false;
-  let outside = plain; // without anything in brackets
-  while (/\([^()]*\)/.test(outside)) outside = outside.replace(/\([^()]*\)/g, '');
-  return !/^ALTER/i.test(plain) || !outside.includes(','); // one thing at a time, because after a comma it can be anything
+// A new table: its name, and what is in the brackets.
+const NEW_TABLE = new RegExp(`^CREATE TABLE (${NAME}) ?(\\(.*\\))$`, 'i');
+const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accounts (id)']; // the same as the app's own tables
+const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES}(?: ON DELETE (?:CASCADE|SET NULL))?`;
+const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
+const ONCE = whole(`UNIQUE ?${NAMES}`);
+const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
+// What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
+const PLAIN = new RegExp(`^(?:NOT NULL|NULL|UNIQUE|DEFAULT (?:${VALUE}|NULL|now ?\\( ?\\)))(?= |$)`, 'i');
+const POINT = new RegExp(`^${POINTS_AT}(?= |$)`, 'i');
+const same = (one, other) => [one, other].map((text) => text.replace(/ ?([(),]) ?/g, '$1').toLowerCase()).every((text, _, all) => text === all[0]);
+
+// The first part of a new table that isn't allowed. Undefined if there is nothing.
+function badPart(table, brackets) {
+  const parts = atCommas(brackets.slice(1, -1));
+  const fields = parts.map((part) => FIELD.exec(part)).filter(Boolean);
+  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind]));
+  const another = (name) => name.toLowerCase() !== table.toLowerCase(); // in its own table, a row could go back in before the one it points at
+  const fine = (part) => {
+    if (NEEDS.some((need) => same(part, need))) return true;
+    const rule = part.replace(new RegExp(`^CONSTRAINT ${NAME} `, 'i'), '');
+    if (ONCE.test(rule)) return true;
+    if (LINK.test(rule)) return another(LINK.exec(rule)[1]);
+    if (/^CHECK ?\(/i.test(rule)) return isSteady(rule.replace(/^CHECK ?/i, ''), kinds);
+    const [, name, , rest] = FIELD.exec(part) ?? [];
+    if (!name || NEEDS.some((need) => need.startsWith(`${name.toLowerCase()} `))) return false;
+    for (let left = rest.trim(); left;) {
+      const point = POINT.exec(left);
+      const check = /^CHECK ?(?=\()/i.exec(left);
+      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
+      if (!piece || (check && !isSteady(piece.slice(check[0].length), kinds))) return false;
+      left = left.slice(piece.length).trim();
+    }
+    return true;
+  };
+  const missing = NEEDS.find((need) => !parts.some((part) => same(part, need)));
+  return parts.find((part) => !fine(part)) ?? (missing && `CREATE TABLE ${table}, without ${missing}`);
+}
+
+// Does this rule say the same on every day and every server? Then a row that was fine once can always go back in. It may only
+// compare fields of its own table with each other or with fixed values. More and less are for numbers, because servers sort words differently.
+function isSteady(rule, kinds) {
+  if (!oneBracket(rule) || /[^\w\s'().,<>=!-]/.test(rule) || /\b(?!(?:AND|OR|NOT|IN)\b)[a-z_]\w* ?\(/i.test(rule)) return false;
+  const names = rule.replace(/'\d+'/g, ' ').match(/\b[a-z_]\w*/gi)?.map((word) => word.toLowerCase()).filter((word) => !/^(and|or|not|in|is|null|true|false|between|like)$/.test(word)) ?? [];
+  const order = /[<>]/.test(rule.replace(/<>/g, '')) || /\bBETWEEN\b/i.test(rule);
+  const may = whole(`(?:${NUMBERS}${order ? '' : `|${WORDS}|BOOLEAN`})`);
+  return names.length > 0 && names.every((name) => may.test(kinds.get(name) ?? ''));
 }
 
 // The first thing in a database change that isn't allowed. Undefined if there is nothing.
-export function takesAway(sql, also = []) {
-  const { statements, hides } = readStatements(sql);
-  if (hides) return hides;
+export const takesAway = (sql, also) => refused(sql, also)?.found;
+
+// The same, and what to write instead, if there is something to say about that.
+export function refused(sql, also = []) {
+  const { statements, hides, withWords } = readStatements(sql);
+  if (hides) return { found: hides };
   const named = (Array.isArray(also) ? also : []).filter((one) => typeof one?.statement === 'string' && typeof one.why === 'string' && one.why.trim())
-    .map(({ statement }) => readStatements(statement).statements).filter((all) => all.length === 1 && mayBeNamed(all[0].plain)).map(([one]) => one.words);
-  return statements.find(({ plain, words }) => !ONLY_ADDS.some((allowed) => allowed.test(plain)) && !oneBracket(NEW_TABLE.exec(plain)?.[1]) && !named.includes(words))?.words.slice(0, 80);
+    .map(({ statement }) => readStatements(statement).statements).filter((all) => all.length === 1 && MORE.some((one) => one.test(all[0].plain))).map(([one]) => one.words);
+  for (const { plain, words } of statements) {
+    if (ONLY_ADDS.some((allowed) => allowed.test(plain)) || named.includes(words)) continue;
+    const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
+    if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b/i.test(plain) ? advice(plain) : undefined };
+    const part = badPart(table, brackets);
+    if (part) return { found: withWords(part).slice(0, 120), instead: advice(part) };
+  }
+  return undefined;
 }
+
+// What to write instead. It only helps: what is allowed is decided above.
+const INSTEAD = [
+  [/^INSERT\b/i, 'These rows would be made a second time when a full copy is loaded. Let the app add them.'],
+  [/, without /i, 'Each table needs that field, as the app\'s own tables have.'],
+  [/^id /i, 'Write "id TEXT PRIMARY KEY", and let the app fill it in with crypto.randomUUID(), as it does for clients.'],
+  [/^account_id /i, `Write "${NEEDS[1]}". Without that, a full copy can leave rows out.`],
+  [/\bPRIMARY KEY\b/i, 'Each table has "id TEXT PRIMARY KEY". For anything else that may be there only once, use UNIQUE.'],
+  [/SERIAL\b|\bIDENTITY\b/i, 'A number that counts by itself starts again after a restore. Use INTEGER, and let the app fill in the next number.'],
+  [/\bGENERATED\b/i, 'Leave that field out, and let the app work it out when it shows it.'],
+  [/\bNOT VALID\b/i, 'Leave the rule out, and let the app check it, in src/fields.js.'],
+  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE, ON DELETE SET NULL or nothing after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
+  [/\bCHECK\b/i, 'Only a new table can have CHECK, and it only compares that table\'s fields with each other or with fixed values: more and less for numbers, = and IN for words too. Let the app check the rest, in src/fields.js.'],
+  [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table that is there already, it has to be named in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason.'],
+  [/./, 'A field can be TEXT, INTEGER, BIGINT, NUMERIC(12, 2), BOOLEAN, DATE, TIMESTAMPTZ, JSONB or TEXT[]. The rest of the list is TYPE in scripts/migrate.mjs. One added to a table that is there already needs a fixed DEFAULT to be NOT NULL.'],
+];
+const advice = (found) => INSTEAD.find(([looks]) => looks.test(found))[1];
 
 // What these database changes add: fields like 'clients.own_last_call', and tables. A full copy from before them has neither.
 export function adds(names, folder = FOLDER) {
@@ -94,18 +166,32 @@ function readStatements(sql) {
     hides ??= piece.slice(0, 80);
     return ' ';
   });
+  const withWords = (text) => text.replace(/'(\d+)'/g, (_, number) => quotes[number]);
   const statements = plain.split(';').map((one) => one.replace(/\s+/g, ' ').trim()).filter(Boolean)
-    .map((one) => ({ plain: one, words: one.replace(/'(\d+)'/g, (_, number) => quotes[number]) }));
-  return { statements, hides };
+    .map((one) => ({ plain: one, words: withWords(one) }));
+  return { statements, hides, withWords };
 }
 
-// Is this one pair of brackets, with everything inside it?
-function oneBracket(text = '') {
+// The first pair of brackets, with everything inside it. Nothing if it never closes.
+function firstBracket(text) {
   let open = 0;
-  return [...text].every((letter, place) => {
+  for (let place = 0; place < text.length; place++) {
+    open += { '(': 1, ')': -1 }[text[place]] ?? 0;
+    if (open === 0) return text.slice(0, place + 1);
+  }
+  return '';
+}
+const oneBracket = (text = '') => text.startsWith('(') && firstBracket(text) === text;
+
+// The parts between the commas, leaving alone the commas inside brackets.
+function atCommas(text) {
+  let open = 0;
+  const parts = [''];
+  for (const letter of text) {
     open += { '(': 1, ')': -1 }[letter] ?? 0;
-    return open > 0 || place === text.length - 1;
-  }) && text !== '' && open === 0;
+    if (letter === ',' && open === 0) parts.push(''); else parts[parts.length - 1] += letter;
+  }
+  return parts.map((part) => part.trim());
 }
 
 export async function pending(db, folder = FOLDER) {

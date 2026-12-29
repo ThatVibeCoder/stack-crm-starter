@@ -164,18 +164,20 @@ test('a database change may only add, so the app from before it keeps working', 
     "CREATE TABLE a (b TEXT DEFAULT E'\\'); DROP TABLE leads; --')", "CREATE TABLE a (b TEXT DEFAULT '\\'); DROP TABLE leads; --')", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads', "/* it's */ DROP TABLE leads; -- it's", "CREATE TABLE a (b TEXT DEFAULT 'never closed)"]) assert.ok(takesAway(sql), sql);
   for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", "alter table leads\n  add column phone text default 'DROP; it''s -- fine' not null;", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email',
     'ALTER TABLE leads ADD COLUMN size NUMERIC(10, 2) NOT NULL DEFAULT 0, ADD COLUMN big BOOLEAN DEFAULT FALSE', 'CREATE INDEX leads_phone ON leads (phone, id DESC)', '/* DELETE */ ALTER TABLE tags ENABLE ROW LEVEL SECURITY',
-    "CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql), undefined, sql);
+    "CREATE TABLE tags (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql), undefined, sql);
 });
 
 test('an exception is named word for word, with a reason, and can never delete, drop or overwrite', () => {
   const allowed = (statement, why = 'nobody loses anything') => takesAway(`${statement};`, [{ statement, why }]) === undefined;
-  for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', "INSERT INTO own_kinds (id, name) VALUES ('1', 'drop off')", 'ALTER TABLE own_visits ADD CONSTRAINT own_one UNIQUE (day, client_id)']) {
+  for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', 'ALTER TABLE own_visits ADD CONSTRAINT own_one UNIQUE (day, client_id)']) {
     assert.ok(takesAway(sql), 'refused by itself');
     assert.ok(allowed(sql), sql);
     for (const why of ['', '  ', null]) assert.ok(!allowed(sql, why), `no reason: ${sql}`);
     assert.ok(takesAway(`${sql}; CREATE UNIQUE INDEX two ON leads (name)`, [{ statement: sql, why: 'x' }]), 'nothing else comes along');
   }
-  for (const sql of ['DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_a TEXT, DROP COLUMN email',
+  for (const sql of ["INSERT INTO own_kinds (id, name) VALUES ('1', 'x')", 'CREATE UNIQUE INDEX one ON leads (lower(email))', "CREATE UNIQUE INDEX one ON leads (email) WHERE next_step_date > 'today'",
+    'ALTER TABLE clients ADD CONSTRAINT own_c CHECK (false) NOT VALID', "ALTER TABLE clients ADD CONSTRAINT own_c CHECK (phone <> '')", 'ALTER TABLE clients ADD COLUMN own_no BIGINT GENERATED ALWAYS AS IDENTITY',
+    'ALTER TABLE clients ADD COLUMN own_full TEXT GENERATED ALWAYS AS (name || business) STORED', 'ALTER TABLE clients ADD COLUMN own_boss TEXT REFERENCES clients (id)', 'DELETE FROM clients', 'DROP TABLE activity CASCADE', 'TRUNCATE activity', "UPDATE leads SET source = 'Web' WHERE source = 'web'", 'ALTER TABLE leads DROP COLUMN email', 'ALTER TABLE leads ADD COLUMN own_a TEXT, DROP COLUMN email',
     'ALTER TABLE leads ADD COLUMN own_a TEXT, DISABLE ROW LEVEL SECURITY', 'ALTER TABLE leads RENAME TO old', 'ALTER TABLE leads ALTER COLUMN value TYPE INTEGER', 'WITH gone AS (DELETE FROM clients RETURNING *) SELECT 1 FROM gone',
     'INSERT INTO own_a WITH gone AS (DELETE FROM clients RETURNING id) SELECT id FROM gone', "INSERT INTO team (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET role = 'owner'", 'ALTER TABLE leads ADD CONSTRAINT own_a FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE',
     "INSERT INTO own_log SELECT setval('activity_id_seq', 1)", 'ALTER TABLE leads ADD own_a TEXT', 'ALTER TABLE leads ADD COLUMN IF NOT EXISTS own_a TEXT',
