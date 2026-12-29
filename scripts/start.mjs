@@ -44,7 +44,7 @@ if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
   await database.db.query(readFileSync(`${root}scripts/made-up-data.sql`, 'utf8'));
   const { addMadeUpMonths } = await import('./made-up-months.mjs');
   await addMadeUpMonths(database.db, 'local', new Date().toLocaleDateString('en-CA'));
-  console.log('Added made-up clients, leads and monthly tasks.');
+  console.log('Added made-up clients, leads, meetings and tasks.');
 }
 
 // The Agent teams page follows your departments folder, once `npm run teams` has been told where it is.

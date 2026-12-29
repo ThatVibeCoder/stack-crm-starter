@@ -2,6 +2,13 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 4. New client setup and meetings (December 29, 2026)
+- When a win makes a new client, their setup tasks appear once. The owner can edit the steps under **Task list → New client setup**.
+- **Meetings** keeps calls and notes with each client or lead. Turn a promise into a task and open the meeting from the task. Agents can add meetings on this computer with `npm run crm`.
+- Full copies include meetings. Older copies start with no meetings.
+
+Make a full copy and ask the owner before updating the database. Use `migrations/0005_meetings_and_setup.sql` and `src/changes.js`. Keep the owner's own changes and numbers as they are.
+
 ## 3. A task list, for people and agents (December 29, 2026)
 - **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
 - Each task says who has it, like "Claude's on it" or "Needs Sam".

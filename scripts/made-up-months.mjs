@@ -59,6 +59,14 @@ export async function addMadeUpMonths(db, copy, today) {
     await happens();
   }
   await (await as('olive', today)).openMonths();
+  if (copy === 'local') {
+    const staff = await as('sam', today);
+    const review = await staff.addMeeting({ client_id: 'client-1', meeting_date: today, title: 'Gallery review',
+      staff_notes: 'Use the outdoor shots first.', promises: 'Send the gallery preview\nCheck the photos on mobile' });
+    await staff.promiseTask(review.id, { version: review.version, index: 0 });
+    await staff.addMeeting({ lead_id: 'lead-3', meeting_date: addDays(today, -1), title: 'First call', staff_notes: 'Wants a shorter booking form.' });
+    await staff.addMeeting({ client_id: 'client-2', meeting_date: addDays(today, -3), title: 'Blog ideas', staff_notes: 'Start with what to wear for family photos.' });
+  }
   // All of that was saved a moment ago, so the history would say it happened today. The made-up people start with none.
   await db.query('DELETE FROM activity');
 }

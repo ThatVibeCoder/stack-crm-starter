@@ -181,6 +181,12 @@ tr.repeat, tr.problem { color: var(--quiet); }
 .next-up p { margin: 0; }
 .next-up ol:not(:empty) + *, .next-up p ~ button { margin-top: 12px; }
 .step { display: flex; flex-direction: column; flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.meeting { padding: 14px 16px; overflow-wrap: anywhere; }
+.meeting + .meeting { border-top: 1px solid var(--line); }
+.meeting p, .meeting .actions { margin: 8px 0; }
+.meeting > button, .lead-meetings button { margin-top: 8px; }
+.meeting button { min-height: 44px; }
+.lead-meetings .list, [aria-label="Meetings"] .list { margin-top: 12px; }
 .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 dl { margin: 0; display: grid; gap: 8px; }
 dl > div { display: grid; grid-template-columns: 84px 1fr; gap: 12px; }

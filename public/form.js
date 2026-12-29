@@ -4,6 +4,7 @@ import { get, isSaving, newestOf, patch, post, saved as savesDone } from './serv
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
+import { leadMeetings } from './meetings.js';
 import { taskRows } from './todo.js';
 import { stageOf } from './stages.js';
 
@@ -199,6 +200,6 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     } catch (error) { list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   } }, el('summary', {}, 'Tasks'), list);
 
-  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, past), () => Object.keys(changes()).length > 0);
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past), () => Object.keys(changes()).length > 0);
   if (just) inputs[just[0]].focus();
 }

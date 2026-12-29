@@ -55,6 +55,7 @@ loosen a check to get past an error.
 1. **Get the app.** The README has the steps, and what to install first. Put the folder somewhere it will stay, never a temporary one, and put it in their own **private** GitHub repo.
    GitHub is the backup, like Google Drive for the app's code.
 2. **Run it.** `npm start`, then show them the board as **Olive Owner**, and again as a staff person.
+   On a fresh local copy, open **Meetings**. One of the three sample calls has two promises. One is already on the task list.
 3. **Fill in `BUSINESS.md`** together, one question at a time.
 4. **Do they work from a company folder too?** Follow `docs/your-company-folder.md` so an agent opened there uses the same two lines. Show them what you'll add, and keep what they have.
 5. **Do they have agent teams?** `docs/your-company-folder.md` says how to show them on the app's **Agent teams** page. It has examples until then.
@@ -76,9 +77,9 @@ The login is already built. It's Cloudflare's, and the database is Supabase or N
 
 | | Owner | Staff |
 |---|---|---|
-| See and change clients, leads and this month's work | Yes | Yes |
+| See and change clients, leads, meetings, tasks and this month's work | Yes | Yes |
 | See what a lead is worth | Yes | **Yes** |
-| Change plans, import, export, the team list, delete forever | Yes | No |
+| Change plans or setup steps, import, export, manage the team, delete forever | Yes | No |
 
    **Nothing about money is locked from staff yet.** So leave out what clients pay, and leave a lead's value blank, until there's a money page.
 3. **Try to break in.** Hiding a button isn't a lock: the server has to say no. With a second email signed in as staff, open the owner-only addresses, and send the owner-only requests in
@@ -104,7 +105,11 @@ at a time. A new field changes the database, so it needs their yes.
 
 Ask what their stages are called. There's no screen to rename one yet, so different names are a small build. Say so, and build it only on a yes. Don't polish here: step 5 matters more.
 
-**Prove it:** drag a card and refresh. Move a lead to Won, and there's one client, not two.
+The owner can open **Task list → New client setup** and put one step on each line. Clear the list to turn it off.
+A win that makes a new client adds those tasks once. A lead matched to a current client keeps that client's tasks.
+
+**Prove it:** drag a card and refresh. Win a new lead, move it back and win it again. Check for one client and one set of tasks.
+Open **Meetings** on the lead or client. Add a call with one promise per line. Press **Make task** and open the meeting from that task.
 
 ## Step 5. This month
 

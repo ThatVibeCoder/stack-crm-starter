@@ -16,8 +16,10 @@ const state = join(folder, 'crm');
 const note = join(state, 'open-at.json');
 let app;
 
-function crm(...words) {
+const crm = (...words) => withInput('', ...words);
+function withInput(input, ...words) {
   const child = spawn(process.execPath, [`${ROOT}scripts/crm.mjs`, ...words], { env: cleanEnv({ CLIENT_BOARD_STATE: state }) });
+  child.stdin.end(input);
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data; });
   return new Promise((resolve) => child.once('close', (status) => resolve({ status, said })));
@@ -124,6 +126,43 @@ test('it never follows the app to another address, and says so when it can\'t re
     page = true;
     await refuses(/The app gave an answer this can't read\./, 'month');
   } finally { writeFileSync(note, real); other.closeAllConnections(); other.close(); }
+});
+
+async function asStaff(path) {
+  const { port } = JSON.parse(readFileSync(note, 'utf8'));
+  return (await fetch(`http://127.0.0.1:${port}/api/${path}`, { headers: { cookie: 'made_up_login=staff' } })).json();
+}
+
+test('the local examples link two clients and a lead, with one of two promises already a task', async () => {
+  const calls = await asStaff('meetings');
+  assert.deepEqual(calls.map((row) => row.client_id ?? row.lead_id), ['client-1', 'lead-3', 'client-2']);
+  const promises = calls[0].promises.split('\n');
+  assert.equal(promises.length, 2);
+  assert.deepEqual(calls[0].tasked, [{ promise: promises[0], trashed: false }]);
+  const { items } = await asStaff('to_dos');
+  assert.deepEqual(items.map((task) => [task.name, task.meeting_id, task.client_id]), [[promises[0], calls[0].id, calls[0].client_id]]);
+});
+
+test('meeting uses one local record, names its agent and never prints the private input', async () => {
+  const add = (input, ...args) => withInput(input, 'meeting', ...args);
+  const privateText = 'Private line one\nPrivate line two';
+  const body = JSON.stringify({ title: 'Review', staff_notes: privateText, promises: 'Call back\nSend draft' });
+  for (const args of [['client', 'Twin Tess', '--agent', 'Helper'], ['lead', 'Unknown', '--agent', 'Helper'], ['client', 'Ada Lark']]) {
+    assert.equal((await add(body, ...args)).status, 1);
+  }
+  const who = ['client', 'Ada Lark', '--agent', 'Helper'];
+  const bad = await add('Private invalid input', ...who);
+  assert.equal(bad.status, 1);
+  assert.doesNotMatch(bad.said, /Private/);
+  assert.deepEqual(await add(body, ...who), { status: 0, said: 'Meeting saved.\n' });
+  assert.equal((await add(body, 'lead', 'Finn Abbott', '--agent', 'Helper')).status, 0);
+  const calls = (await asStaff('meetings')).filter((row) => row.title === 'Review');
+  assert.equal(calls.length, 2);
+  assert.ok(calls.some((row) => row.client_id === 'client-1') && calls.some((row) => row.lead_id === 'lead-1'));
+  assert.ok(calls.every((row) => row.staff_notes === privateText && row.meeting_date === day(0)));
+  const history = await asStaff('history');
+  assert.ok(history.items.some((line) => line.action === 'had Helper add'));
+  assert.doesNotMatch(JSON.stringify(history), /Private/);
 });
 
 test('it only talks to the app npm start is running, never to another program at that address', async () => {

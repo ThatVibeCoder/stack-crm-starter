@@ -6,6 +6,7 @@ import { clearSearch, clientsScreen, reload as reloadClients } from './clients.j
 import { clientScreen, reload as reloadClient } from './client.js';
 import { monthScreen, reload as reloadMonth } from './month.js';
 import { reload as reloadTodo, todoScreen } from './todo.js';
+import { meetingsScreen, reload as reloadMeetings } from './meetings.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
@@ -23,6 +24,7 @@ const SCREENS = {
   client: { label: 'Client', open: clientScreen, under: 'clients' },
   month: { label: 'This month', open: monthScreen },
   todo: { label: 'Task list', open: todoScreen },
+  meetings: { label: 'Meetings', open: meetingsScreen },
   agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
@@ -44,8 +46,8 @@ async function show() {
 }
 
 // Whichever screen is open gets the latest, keeping its place. History, Team and Settings stay as they are.
-const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, trash: show };
-const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
+const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, meetings: reloadMeetings, trash: show };
+const catchUp = async () => Promise.all([RELOAD[readAddress(SCREENS).name]?.(), document.querySelector('dialog[open] .lead-meetings')?.refresh()]);
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
 current.refreshLate = async () => { if (readAddress(SCREENS).name !== 'trash') await catchUp(); };
