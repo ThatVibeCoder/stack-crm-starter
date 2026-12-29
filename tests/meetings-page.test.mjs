@@ -231,3 +231,26 @@ test('open History, Team and setup follow other saves while private rows stay of
     await page.close();
   }
 });
+
+test('an open lead keeps its draft while History, Meetings and Tasks catch up together', { skip }, async () => {
+  const page = await open('staff', 'leads', PHONE);
+  const lead = await api(page, 'POST', '/leads', { name: 'Gallery inquiry' });
+  await page.reload();
+  await page.locator(`[data-id="${lead.id}"] .open`).click();
+  const draft = page.getByLabel('Next step', { exact: true });
+  await draft.fill('Draft reply');
+  for (const label of ['Tasks', 'Meetings', 'History']) {
+    await page.locator('dialog summary', { hasText: label }).press('Enter');
+  }
+  await page.locator('dialog .history li').first().waitFor();
+  await api(page, 'PATCH', '/leads/' + lead.id, { version: lead.version, changes: { source: 'Referral' } });
+  await api(page, 'POST', '/meetings', { lead_id: lead.id, meeting_date: '2026-12-29', title: 'Briefing' });
+  await api(page, 'POST', '/to_dos', { lead_id: lead.id, name: 'Share photos' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('dialog .history ins', { hasText: 'Referral' }).waitFor();
+  await page.locator('.lead-meetings').getByText('Briefing').waitFor();
+  await page.locator('.lead-tasks').getByText('Share photos').waitFor();
+  assert.equal(await draft.inputValue(), 'Draft reply');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

@@ -14,17 +14,20 @@ export async function historyScreen(main) {
   main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
 }
 
-let asked = 0;
-export async function reload() {
-  const box = document.querySelector('.screen.history .history')?.parentElement;
-  if (!box) return;
-  const mine = ++asked;
-  while (box.isConnected && mine === asked) {
-    const fresh = historyList(null, box.wanted);
+export function reload() {
+  return document.querySelector('.screen.history .history-list')?.refresh();
+}
+
+// The page and an open record can each have a list. A late response must only
+// replace its own list, and only if nobody has asked for a newer one.
+async function refresh(box, only) {
+  const mine = ++box.asked;
+  while (box.isConnected && mine === box.asked) {
+    const fresh = historyList(only, box.wanted);
     if (!await fresh.loaded) throw new Error("History couldn't update. Try again in a moment.");
     await handsOff();
     if (box.wanted !== fresh.wanted) continue; // Show older was pressed during the refresh
-    if (box.isConnected && mine === asked) keepFocus(box.parentElement, () => box.replaceWith(fresh));
+    if (box.isConnected && mine === box.asked) keepFocus(box.parentElement, () => box.replaceWith(fresh));
     return;
   }
 }
@@ -33,7 +36,9 @@ export async function reload() {
 // `size` is how many lines to start with, so a refresh can keep the older ones someone had opened.
 export function historyList(only, size = 50) {
   const list = el('ol', { class: 'history' });
-  const box = el('div', {}, list);
+  const box = el('div', { class: 'history-list' }, list);
+  box.asked = 0;
+  box.refresh = () => refresh(box, only);
   box.wanted = size; // how many lines someone has asked to see, counting a "Show older" still loading
   // Each record's history comes a page at a time. Take the newest line from any of them, over and over.
   const sources = (only ?? [{}]).map((about) => ({ about, lines: [], more: true, before: '' }));

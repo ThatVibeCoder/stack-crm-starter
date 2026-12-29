@@ -81,15 +81,17 @@ async function freshStages() {
   setStages(stages);
   dispatchEvent(new Event('stages')); // an open form has choices to bring up to date
 }
-async function catchUp() {
+async function catchUp(live = false) {
   await freshStages();
-  await Promise.all([RELOAD[readAddress(SCREENS).name]?.(),
+  const { name } = readAddress(SCREENS);
+  // Empty Trash must only delete what was on screen. Keep that list still, even while a dialog updates.
+  await Promise.all([live && name === 'trash' ? null : RELOAD[name]?.(),
+    document.querySelector('dialog[open] details[open] .history-list')?.refresh(),
     document.querySelector('dialog[open] .lead-meetings')?.refresh(), document.querySelector('dialog[open] .lead-tasks')?.refresh()]);
 }
-current.refresh = catchUp;
-// Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
-current.refreshLate = async () => { if (readAddress(SCREENS).name === 'trash') await freshStages(); else await catchUp(); };
-const openPerson = (table, record, stale) => openRecord(table, record, { stages: me.stages, onSaved: catchUp, stale });
+current.refresh = () => catchUp();
+current.refreshLate = () => catchUp(true);
+const openPerson = (table, record, stale) => openRecord(table, record, { stages: me.stages, onSaved: current.refresh, stale });
 const find = () => openFind((table, record, stale) => { if (table === 'clients') location.hash = address('client', record.id); else openPerson(table, record, stale); });
 
 async function start() {

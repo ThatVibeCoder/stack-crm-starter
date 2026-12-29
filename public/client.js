@@ -32,11 +32,11 @@ export async function reload() {
   leads = everyLead.filter((lead) => lead.client_id === id);
   tasks = items.filter((task) => task.status !== 'Done' && (task.client_id === id || leads.some((lead) => lead.id === task.lead_id)));
   await handsOff();
-  if (box !== main || !main.isConnected || drawn === state()) return;
+  if (box !== main || !main.isConnected || mine !== newest) return;
   const older = past;
-  keepFocus(main, draw);
+  if (drawn !== state()) keepFocus(main, draw);
   if (!client || !older) return;
-  // Something changed, so the history has a new line. Swap it in once it has loaded.
+  // History can change even when the record itself stayed the same.
   const turn = ++pastAsked;
   let fresh, loaded;
   do { // again if they asked for older lines while this was loading, or the press would be undone
