@@ -32,7 +32,7 @@ test('several ports in a row turn out to be taken: it keeps trying, and stops in
   };
   const last = await run({ OPENS_ON: String(first + 2) });
   assert.match(last.output, new RegExp(`Ready: http://127\\.0\\.0\\.1:${first + 2}\\b`));
-  assert.match(last.output, new RegExp(`The app moved to port ${first + 2}, because another program is using ${first} to ${first + 1}\\.`), 'and says why');
+  assert.match(last.output, new RegExp(`The app started on port ${first + 2}, because the ports before it weren't available\\.`));
   assert.equal(last.tried.at(-1), first + 2);
   assert.doesNotMatch(last.output, /ERROR/, 'losing a port is not something to worry anyone with');
 
