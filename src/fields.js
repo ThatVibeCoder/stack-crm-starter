@@ -32,6 +32,7 @@ const oneOf = (label, choices) => (value) => {
   if (!choices.includes(value)) throw new Refusal(400, `${label} must be one of: ${choices.join(', ')}.`);
   return value;
 };
+export const BUSINESS = { name: text('Business name', 120, true), color: oneOf('Business color', COLORS) };
 const onOff = (label) => (value) => { if (typeof value !== 'boolean') throw new Refusal(400, `${label} must be on or off.`); return value ? 1 : 0; };
 const date = (label) => (value) => {
   const clean = text(label, 10)(value);

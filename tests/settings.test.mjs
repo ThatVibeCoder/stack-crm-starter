@@ -46,7 +46,7 @@ test('it names the database company, and no part of the address or a setting is 
 
 test('every link into the guide lands on a real heading', () => {
   const links = [...readFileSync(`${ROOT}public/settings.js`, 'utf8').matchAll(/guide\('([^'#]+)(?:#([^']+))?'/g)];
-  assert.equal(links.length, 4);
+  assert.ok(links.length >= 6);
   for (const [, page, place] of links) {
     const headings = readFileSync(`${ROOT}${page}`, 'utf8').match(/^#+ .+$/gm).map((line) => line.replace(/^#+ /, '').toLowerCase().replace(/[^\w\s-]/g, '').replaceAll(' ', '-'));
     if (place) assert.ok(headings.includes(place), `${page}#${place}`);
@@ -69,7 +69,51 @@ test('your name opens Settings: the owner sees connections, staff on a phone see
   await phone.getByRole('link', { name: 'Sam Staff, Settings' }).click();
   await phone.getByText('sam@example.com').waitFor();
   assert.equal(await phone.getByRole('heading', { name: 'Connections' }).count(), 0);
+  await phone.evaluate(() => { location.hash = '#settings/developer'; });
+  await phone.waitForFunction(() => location.hash === '#settings/developer' && document.querySelector('.settings-panel h2')?.textContent === 'You');
+  assert.equal(await phone.locator('.settings-menu nav').count(), 0);
   assert.ok(!asked.some((address) => address.includes('/connections')));
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual([...page.errors, ...phone.errors], []);
+});
+
+test('business settings belong to the signed-in owner and reject stale saves', async () => {
+  const app = await openApp();
+  try {
+    await app.db.query(OTHER_BUSINESS);
+    const other = await app.as('zed@example.com');
+    const was = (await app.owner.get('/me')).body.account;
+    const change = { name: 'New Studio', color: 'purple', was };
+    assert.equal((await app.raw('/api/business', { method: 'PATCH' })).status, 401);
+    assert.equal((await app.staff.patch('/business', change)).status, 403);
+    for (const invalid of [{ account_id: 'acct-2' }, { name: ' ' }, { color: 'unknown' }]) {
+      assert.equal((await app.owner.patch('/business', { ...change, ...invalid })).status, 400);
+    }
+    assert.equal((await app.owner.patch('/business', change)).status, 200);
+    assert.equal((await app.owner.patch('/business', change)).status, 409);
+    assert.deepEqual((await app.staff.get('/me')).body.account, { name: change.name, color: change.color });
+    assert.equal((await other.get('/me')).body.account.name, 'Other Studio');
+    assert.equal((await app.owner.get('/history')).body.items[0].after.color, 'purple');
+    assert.equal((await app.owner.post('/export', {})).body.tables.accounts[0].color, 'purple');
+  } finally { await app.close(); }
+});
+
+test('settings links work by keyboard, survive reload and stay on the phone screen', { skip }, async () => {
+  const page = await open('owner', 'settings', PHONE);
+  const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  for (const title of ['You', 'Backups', 'Developer', 'Agent teams', 'Lead stages', 'Connections', 'Business']) {
+    await nav.getByRole('link', { name: title }).press('Enter');
+    await page.getByRole('heading', { name: title, exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.getByLabel('Business name').fill('Maple Studio');
+  await page.getByLabel('Business color').selectOption('teal');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Business saved.').waitFor();
+  await page.reload();
+  assert.equal(await page.getByLabel('Business name').inputValue(), 'Maple Studio');
+  assert.equal(await page.getByLabel('Business color').inputValue(), 'teal');
+  await page.getByRole('link', { name: 'Back to CRM' }).click();
+  await page.locator('#top').getByText('Maple Studio').waitFor();
+  assert.deepEqual(page.errors, []);
 });

@@ -17,6 +17,16 @@ let asked = 0;
 const remember = (value) => { try { localStorage.setItem('menu', value); } catch { /* private window: just don't remember */ } };
 const remembered = () => { try { return localStorage.getItem('menu'); } catch { return null; } };
 
+export function showBusiness(me) {
+  const { name, color } = me.account;
+  const badge = side.querySelector('.brand .letter');
+  badge.textContent = [...name.trim()][0]?.toUpperCase() ?? '';
+  badge.style.borderBottom = '4px solid var(--' + color + ')';
+  badge.title = COPIES[me.copy] ? name + '. ' + COPIES[me.copy] : name;
+  for (const label of document.querySelectorAll('#account, #top strong, .settings-name')) label.textContent = name;
+  document.title = document.title.split(' - ')[0] + ' - ' + name;
+}
+
 export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const copy = COPIES[me.copy];
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
@@ -79,6 +89,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
     el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
+  showBusiness(me);
   bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.

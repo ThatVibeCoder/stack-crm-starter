@@ -9,12 +9,12 @@
 // The change and its history row are in one transaction, so you never get one without the other.
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { AGENT_STEP, CLIENT, LEAD, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskNames } from './fields.js';
+import { AGENT_STEP, BUSINESS, CLIENT, LEAD, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
-const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const ONE = { accounts: 'business', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -897,6 +897,16 @@ function dataFor(db, user, today) {
   }
 
   return {
+    saveBusiness: ({ was, ...input }) => write(async (sql, now) => {
+      const next = clean(BUSINESS, input);
+      if (!next.name || !next.color) throw new Refusal(400, 'Pick a business name and color.');
+      const [row] = await sql('SELECT id, name, color FROM accounts WHERE id = $1', account);
+      if (row.name !== was?.name || row.color !== was?.color) throw new Refusal(409, 'The business changed. Reopen Business before saving.');
+      if (row.name === next.name && row.color === next.color) return next;
+      await sql('UPDATE accounts SET name = $2, color = $3 WHERE id = $1', account, next.name, next.color);
+      await history(sql, now, 'changed', 'accounts', [row], { name: row.name, color: row.color }, next);
+      return next;
+    }, { owner: true }),
     me: async () => ({
       name: user.name, email: user.email, role: user.role,
       account: { name: user.account_name, color: user.account_color }, stages: await listStages(read),

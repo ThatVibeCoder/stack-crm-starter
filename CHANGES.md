@@ -2,6 +2,9 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 5. Settings by section (December 29, 2026)
+- Click your name to open Settings. Staff see their own details. Owners can change the business name and color on this copy, edit Lead stages and check connections, teams, backups and developer information.
+
 ## 4. Change your lead stages on Settings (December 29, 2026)
 - The owner can rename any stage, and add, move or remove the ones besides Won and Lost. Under your name, then Lead stages.
 - A stage with leads in it, Trash included, can't be removed until they are moved.

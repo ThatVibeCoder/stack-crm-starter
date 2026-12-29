@@ -14,7 +14,7 @@ import { reload as reloadSettings, settingsScreen } from './settings.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { watch } from './live.js';
-import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
+import { showBusiness, buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
 import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
@@ -29,16 +29,18 @@ const SCREENS = {
   settings: { label: 'Settings', open: settingsScreen }, // from your name, at the bottom of the menu
 };
 let me;
+let back = '#leads';
 
 async function show() {
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
+  if (name !== 'settings') back = location.hash;
   markPlace(name, view, SCREENS[name].under);
   document.title = `${SCREENS[name].label} - ${me.account.name}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
   document.getElementById('main').replaceChildren(box);
-  try { await SCREENS[name].open(box, me, view); } catch (error) {
+  try { await SCREENS[name].open(box, me, view, back); } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
 }
@@ -49,9 +51,14 @@ const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClien
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 async function freshStages() {
   const mine = ++asked;
-  const stages = await get('/stages');
+  const { account, stages, role, email } = await get('/me');
   if (mine < newest) return;
   newest = mine;
+  if (role !== me.role || email !== me.email) { location.reload(); return; }
+  if (me.account.name !== account.name || me.account.color !== account.color) {
+    me.account = account;
+    showBusiness(me);
+  }
   me.stages = stages;
   setStages(stages);
 }
@@ -80,7 +87,7 @@ async function start() {
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (['client', 'agents'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['client', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });

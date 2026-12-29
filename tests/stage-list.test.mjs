@@ -135,7 +135,7 @@ test('a full copy made after renaming, adding and removing passes restore-check'
 
 test('on Settings by keyboard, and the other screens follow by themselves', { skip }, async () => {
   const board = await open('staff', 'leads', { live: true });
-  const page = await open('owner', 'settings');
+  const page = await open('owner', 'settings/stages');
   const list = page.locator('.stage-list');
   const shown = () => list.locator('strong').allTextContents();
   const press = async (name) => { await page.getByRole('button', { name, exact: true }).focus(); await page.keyboard.press('Enter'); };
@@ -176,7 +176,7 @@ test('on Settings by keyboard, and the other screens follow by themselves', { sk
   assert.ok(await page.getByRole('button', { name: 'Move New up', exact: true }).isDisabled());
 
   // Another owner's change shows on an open Settings screen, and in the lead form.
-  const other = await open('owner', 'settings', { live: true });
+  const other = await open('owner', 'settings/stages', { live: true });
   await other.locator('.stage-list strong').first().waitFor();
   await api(page, 'POST', '/stages', { name: 'From elsewhere' });
   await other.locator('.stage-list').getByText('From elsewhere').waitFor();
@@ -186,7 +186,7 @@ test('on Settings by keyboard, and the other screens follow by themselves', { sk
 });
 
 test('on a phone it fits, and the buttons are big enough to press', { skip }, async () => {
-  const phone = await open('owner', 'settings', PHONE);
+  const phone = await open('owner', 'settings/stages', PHONE);
   await phone.locator('.stage-list .row').first().waitFor();
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const heights = await phone.locator('.stage-list button').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));

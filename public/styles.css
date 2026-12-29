@@ -364,3 +364,42 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #bar > * { flex-direction: row; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { #side, .menu-open #side { transition: none; } }
+
+/* Settings uses its own menu. Keep the normal sidebar state for the trip back. */
+body:has(.settings-menu) { padding: 0; }
+body:has(.settings-menu) :is(#side, #top, #bar) { display: none; }
+main:has(.settings-menu) { padding: 0; }
+.screen.settings { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: none; }
+.settings-menu { background: var(--side); color: white; position: sticky; top: 0; height: 100dvh; overflow: auto; padding: 22px 16px; }
+.settings-menu h1 { margin: 25px 10px 2px; }
+.settings-name { display: block; font-size: 14px; font-weight: 500; color: var(--side-quiet); margin: 0 10px 28px; overflow-wrap: anywhere; }
+.settings-menu nav { gap: 4px; }
+.settings-menu nav a { min-height: 44px; }
+.settings-menu :focus-visible { outline-color: white; outline-offset: -2px; }
+.back-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--side-ink); text-decoration: none; }
+.back-link:hover { color: white; text-decoration: underline; }
+.settings-panel { width: min(100%, 846px); margin: 0 auto; padding: 52px 32px; min-width: 0; }
+.settings-panel h2 { font-size: 26px; letter-spacing: -.02em; }
+.settings-panel .part { margin: 0 0 6px; flex-wrap: wrap; gap: 8px; }
+.settings-panel > p { margin-bottom: 24px; }
+.settings-panel .row.still { padding: 20px; }
+.settings-panel .who { gap: 5px; }
+.settings-panel .who a { font-size: 14px; }
+.business-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 24px; }
+.business-form label { display: grid; gap: 6px; font-weight: 600; }
+.business-form :is(input,select) { font-weight: 400; min-height: 44px; }
+.business-form select { width: min(220px, 75%); }
+.business-form button { justify-self: start; min-height: 44px; }
+.business-dot { width: 24px; height: 24px; border-radius: 50%; }
+@media (max-width: 760px) {
+  .screen.settings { display: block; }
+  .settings-menu { position: static; height: auto; padding: 8px 12px 12px; }
+  .settings-menu h1 { font-size: 20px; margin: 4px 10px; }
+  .settings-name { margin-bottom: 10px; }
+  .settings-menu nav { flex-direction: row; overflow-x: auto; }
+  .settings-menu nav a { flex: none; gap: 6px; }
+  .settings-panel { padding: 24px 16px; }
+  .settings-panel h2 { font-size: 22px; }
+  .settings-panel .row.still { padding: 16px; flex-wrap: wrap; }
+  .settings-panel .who { flex: 1 1 148px; }
+}
