@@ -19,10 +19,10 @@ import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
 import { changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
-import { atSupabase, openDatabase } from '../src/db.js';
+import { atSupabase, connectionSettings, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
 import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.mjs';
-import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
+import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly, typedWhole } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { publicFiles } from './teams.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
@@ -101,7 +101,7 @@ async function askHidden(question) {
 async function ownerSaysYes(what) {
   if (!isReal) return;
   console.log(`\nThis changes the REAL copy: ${what}`);
-  if ((await ask(`To go ahead, type: ${YES}\n> `)).toLowerCase() !== YES) stop('Nothing was changed.');
+  if (!(await typedWhole(ask, YES))) stop('Nothing was changed.');
 }
 
 // `npm run real:deploy --new-address` arrives here without that word: npm takes it, and only leaves a setting behind. So
@@ -135,6 +135,9 @@ function whichDatabase(at, salt) {
 async function open(name) {
   const address = (name === 'practice' && process.env.PRACTICE_DATABASE_URL) || await askHidden(`Paste the ${name} database's address`);
   neverShow(address);
+  try { connectionSettings(address); } catch { // the app's own reader decides, so what works there works here
+    stop(`That isn't a whole database address${address ? '. Was it just the password?' : ': nothing was pasted'}. A whole one starts with postgresql:// and has your password inside it. SETUP.md step 3 shows where to copy it. Nothing was changed.`);
+  }
   const db = openDatabase(address);
   const found = await copyOf(db);
   if (found && found !== name) stop(`That is the ${found} database, not the ${name} one. Nothing was changed.`);

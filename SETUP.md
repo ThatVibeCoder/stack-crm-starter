@@ -3,7 +3,8 @@
 Do this in order. You make two copies: **practice** (made-up people) and **real**. Do all of practice first. No real client goes in before step 8.
 
 **What has been checked:** on December 29, 2026 one owner did steps 2 to 6 on new, real Supabase and Cloudflare accounts, signed in, and
-saved a lead. All of step 7, and the real copy in step 8, have only been checked on a computer. Buttons move. If a screen doesn't
+saved a lead. The same owner put the real copy online with step 8, signed in, and found it empty and separate from practice. From step 7
+they checked the lead, the Trash and TEST ZEBRA rows online. The second person, the wifi and the full copy rows have only been checked on a computer. Buttons move. If a screen doesn't
 match, stop and ask Claude to look up the current page.
 
 **Have ready:** your email open for sign-in codes, your password manager, and a card or PayPal. Cloudflare asks for one in step 5, with a billing
@@ -64,7 +65,7 @@ npm run practice:deploy
 ```
 You run all three yourself, in your own Terminal window (README, "Try it", step 5, shows how to open it in the app's folder). The last one
 refuses to run inside Claude Code or Codex, because practice and real share one Cloudflare account.
-Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
+Each asks you to paste the practice database's address: the whole line, not only the password. Nothing shows as you paste. The middle one also asks for the email
 you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
 app is closed to everybody, you too. If you open it, it says the login isn't set up yet.
@@ -100,6 +101,7 @@ Copy the tag and the team name for your AI, and it puts them in `wrangler.jsonc`
 **You should see:** "a signed-out visitor is sent to the login page". Open the address, sign in with the emailed code, and
 Dashboard offers to add your first lead, client or task. Your name is at the bottom of the menu. Neither the tag nor the team name is a password, so both are fine to save to GitHub.
 
+**It stays on "Opening..." right after publishing?** The new version is still reaching everywhere. The page tries again by itself. If it doesn't open, wait a minute and choose **Try again**.
 **It still says the login isn't set up?** The code worked, but part 3 hasn't finished. Run it again, then refresh.
 **It says the database couldn't be reached?** In Cloudflare open **Workers & Pages > client-board-practice**, then its live logs, and start them.
 Refresh the app, and open the newest line. It says why, with the address hidden, so it's safe to show Claude.
@@ -117,12 +119,12 @@ Use made-up people only.
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
 | Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice. Delete only the generated .sql file it names after the check. Keep the full copy. |
-| Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
+| Add a client called TEST ZEBRA | It's in practice. Step 8 has you check that it is not in real |
 
 ## 8. The real one
-Only when every row in step 7 passed and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, but nobody has run the real ones on a real account yet.
+Only when every row in step 7 passed (for TEST ZEBRA, that it's in practice) and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, and one owner has run them on real accounts, with made-up people only.
 **You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
-the real database's address, and to type `yes, change the real one`. If `real:deploy` says this computer has another Cloudflare sign-in,
+the real database's address, and to type the whole line `yes, change the real one`. Each publish runs every test first, which takes a few minutes. Red lines partway through are normal if it ends with `fail 0`. If `real:deploy` says this computer has another Cloudflare sign-in,
 run the command it shows you, then try again. You'll sign in again next time another project needs it. `real:db` also asks for the practice one, to check it had the changes first.
 If this folder uses git, save your work first, or the last command stops. If it doesn't, that command keeps a copy of this
 version of the app in `backups/app-<date>`.
@@ -131,11 +133,12 @@ npm run real:db
 npm run real:owner
 npm run real:deploy
 ```
-Then do steps 5 (parts 3 to 5) and 6 again for **client-board-real**. It gets its own, different AUD tag: in
+Then do steps 5 (parts 3 to 5) and 6 again for **client-board-real**. Choose **Cloudflare account** as its policy again and give it its own list of emails. Don't pick
+the practice policy from the menu: then anyone you add to practice later gets past the real login too. It gets its own, different AUD tag: in
 `wrangler.jsonc`, put it in place of `PASTE-REAL-AUD`. The team name is already filled in. Save to git, run
-`npm run real:deploy` again, and do the first five checks in step 7 on the real address.
+`npm run real:deploy` again, and do the first five checks in step 7 on the real address. Then check that TEST ZEBRA is **not** there.
 
-**Only now add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
+**Only when all of that passed, add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
 
 ## Looking after it
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then

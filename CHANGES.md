@@ -2,6 +2,13 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 13. Opening right after a publish (December 29, 2026)
+- For a few seconds after you publish, the page could stay on "Opening...". Now it tries again by itself, and if it still can't open, it says so and gives you **Try again**.
+- Pasting only the password, not the whole database address, now says exactly that.
+- Typing only "yes" for the real copy asks for the whole line once more, instead of stopping.
+
+The new file is `public/start-check.js`. `public/index.html`, `public/styles.css`, `scripts/online.mjs` and `scripts/lib.mjs` changed. The database didn't.
+
 ## 12. Winning another lead (December 29, 2026)
 If the email matches a client in Trash, choose **Restore and link** to bring them back without a second set of setup tasks. A stage refresh no longer makes an untouched form ask you to save. Extra spaces no longer let the same stage name slip in twice.
 
