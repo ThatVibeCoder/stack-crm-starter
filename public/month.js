@@ -189,16 +189,21 @@ async function tick(task, box) {
 const redrawn = () => { drawn = ''; return current.refresh(); };
 const putRight = (error) => { redrawn().catch(() => {}); throw error; };
 
+// Each month's list keeps one id until it is added. So after a lost answer, trying again can't add it twice, even from a new box.
+const pastes = new Map();
+
 function addDialog(client) {
   const text = el('textarea', { id: 'new-tasks', rows: 8, placeholder: 'Fix the contact form\nNew photos for the home page', oninput: () => check() });
-  const paste = crypto.randomUUID(); // so pressing again after a lost answer can't add the list twice
   // Without the dots, numbers and empty boxes a pasted list may have in front, or invisible characters.
   const tidy = (name) => name.replace(/^(?:[\s\p{Cf}]|(?:[-*\u2022]|\d+[.)]|\[[ x]?\])(?=\s|$))+|[\s\p{Cf}]+$/giu, '');
   const lines = () => text.value.split('\n').map((name, i) => ({ name: tidy(name), number: i + 1 })).filter(({ name }) => /[\p{L}\p{N}]/u.test(name));
   const names = () => lines().map(({ name }) => name);
   const seen = el('div', { 'aria-live': 'polite' });
   const add = button('Add tasks', async () => {
-    const { added } = await post(`/months/${client.month.id}/tasks`, { paste, names: names() });
+    const { id } = client.month;
+    if (!pastes.has(id)) pastes.set(id, crypto.randomUUID());
+    const { added } = await post(`/months/${id}/tasks`, { paste: pastes.get(id), names: names() }).catch(putRight);
+    pastes.delete(id);
     if (form.isConnected) closeDialog();
     toast(`Added ${plural(added, 'task')} for ${client.name}.`);
     await catchUpAfterSave(redrawn);

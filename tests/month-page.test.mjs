@@ -178,6 +178,43 @@ test('a pasted list is never added twice, and only real lines count', { skip }, 
   assert.deepEqual(page.errors, []);
 });
 
+test('after a lost answer the page shows what was added, and pasting it again in a new box adds nothing', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Late Larry');
+  const paste = async (text) => {
+    await page.getByRole('button', { name: 'Add tasks' }).first().click();
+    await page.getByRole('textbox', { name: /One task on each line/ }).fill(text);
+    await page.locator('dialog').getByRole('button', { name: /^Add/ }).click();
+  };
+  const added = async () => (await api(page, 'GET', '/months')).clients.find((one) => one.id === 'late').month.tasks.slice(4);
+  await page.route('**/api/months/*/tasks', loseAnswer);
+  await paste('Red\nBlue');
+  await says(page, /Couldn't reach the app/);
+  await page.unroute('**/api/months/*/tasks');
+  await box(page, 'Blue').waitFor({ state: 'attached' }); // on the page behind the box
+  page.once('dialog', (ask) => ask.accept());
+  await page.locator('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+
+  // Another screen in between, and one of them taken off: only that one is added again.
+  await page.goto(`${page.url().split('#')[0]}#leads`);
+  await page.getByRole('heading', { name: 'Leads', level: 1 }).waitFor();
+  await page.goto(`${page.url().split('#')[0]}#month`);
+  const [red] = await added();
+  await api(page, 'PATCH', `/tasks/${red.id}`, { version: 1, changes: { removed: true } });
+  await openRow(page, 'Late Larry');
+  await paste('Red\nBlue');
+  await says(page, 'Added 2 tasks for Late Larry.');
+  assert.deepEqual((await added()).map((task) => task.name).sort(), ['Blue', 'Red']);
+
+  await paste('Blue'); // that list is finished, so the same words again are a new task
+  await says(page, 'Added 1 task for Late Larry.');
+  const now = await added();
+  assert.deepEqual(now.map((task) => task.name).sort(), ['Blue', 'Blue', 'Red']);
+  for (const task of now) await api(page, 'PATCH', `/tasks/${task.id}`, { version: 1, changes: { removed: true } });
+  assert.deepEqual(page.errors, []);
+});
+
 test('a refresh in the middle of a slow tick doesn\'t flip the box back', { skip }, async () => {
   const page = await open('owner', 'month');
   await openRow(page, 'Calm Cara');

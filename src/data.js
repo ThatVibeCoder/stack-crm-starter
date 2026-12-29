@@ -279,13 +279,13 @@ function dataFor(db, user, today) {
       if (month.kind === 'paused' || month.kind === 'not recorded') throw new Refusal(400, `Nothing is owed for this month, because it is ${month.kind}.`);
       if (month.ends_on < today) throw new Refusal(400, 'That month is over. Add it to the month they are in now.');
       const [{ count, last }] = await sql('SELECT CAST(count(*) AS INTEGER) AS count, max(position) AS last FROM tasks WHERE month_id = $1 AND account_id = $2', month.id, account);
-      const here = (await sql('SELECT name FROM tasks WHERE month_id = $1 AND account_id = $2 AND starts_with(id, $3)', month.id, account, `${paste}-`)).map((task) => task.name);
-      const had = here.length;
+      const sent = await sql('SELECT name, removed FROM tasks WHERE month_id = $1 AND account_id = $2 AND starts_with(id, $3)', month.id, account, `${paste}-`);
+      const here = sent.filter((task) => !task.removed).map((task) => task.name); // one taken off since then can be added again
       const fresh = names.filter((name) => { const at = here.indexOf(name); if (at >= 0) here.splice(at, 1); return at < 0; });
       if (!fresh.length) return { added: names.length };
       if (count + fresh.length > 500) throw new Refusal(400, 'A month can hold 500 tasks at most.');
       const rows = await insert(sql, 'tasks', fresh.map((name, i) => (
-        { id: `${paste}-${had + i + 1}`, account_id: account, client_id: client.id, month_id: month.id, name, position: (last ?? 0) + i + 1, created_at: now, updated_at: now })));
+        { id: `${paste}-${sent.length + i + 1}`, account_id: account, client_id: client.id, month_id: month.id, name, position: (last ?? 0) + i + 1, created_at: now, updated_at: now })));
       await touch(sql, month.id);
       await history(sql, now, 'added', 'tasks', rows.map((row) => ({ ...row, name: `${row.name} for ${client.name}` })));
       return { added: names.length };
@@ -635,5 +635,6 @@ function different(row, wanted) {
 function explain(error) {
   if (error.constraint === 'clients_one_email') throw new Refusal(409, 'Another client already has that email address.');
   if (error.constraint === 'team_one_email') throw new Refusal(409, "That email can't be added because it is already in use.");
+  if (error.constraint === 'tasks_pkey') throw new Refusal(409, 'That list was already added somewhere else. Refresh the page, then paste it again.');
   throw error;
 }

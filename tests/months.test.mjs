@@ -167,6 +167,18 @@ test('ticking, undoing, removing and adding, with who and when, and the same tic
   await assert.rejects((await on('2027-02-15')).addTasks(m.id, { names: ['Late'] }), /month is over/);
 });
 
+test('a list\'s id that was already used for another client is refused plainly, and adds nothing', async () => {
+  const one = await newClient('2027-01-15');
+  const two = await (await on('2027-01-15')).addClient({ name: 'Second Person', plan_id: one.plan_id, start_date: '2027-01-15' });
+  const monthOf = async ({ id }) => (await see('2027-01-16', id)).month;
+  const data = await on('2027-01-16');
+  const paste = crypto.randomUUID();
+  await data.addTasks((await monthOf(one)).id, { paste, names: ['A'] });
+  await assert.rejects(data.addTasks((await monthOf(two)).id, { paste, names: ['B'] }), { status: 409, message: /already added somewhere else/ });
+  assert.equal((await monthOf(two)).owed, 3);
+  await assert.rejects(data.addTasks((await monthOf(two)).id, { paste: 'short', names: ['B'] }), { status: 400 });
+});
+
 test('changing a plan counts from next month, even when nobody had opened this one yet', async () => {
   const p = await plan();
   const { id } = await (await on('2027-01-15')).addClient({ name: 'Ann', plan_id: p.id, start_date: '2027-01-15' });
