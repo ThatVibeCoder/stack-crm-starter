@@ -1,13 +1,13 @@
 // Your agent teams: departments, their teams, how each one works, who is on it and what they can do.
 // It shows what is in agent-teams.json. `npm run teams` writes that file from your departments folder. Until then, it shows the examples.
-import { el, heading } from './ui.js';
+import { el, heading, toast } from './ui.js';
 import { icon } from './icons.js';
 import { colorOf, flowPicture } from './flow.js';
 
 const skillsOf = (team) => [team, ...team.members].flatMap((one) => one.skills);
 const many = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`;
-const peopleCount = (team) => team.members.length === 1 ? '1 person' : `${team.members.length} people`;
-const counts = (team) => `${peopleCount(team)} · ${many(skillsOf(team).length, 'skill')}`;
+const memberCount = (team) => many(team.members.length, 'member');
+const counts = (team) => `${memberCount(team)} · ${many(skillsOf(team).length, 'skill')}`;
 const colored = (node, color) => { node.style.setProperty('--dot', color); return node; };
 const department = (team) => colored(el('span', { class: 'department' }, team.department), team.color);
 const setup = 'In your company folder, ask Claude or Codex to show your agent teams on this page.';
@@ -48,10 +48,13 @@ export async function agentsScreen(main, me, view) {
   if (answer?.status === 404) answer = await fetch('/agent-teams-example.json').catch(() => null);
   if (!answer?.ok) throw new Error("Your agent teams couldn't be loaded. Check your internet and try again.");
   const data = await answer.json();
+  // Each navigation gets its own screen. An old response must not consume a newer return trip.
+  if (!main.isConnected) return;
+  if (view === '_automations') { automationPage(main, data); return; }
   const { teams, departments } = directory(data.departments);
   if (view) {
     if (returning?.id !== view) returning = null;
-    teamPage(main, teams.find((team) => team.id === view));
+    teamPage(main, teams, teams.findIndex((team) => team.id === view));
     return;
   }
   const last = returning;
@@ -84,18 +87,51 @@ export async function agentsScreen(main, me, view) {
   }
 }
 
-// Section links can go below the heading when Automations is available.
+// Generated team IDs contain letters, numbers and hyphens only. The underscore keeps this address separate.
+function sections(jobs) {
+  const link = (href, label, active) => el('a', { href, 'aria-current': active ? 'page' : null }, label);
+  return el('div', { class: 'directory-links', role: 'navigation', 'aria-label': 'Team directory' },
+    link('#agents', 'Agent teams', !jobs), link('#agents/_automations', 'Automations', jobs));
+}
+
+const total = (name, label, value) => el('div', {},
+  el('dt', {}, icon(name), label), el('dd', {}, value));
+
+function automationPage(main, { example, automations = [], automationError }) {
+  const help = 'Ask your AI to add automations/index.json in the CRM folder, then run npm run teams in the CRM folder. See docs/your-company-folder.md.';
+  const examples = example && el('details', { class: 'team-help' },
+    el('summary', {}, 'These automations are examples. ', el('span', {}, 'How to show your own')), el('p', {}, help));
+  main.replaceChildren(el('header', {}, heading('Automations', 'Scheduled and event-driven jobs. This directory does not run or monitor them.', sections(true)), examples));
+  if (automationError) {
+    main.append(empty('Couldn’t read the automation list', 'Check automations/index.json against docs/your-company-folder.md, then run npm run teams again.'));
+    return;
+  }
+  const scheduled = automations.filter((job) => job.type === 'schedule').length;
+  main.append(el('dl', { class: 'team-totals', 'aria-label': 'Listed automations' },
+    total('todo', 'Listed jobs', automations.length), total('clock', 'Scheduled', scheduled),
+    total('route', 'Event driven', automations.length - scheduled), total('agents', 'Teams', new Set(automations.map((job) => job.team)).size)));
+  if (!automations.length) { main.append(empty('No automations listed yet', help)); return; }
+  main.append(el('div', { class: 'job-list' }, automations.map((job) => {
+    const timed = job.type === 'schedule';
+    return el('article', { class: 'job' },
+      el('div', { class: 'job-title' }, icon(timed ? 'clock' : 'route'),
+        el('div', {}, el('h2', {}, job.name), el('span', {}, job.purpose))),
+      el('div', {}, el('strong', {}, timed ? 'Schedule' : 'Trigger'), el('span', {}, job.when)),
+      el('div', {}, el('strong', {}, job.team), el('span', {}, job.runner)),
+      el('div', {}, el('strong', {}, 'Where to check'), el('span', {}, job.check)),
+      el('span', { class: 'job-status' }, 'No runs reported'));
+  })));
+}
+
 function overviewHeader(example, size) {
   const help = example && el('details', { class: 'team-help' },
     el('summary', {}, 'These teams are examples. ', el('span', {}, 'How to show your own')), el('p', {}, setup));
-  return el('header', {}, heading('Agent teams', size > 0 && 'Open a team to see who does what and how it works.', help));
+  return el('header', {}, heading('Agent teams', size > 0 && 'Edit teams in your company vault’s departments folder. Run “npm run teams” here to refresh.', sections(false)), help);
 }
 
 function totals(teams, departments) {
-  const total = (name, label, value) => el('div', {},
-    el('dt', {}, icon(name), label), el('dd', {}, value));
   return el('dl', { class: 'team-totals', 'aria-label': 'All teams' },
-    total('agents', 'Agent teams', teams.length), total('clients', 'People', teams.flatMap((team) => team.members).length),
+    total('agents', 'Agent teams', teams.length), total('clients', 'Members', teams.flatMap((team) => team.members).length),
     total('sparkle', 'Skills', teams.flatMap(skillsOf).length), total('leads', 'Departments', departments.length));
 }
 
@@ -121,6 +157,20 @@ function teamIcon(name) {
   return 'agents';
 }
 
+function summon(command) {
+  if (!command) return null;
+  const label = el('span', { 'aria-live': 'polite' }, 'Summon');
+  let timer;
+  return el('button', { type: 'button', class: 'summon', title: 'Copy ' + command, onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      label.textContent = 'Copied';
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = 'Summon'; }, 1800);
+    } catch { toast('Could not copy. Select the command and copy it yourself.', true); }
+  } }, label, el('code', {}, command));
+}
+
 function card(team, picked) {
   const members = roster(team);
   const remember = (event) => {
@@ -130,31 +180,46 @@ function card(team, picked) {
     el('div', { class: 'team-top' }, el('span', { class: 'team-symbol' }, icon(teamIcon(team.name))), department(team)),
     el('h2', { id: `team-${team.id}`, title: team.name }, team.name),
     el('span', { class: 'about' }, team.about || 'No description yet.'),
-    team.command && el('code', { title: team.command }, team.command),
-    el('span', { class: 'team-counts' }, icon('clients'), peopleCount(team), icon('sparkle'), many(skillsOf(team).length, 'skill')));
-  return colored(el('article', { class: 'agent-team' }, link, members), team.color);
+    el('span', { class: 'team-counts' }, icon('clients'), memberCount(team), icon('sparkle'), many(skillsOf(team).length, 'skill')));
+  return colored(el('article', { class: 'agent-team' }, link, summon(team.command), members), team.color);
 }
 
-function teamPage(main, team) {
+function teamPage(main, teams, index) {
+  const team = teams[index];
   const back = el('a', { class: 'back', href: '#agents' }, 'Agent teams');
   if (!team) { main.replaceChildren(back, heading("This team isn't here", 'It may have been renamed or taken out.')); return; }
-  const picture = el('div', {},
-    !team.flow && el('p', { class: 'quiet drawn' }, "Drawn from this team's folders. To show the steps, ask Claude or Codex to add a flow.json for this team."),
-    flowPicture(team.flow ?? fromFolders(team), team.name));
+  const workflows = team.workflows || [];
+  const picture = el('div', { class: 'team-picture' });
+  const draw = (index) => picture.replaceChildren(flowPicture(team.flow ?? workflows[index] ?? fromFolders(team), team.name));
+  draw(0);
+  const picker = workflows.length > 1 && el('select', { 'aria-label': 'Workflow', onchange: (event) => draw(event.target.selectedIndex) },
+    workflows.map((item) => el('option', {}, item.name)));
   const people = everyone(team);
   const members = el('div', { class: 'agent-teams members' });
   members.append(...people.map((one) => member(one, team.color)));
   if (!people.length) members.append(empty('No members or skills yet', 'Members and skills will appear here when you add them to the team folder.'));
-  main.replaceChildren(el('div', { class: 'team-path' }, back, department(team)),
-    heading(team.name, team.about, team.command && el('code', {}, team.command)),
-    ...tabs([['How it works', picture], ['Members and skills', members]], counts(team)));
+  const jump = (delta, label, sign) => {
+    const target = teams[(index + delta + teams.length) % teams.length];
+    return el('a', { href: '#agents/' + target.id, 'aria-label': label, title: target.name }, sign);
+  };
+  const pager = teams.length > 1 && el('div', { class: 'team-pager' }, jump(-1, 'Previous team', '←'),
+    'Team ' + (index + 1) + ' of ' + teams.length, jump(1, 'Next team', '→'));
+  const [bar, ...pages] = tabs([['How it works', picture], ['Members and skills', members]]);
+  if (picker) bar.append(picker);
+  main.replaceChildren(el('header', { class: 'team-intro' },
+    el('div', { class: 'team-path' }, back, el('span', { class: 'crumb' }, '› ' + team.name), pager),
+    el('div', { class: 'team-title' }, el('h1', { title: team.name }, team.name), summon(team.command), department(team)),
+    el('div', { class: 'team-caption' }, counts(team), workflows.length === 1 && " · " + workflows[0].name, !team.flow && !workflows.length && " · Drawn from this team's folders"),
+    bar), ...pages);
 }
 
-function tabs(pages, totals) {
+function tabs(pages) {
   const show = (picked, focus) => buttons.forEach((one, i) => {
     one.setAttribute('aria-selected', String(i === picked));
     one.tabIndex = i === picked ? 0 : -1;
     pages[i][1].hidden = i !== picked;
+    const picker = bar.querySelector('select');
+    if (picker) picker.hidden = picked !== 0;
     if (focus && i === picked) one.focus();
   });
   const buttons = pages.map(([label, page], i) => {
@@ -167,7 +232,7 @@ function tabs(pages, totals) {
   const list = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'About this team', onkeydown: (event) => {
     if (step[event.key]) { event.preventDefault(); show((buttons.indexOf(event.target) + step[event.key] + pages.length) % pages.length, true); }
   } }, buttons);
-  const bar = el('div', { class: 'team-tabs' }, list, el('span', { class: 'quiet' }, totals));
+  const bar = el('div', { class: 'team-tabs' }, list);
   show(0);
   return [bar, ...pages.map(([, page]) => page)];
 }

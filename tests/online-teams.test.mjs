@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { folder, log, online } from './online-app.mjs';
 
@@ -33,4 +34,21 @@ test("a publish leaves the owner's own list out, until they choose to put it onl
 
   assert.equal(teams('offline').status, 0);
   assert.equal((await publish()).files, 'files app.js');
+});
+
+test('sharing teams alone never publishes the automation list', async () => {
+  const { publicFiles } = await import(pathToFileURL(join(folder, 'scripts', 'teams.mjs')));
+  mkdirSync(join(folder, 'public'), { recursive: true });
+  const file = join(folder, 'public', 'agent-teams.json');
+  const jobs = [{ id: 'weekly' }];
+  assert.equal(teams('online', 'olive@example.com').status, 0);
+  for (const shareAutomations of [undefined, false, true]) {
+    writeFileSync(file, JSON.stringify({ departments: [], automations: jobs, shareAutomations }));
+    const files = publicFiles('practice');
+    try {
+      const output = JSON.parse(readFileSync(join(folder, files.words[1], 'agent-teams.json'), 'utf8'));
+      assert.deepEqual(output.automations, shareAutomations ? jobs : undefined);
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).automations, jobs);
+    } finally { files.tidy(); }
+  }
 });

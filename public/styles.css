@@ -252,7 +252,25 @@ button.row { cursor: pointer; } button.row:hover { background: #f8fafc; } button
 .settings .row.still { flex-direction: row; align-items: flex-start; } .settings .who { gap: 2px; }
 
 /* Agent teams */
-.screen.agents { max-width: 1080px; overflow-wrap: anywhere; }
+.screen.agents { max-width: none; overflow-wrap: anywhere; }
+.agents .directory-links { display: flex; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 20px; }
+.agents .directory-links a { display: grid; place-items: center; padding: 0 12px; min-height: 44px; margin-bottom: -1px; border-bottom: 3px solid transparent; text-decoration: none; color: var(--quiet); }
+.agents .directory-links a:hover { color: var(--main); }
+.agents .directory-links [aria-current] { color: var(--main); font-weight: 600; border-color: currentColor; }
+.agents .job-list { display: grid; gap: 12px; container-type: inline-size; }
+.agents .job { display: grid; grid-template-columns: 2fr 1.2fr 1fr 1.4fr auto; align-items: center; gap: 20px; padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.agents .job-title { display: flex; align-items: flex-start; gap: 12px; }
+.agents .job-title .icon { color: var(--main); }
+.agents .job h2 { font-size: 17px; }
+.agents .job span { display: block; color: var(--quiet); font-size: 14px; }
+.agents .job-status { justify-self: start; padding: 4px 10px; border-radius: 8px; background: var(--page); }
+@container (max-width: 960px) {
+  .agents .job { grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .agents .job-title { grid-column: 1 / -1; }
+}
+@container (max-width: 460px) {
+  .agents .job { grid-template-columns: 1fr; }
+}
 .agents .heading { align-items: center; gap: 8px 20px; }
 .agents .heading p { max-width: 76ch; }
 .agents .actions { min-width: 0; }
@@ -323,7 +341,6 @@ button.row { cursor: pointer; } button.row:hover { background: #f8fafc; } button
 }
 
 /* One team's page */
-.screen.agents:has(.flow) { max-width: 1400px; }
 .team-path { display: flex; gap: 16px; align-items: center; margin-bottom: 10px; }
 .team-path .back { margin: 0; flex: none; }
 .team-path .department { display: flex; align-items: center; gap: 7px; }
@@ -454,3 +471,63 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #bar > * { flex-direction: row; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { #side, .menu-open #side { transition: none; } }
+
+/* Directory and workspace share the available width with the CRM menu. */
+.agents > header:not(.team-intro) { margin-bottom: 18px; }
+.agents > header .heading { margin-bottom: 6px; }
+.agents .team-totals { background: var(--card); border: 1px solid var(--line); border-radius: 12px; gap: 0; margin-bottom: 18px; }
+.agents .team-totals > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 18px; border: none; border-radius: 0; }
+.agents .team-totals > div + div { border-left: 1px solid var(--line); }
+.agents .team-totals dd { font-size: 23px; }
+.agents .directory-links { margin: 0; }
+.agents .agent-team { max-width: none; }
+@media (min-width: 1500px) and (max-width: 1630px) {
+  .agents .agent-teams:not(.members) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.agents .agent-team:has(.summon) .team-link { min-height: calc(100cqi - 52px); padding-bottom: 10px; }
+.agents .agent-team:has(.team-roster):has(.summon) .team-link { min-height: calc(100cqi - 110px); }
+.agents .summon { display: flex; gap: 8px; align-items: center; max-width: 100%; font-size: 13px; color: var(--main); font-weight: 600; padding: 4px 8px; }
+.agents .summon code { overflow: hidden; text-overflow: ellipsis; }
+.agents .agent-team .summon { margin: 0 6cqi 14px; max-width: 88cqi; }
+.agents:has(.team-intro) { --inset: 28px; }
+.agents:has(.team-picture:not([hidden])) { display: flex; flex-direction: column; margin: -28px; height: 100dvh; min-height: 460px; background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 18px 18px, var(--page); }
+.agents:has(.team-picture:not([hidden])) .team-intro { padding: var(--inset) var(--inset) 0; background: linear-gradient(var(--page) 65%, transparent); }
+.agents .team-path { gap: 10px; margin: 0 0 8px; font-size: 14px; color: var(--quiet); }
+.agents .crumb, .agents .team-title h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agents .team-pager { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agents .team-pager a { display: grid; place-items: center; width: 36px; height: 36px; font-size: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; text-decoration: none; }
+.agents .team-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.agents .team-title .department { display: flex; align-items: center; gap: 6px; }
+.agents .team-title .department::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+.agents .team-caption { color: var(--quiet); font-size: 14px; margin: 4px 0 8px; }
+.agents .agent-teams:not(.members):has(> :nth-child(2):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.agents .agent-teams:not(.members):has(> :nth-child(2):last-child) .agent-team .team-link { min-height: clamp(192px, 50cqi, 230px); padding: 24px 6cqi 10px; }
+.agents .team-tabs { margin-bottom: 0; }
+.agents .team-tabs select { width: auto; max-width: 100%; margin: 3px 0; padding: 6px 28px 6px 10px; font-size: 14px; }
+.agents .members { margin-top: 20px; }
+.agents .team-picture { flex: 1; min-height: 0; }
+.agents .flow, .agents .flow-canvas { position: relative; height: 100%; background: transparent; border: 0; border-radius: 0; }
+.agents .flow-map, .agents .flow-tools { position: absolute; bottom: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 3px 12px rgb(29 42 78 / .08); }
+.agents .flow-tools { left: 20px; flex-direction: column; gap: 0; padding: 3px; }
+.agents .flow-tools button { border: 0; padding: 0; font-weight: 600; }
+.agents .flow-tools button:hover { background: var(--page); }
+.agents .percent { font-size: 12px; padding: 6px 2px; }
+.agents .flow-map { right: 20px; width: 170px; height: 104px; padding: 6px; cursor: crosshair; touch-action: none; }
+.agents .map-window { stroke: var(--main); stroke-width: 2; fill: var(--main); fill-opacity: .12; }
+.agents .flow:has(.flow-panel:not([hidden])) .flow-map { display: none; }
+@media (max-width: 760px) {
+  .agents:has(.team-intro) { --inset: 16px; }
+  .agents:has(.team-picture:not([hidden])) { margin: -20px -16px calc(-20px - var(--bar)); height: calc(100dvh - var(--bar) - 52px - env(safe-area-inset-top)); }
+  .agents .team-totals > div { padding: 10px; }
+  .agents .team-totals > div:nth-child(3) { border-left: 0; }
+  .agents .team-totals > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .agents .team-totals dd { font-size: 19px; }
+  .agents .team-pager { gap: 5px; font-size: 12px; }
+  .agents .team-pager a { width: 44px; height: 44px; }
+  .agents .team-title h1 { font-size: 21px; }
+  .agents .team-title .department, .agents .crumb { display: none; }
+  .agents .team-path { margin-bottom: 2px; }
+  .agents .flow-tools { left: 6px; bottom: 8px; }
+  .agents .flow-map { width: 72px; height: 62px; right: 8px; bottom: 8px; }
+  .agents .flow:has(.flow-panel:not([hidden])) .flow-tools { display: none; }
+}

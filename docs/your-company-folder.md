@@ -20,7 +20,7 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 ```
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
-that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows only names, descriptions and each team's `flow.json`. A member with no `description` gets the first plain sentence on its page. 
+that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows names, descriptions, team flows and the optional automation list. A member with no `description` gets the first plain sentence on its page.
 After that, `npm start` keeps the page current on this computer.
 
 **The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
@@ -30,7 +30,9 @@ to your business will see it. Then run `npm run teams -- online owner@example.co
 **For the agent:** putting the list online is the owner's choice. Never run `online` unless they asked for exactly that. The list is in `public/agent-teams.json`, and git leaves it
 out, so there's nothing to commit. If it says something wasn't shown, `npm run teams` names it and says why.
 
-**Show how a team works.** Without a `flow.json`, the page draws a team from its folders: where it starts, its members and their skills. To show the
+**Show how a team works.** The starter vault already has a `team.md` with a name, command, purpose and workflows. The page reads each `## Workflow: Name`, its `### Phase` headings and numbered steps like `1. **Guide** · welcome · Greets the owner. [you approve]`. The approval tag is optional. A step with just a member and an action works too. Review these descriptions before sharing online. A member with `NOT-READY.md` shows as not ready.
+
+A `flow.json` takes priority. Without either format, the page shows the team from its folders. To show the
 work itself, put a `flow.json` in the team's folder, next to its `SKILL.md`, then run `npm run teams` again. **For the agent:** read that team's own
 files first and draw only steps that are really in them. No made-up steps or numbers, no client names and nothing private.
 
@@ -59,3 +61,34 @@ files first and draw only steps that are really in them. No made-up steps or num
 - If something in the file is wrong, `npm run teams` says what, and that team is drawn from its folders until it's fixed.
 
 **Check it worked:** open a new chat in the company folder and ask "How do you change our CRM?" It should name both lines without being told.
+
+
+## List your automations
+
+Under Agent teams, choose Automations. This is a directory. It cannot start a job or tell whether one succeeded.
+
+In the CRM repo, create `automations/index.json`. Keep the jobs and their code here. Your company vault holds your teams. Start with this example and replace it with your own jobs.
+
+```json
+{
+  "shareOnline": false,
+  "jobs": [
+    {
+      "id": "monday-report",
+      "name": "Monday lead report",
+      "purpose": "List leads that need a call.",
+      "type": "schedule",
+      "when": "Monday at 9 am Eastern",
+      "runner": "GitHub Actions",
+      "team": "Sales Team",
+      "check": "Actions, then Lead report"
+    }
+  ]
+}
+```
+
+Use exactly these eight fields per job. Each takes 1 to 200 characters of plain text. Give each job a different ID of up to 64 lowercase letters, digits or hyphens. Use `schedule` with a time zone or `event` with the trigger. Keep private information, web addresses, file paths, commands and secrets out. Everyone in your business who can open the list can read these words.
+
+Run `npm run teams` from the CRM folder and reload. A bad list leaves the teams visible and shows a warning. To clear the list, use an empty `jobs` array.
+
+Even when your teams are online, jobs stay local unless you choose `"shareOnline": true` too. Review the words before sharing. Run the command again after a change. The online copy changes at the next publish.

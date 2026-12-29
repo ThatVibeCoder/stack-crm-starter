@@ -1,5 +1,10 @@
 {
  "example": true,
+ "automations": [
+  { "id": "lead-report", "name": "Monday lead report", "purpose": "Lists leads that need a follow-up.", "type": "schedule", "when": "Monday at 9 am Eastern", "team": "Sales Team", "runner": "GitHub Actions", "check": "Actions, then Lead report" },
+  { "id": "new-client", "name": "Client welcome tasks", "purpose": "Adds a checklist for a new client.", "type": "event", "when": "A lead moves to Won", "team": "Sales Team", "runner": "CRM", "check": "Task list, then New" },
+  { "id": "drafts", "name": "Weekly content draft", "purpose": "Prepares next week’s posts for review.", "type": "schedule", "when": "Friday at 2 pm Eastern", "team": "Content Team", "runner": "Scheduled task on Mac", "check": "Drafts folder" }
+ ],
  "departments": [
   { "name": "Marketing", "teams": [
    { "name": "Content Team", "command": "/content-team", "about": "Plans, writes and checks what goes out each week. Nothing is posted until a person says yes.", "skills": [], "members": [
