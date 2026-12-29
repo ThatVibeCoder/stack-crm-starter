@@ -39,7 +39,9 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Agents don't publish practice either: it is the same Cloudflare account as real. A real publish stops if another Cloudflare sign-in is on the computer.
 - Backups go in `client-board-backups` in the owner's home folder, never the app's folder, which gets zipped, shared and read by agents.
 - Plain JavaScript, no framework and no build step, so there is less to update.
-- The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.
+- The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients. Both the list and Dashboard sort by renewal date, then name.
+- In Edit and Plan and dates, a later renewal offers to move a matching end date. Only an explicit choice moves it. If the dates were separate or the person set a new end date, the app keeps them separate.
+- My tasks links to This month when there are no extra tasks. This month and Dashboard count older unfinished work in the total left and show the split. The progress bar still measures only this month.
 - The menu saves the width and each group in this browser under a key based on the signed-in person's email. It keeps the current group open without changing that choice. The narrow menu's arrows open the full menu.
 - The menu counts leads, clients, monthly work and tasks again after each save. Dashboard (`public/dashboard.js`) shares those lists and shows up to three changes from the first page of History that still have a task, lead or client to open. The stage bars count open leads. Renewals use the same rule as the menu. Monthly progress adds up tasks done and owed in current months, leaving out paused months and work left from earlier ones. For a month that has begun but hasn't been opened, the server counts the plan's tasks in memory. Only This month starts new months when you visit it.
 - The menu's colors are all at the top of its part of `public/styles.css`.

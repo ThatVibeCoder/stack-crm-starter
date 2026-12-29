@@ -191,7 +191,7 @@ test('an undated handoff gets attention without changing due counts, and Trash d
 
 test('Dashboard uses open stage kinds, the renewal shortcut and work from current months only', { skip }, async () => {
   const page = await open('staff', 'history');
-  const clients = [['Late', -1, 'Active'], ['Soon', 60, 'Paused'], ['Later', 61, 'Active'], ['Past', 0, 'Past']]
+  const clients = [['Soon', 60, 'Paused'], ['Late', -1, 'Active'], ['Later', 61, 'Active'], ['Past', 0, 'Past']]
     .map(([name, days, status]) => ({ id: name, name, status, renewal_date: day(days) }));
   await page.route('**/api/clients', (route) => route.fulfill({ json: clients }));
   await page.route('**/api/months', (route) => route.fulfill({ json: { clients: [
@@ -203,6 +203,11 @@ test('Dashboard uses open stage kinds, the renewal shortcut and work from curren
   const renewals = list(page, 'Renewing soon');
   assert.deepEqual(await renewals.locator('.row').evaluateAll((rows) => rows.map((row) => row.hash)), ['#client/Late', '#client/Soon']);
   assert.equal(await page.locator('nav a[href="#clients/renewing"] b').innerText(), '2');
+  const other = await open('owner', 'history');
+  await other.route('**/api/clients', (route) => route.fulfill({ json: [...clients, { ...clients[1], name: 'Able', id: 'Able' }] }));
+  await other.goto(base + '/#clients/renewing');
+  await other.locator('.list .row').first().waitFor();
+  assert.deepEqual(await other.locator('.list .who strong').allTextContents(), ['Able', 'Late', 'Soon']);
   assert.equal(await page.locator('.plan-progress strong').innerText(), '3 of 6');
   assert.deepEqual(await page.locator('.stage-count b').allTextContents(), ['2', '2', '1']);
   const me = await api(page, 'GET', '/me');
@@ -230,6 +235,7 @@ test('Dashboard counts an unopened month like This month without starting it for
   const behind = list(page, 'Clients behind');
   await behind.locator('[href="#client/client-1"]').waitFor();
   assert.match(await behind.textContent(), /0 of 3 done/);
+  assert.match(await behind.textContent(), /1 left · 0 this month · 1 overdue/);
   assert.equal(await page.locator('.plan-progress strong').innerText(), '0 of 3');
   assert.equal((await totals(page))[2], '2');
   assert.equal(await page.locator('nav a[href="#month"] b').textContent(), '2');

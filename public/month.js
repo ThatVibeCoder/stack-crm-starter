@@ -4,7 +4,7 @@ import { button, catchUpAfterSave, closeDialog, current, el, handsOff, heading, 
 import { getFresh, isSaving, newestOf, patch, post } from './server.js';
 import { openRecord } from './form.js';
 import { plansDialog } from './plans.js';
-import { address } from './views.js';
+import { address, workLeft } from './views.js';
 
 let main, me;
 let clients = [], plans = [];
@@ -86,7 +86,7 @@ function row(client) {
   const [color, words] = look(client);
   const open = opened.has(client.id);
   const planWords = month && client.plan && month.plan_name !== client.plan ? `${month.plan_name}, then ${client.plan} from next month` : month?.plan_name ?? client.plan;
-  const extra = [leftovers.length > 0 && el('b', {}, `${leftovers.length} from an earlier month`), client.not_recorded > 0 && `${plural(client.not_recorded, 'month')} not recorded`].filter(Boolean);
+  const extra = [leftovers.length > 0 && el('b', {}, workLeft(client)), client.not_recorded > 0 && `${plural(client.not_recorded, 'month')} not recorded`].filter(Boolean);
   const left = month && month.owed - month.done;
   return el('div', { class: `their-month ${color}` },
     el('div', { class: 'name' },
@@ -96,7 +96,7 @@ function row(client) {
       el('span', {}, el('span', { class: 'dates' }, `${short(month.starts_on)} to ${short(month.ends_on)}`), month.is_last && ' ', month.is_last && el('b', { class: 'last' }, 'Final month'))]),
     el('div', { class: 'work' }, month && month.kind !== 'paused' && [
       el('div', { class: 'count' }, el('strong', {}, month.owed ? `${month.done} of ${month.owed} done` : 'Nothing owed'),
-        client.state !== 'paused' && month.days_left <= 7 && left > 0 && el('em', {}, `${left} left, ${month.days_left === 1 ? 'last day' : `${month.days_left} days`}`)),
+        client.state !== 'paused' && month.days_left <= 7 && left > 0 && el('em', {}, `${leftovers.length ? '' : left + ' left, '}${month.days_left === 1 ? 'last day' : `${month.days_left} days`}`)),
       month.owed > 0 && bar(month)],
       el('span', {}, month?.by_kind.map(({ item, owed, done }) => `${item || 'Added'} ${done} of ${owed}`).join(' · '), extra.map((one, i) => [(i > 0 || month?.by_kind.length > 0) && ' · ', one]).flat())),
     el('div', { class: 'who-looks' }, client.needs_someone ? [el('b', { class: 'last' }, 'Pick someone new'), ' ', el('span', {}, `${client.looked_after_by} is off the team`)]
@@ -130,7 +130,7 @@ function inside(client) {
         : client.state === 'ended' ? `Their last day was ${short(client.end_date)}.` : client.plan ? 'Add the date they started, and their tasks show up here.' : 'Put them on a plan, and their tasks show up here.'),
     el('div', { class: 'actions' },
       takesWork && button('Add tasks', () => addDialog(client)),
-      button('Plan and dates', () => openRecord('clients', client, { stages: me.stages, stale: true, title: client.name, just: ['plan_id', 'looked_after_by', 'start_date', 'end_date', 'status'], onSaved: () => current.refresh() })),
+      button('Plan and dates', () => openRecord('clients', client, { stages: me.stages, stale: true, title: client.name, just: ['plan_id', 'looked_after_by', 'start_date', 'renewal_date', 'end_date', 'status'], onSaved: () => current.refresh() })),
       el('a', { href: address('client', client.id) }, 'Open their page')));
 }
 const inPlace = (tasks) => tasks.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));

@@ -14,6 +14,12 @@ function inDays(count) {
   return date.toLocaleDateString('en-CA');
 }
 
+export const renewalOrder = (a, b) => a.renewal_date.localeCompare(b.renewal_date) || a.name.localeCompare(b.name);
+export function workLeft({ month, leftovers }) {
+  const now = month && month.kind !== 'paused' ? month.owed - month.done : 0;
+  return `${now + leftovers.length} left · ${now} this month · ${leftovers.length} overdue`;
+}
+
 export const VIEWS = {
   leads: {
     due: { label: 'Due soon', about: `Late, or due in the next ${DUE_DAYS} days`, has: (lead) => inPlay(lead) && lead.next_step_date !== '' && lead.next_step_date <= inDays(DUE_DAYS) },

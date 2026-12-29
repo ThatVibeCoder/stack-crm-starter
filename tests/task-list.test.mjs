@@ -155,7 +155,9 @@ test('on the page and from the terminal: a person adds one, an agent works on it
   assert.match(await phone.getByLabel('Staff notes').inputValue(), /Claude: Found 12\n.*Which album\?$/);
   await phone.getByLabel('Status').selectOption('Done');
   await phone.getByRole('button', { name: 'Save' }).click();
-  await phone.getByText('Nothing for you right now.').waitFor();
+  await phone.getByText('No extra tasks.', { exact: false }).waitFor();
+  await phone.getByRole('link', { name: 'Check your clients’ monthly work.' }).click();
+  await phone.getByRole('heading', { name: 'This month', exact: true }).waitFor();
   assert.deepEqual([...page.errors, ...phone.errors], []);
 });
 
