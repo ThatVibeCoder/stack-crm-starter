@@ -9,7 +9,7 @@ import { reload as reloadTodo, todoScreen } from './todo.js';
 import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
-import { agentsScreen } from './agents.js';
+import { agentsScreen } from './agent-directory.js';
 import { settingsScreen } from './settings.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';

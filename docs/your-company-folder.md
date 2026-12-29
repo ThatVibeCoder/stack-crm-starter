@@ -21,7 +21,7 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
 that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows names, descriptions, team flows and the optional automation list. A member with no `description` gets the first plain sentence on its page.
-After that, `npm start` keeps the page current on this computer.
+After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and file paths it spots. It can't tell which other words are private.
 
 **The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
 to your business will see it. Then run `npm run teams -- online owner@example.com`, with the email you sign in with. Each publish says it's included, and
@@ -30,7 +30,7 @@ to your business will see it. Then run `npm run teams -- online owner@example.co
 **For the agent:** putting the list online is the owner's choice. Never run `online` unless they asked for exactly that. The list is in `public/agent-teams.json`, and git leaves it
 out, so there's nothing to commit. If it says something wasn't shown, `npm run teams` names it and says why.
 
-**Show how a team works.** The starter vault already has a `team.md` with a name, command, purpose and workflows. The page reads each `## Workflow: Name`, its `### Phase` headings and numbered steps like `1. **Guide** · welcome · Greets the owner. [you approve]`. The approval tag is optional. A step with just a member and an action works too. Review these descriptions before sharing online. A member with `NOT-READY.md` shows as not ready.
+**Show how a team works.** The starter vault already has a `team.md` with a name, command, purpose and workflows. The page reads each `## Workflow: Name`, its `### Phase` headings and numbered steps like `1. **Guide** · welcome · Greets the owner. [you approve]`. The approval tag is optional. A step with just a member and an action works too. If a step is incomplete, `npm run teams` skips it and shows the file and line to fix. Review these descriptions before sharing online. A member with `NOT-READY.md` shows as not ready.
 
 A `flow.json` takes priority. Without either format, the page shows the team from its folders. To show the
 work itself, put a `flow.json` in the team's folder, next to its `SKILL.md`, then run `npm run teams` again. **For the agent:** read that team's own
@@ -89,6 +89,6 @@ In the CRM repo, create `automations/index.json`. Keep the jobs and their code h
 
 Use exactly these eight fields per job. Each takes 1 to 200 characters of plain text. Give each job a different ID of up to 64 lowercase letters, digits or hyphens. Use `schedule` with a time zone or `event` with the trigger. Keep private information, web addresses, file paths, commands and secrets out. Everyone in your business who can open the list can read these words.
 
-Run `npm run teams` from the CRM folder and reload. A bad list leaves the teams visible and shows a warning. To clear the list, use an empty `jobs` array.
+Run `npm run teams` from the CRM folder and reload. You can do this before you connect a company folder. You'll see your jobs alongside the example teams. A bad list leaves the teams visible and shows a warning. To clear the list, use an empty `jobs` array.
 
 Even when your teams are online, jobs stay local unless you choose `"shareOnline": true` too. Review the words before sharing. Run the command again after a change. The online copy changes at the next publish.

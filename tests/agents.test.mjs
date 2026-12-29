@@ -53,6 +53,58 @@ test('a starter vault gives the team command, purpose and each member’s actual
   ] }]);
 });
 
+test('vault pages keep link words and leave comments, paths and addresses out of the saved list', () => {
+  const dir = 'clean/care/desk';
+  const to = { remembered: join(folder, 'clean-folder'), shown: join(folder, 'clean.json') };
+  put('clean/care/README.md', '# [Care](PRIVATE) <!-- PRIVATE -->');
+  put(dir + '/team.md', [
+    '---', 'purpose: Answer [questions](PRIVATE) <!-- PRIVATE --> for help@example.test', 'command: /desk', '---',
+    '# [Desk](PRIVATE)', '<!--', '## Workflow: PRIVATE', '### PRIVATE', '1. **PRIVATE** hidden.', '-->',
+    '## Workflow: [Welcome](PRIVATE)', '### [Start](PRIVATE)', '1. **[Guide](PRIVATE)** · [check](PRIVATE) · Read [notes](folder/PRIVATE(1).md). <!-- PRIVATE -->',
+    '<!-- PRIVATE', '2. **PRIVATE** hidden. -->', '3. **Guide** See ~/PRIVATE/file and C:\\PRIVATE\\file or ../PRIVATE/file',
+    '4. **Guide** Check /PRIVATE/file with help@example.test and notes/PRIVATE.md or "notes/PRIVATE draft.md".',
+  ].join('\n'));
+  put(dir + '/guide/guide.md', '# Guide <!-- PRIVATE -->\n\nReads [notes](PRIVATE) for help@example.test today.');
+  put(dir + '/guide/skills/read/SKILL.md', '---\nname: [read](PRIVATE)\ndescription: Reads <!-- PRIVATE --> [files](PRIVATE) in ./PRIVATE/file\n---');
+  put('clean/care/other/flow.json', JSON.stringify({ ...flow(), nodes: [{ ...flow().nodes[0], detail: 'Read [notes](PRIVATE) <!-- PRIVATE -->' }, flow().nodes[1]] }));
+  updateTeams(join(folder, 'clean'), to);
+  const saved = readFileSync(to.shown, 'utf8');
+  assert.doesNotMatch(saved, /PRIVATE|@|<!--/);
+  const [dept] = JSON.parse(saved).departments;
+  const [desk, other] = dept.teams;
+  assert.deepEqual([dept.name, desk.name, desk.command, desk.about], ['Care', 'Desk', '/desk', 'Answer questions for']);
+  assert.deepEqual(desk.members[0].skills, [{ name: 'read', about: 'Reads files in a file' }]);
+  assert.equal(desk.members[0].about, 'Reads notes for today.');
+  const [steps] = desk.workflows;
+  assert.deepEqual([steps.name, steps.phases[0].label, steps.nodes[0].label, steps.nodes[0].detail], ['Welcome', 'Start', 'check', 'Read notes.']);
+  assert.equal(steps.nodes.length, 3);
+  assert.equal(other.flow.nodes[0].detail, 'Read notes');
+});
+
+test('everyday words with a slash stay when paths to files come out', () => {
+  const purpose = (words) => about(`---\nname: x\npurpose: ${words}\n---\n# X\n`).purpose;
+  for (const words of ['Answers 24/7 and books calls.', 'Writes the email and/or text.', 'Checks SEO/AEO and the A/B test.', 'Costs $500/month.', 'Type /website-team to start.'])
+    assert.equal(purpose(words), words);
+  assert.equal(purpose('Reads clients/jane-doe.md, then /Users/jane/notes.txt.'), 'Reads a file, then a file.');
+  assert.equal(purpose('Opens https://example.test/private?key=1 first.'), 'Opens a link first.');
+});
+
+test('a half-written step on refresh only skips that line and reports its original location', () => {
+  const notes = [];
+  const to = { remembered: join(folder, 'partial-folder'), shown: join(folder, 'partial.json'), say: (line) => notes.push(line) };
+  const file = 'partial/care/desk/team.md';
+  put(file, '# Desk');
+  put('partial/care/other/team.md', '# Other');
+  updateTeams(join(folder, 'partial'), to);
+  put(file, '# Desk\n## Workflow: Read\n### Begin\n1. **Guide** Start.\n<!--\nnotes\n-->\n2. **Guide** ·   · Review.\n3. **  ** Check.\n4. **Guide** · check ·\n5. **Guide** Finish.');
+  updateTeams(undefined, to);
+  const [desk, other] = JSON.parse(readFileSync(to.shown, 'utf8')).departments[0].teams;
+  assert.equal(other.name, 'Other');
+  assert.deepEqual(desk.workflows[0].nodes.map((one) => one.detail), ['Start.', 'Finish.']);
+  assert.deepEqual(desk.workflows[0].edges, []);
+  assert.deepEqual(notes, [8, 9, 10].map((line) => 'Not shown: care/desk/team.md. Could not read workflow step on line ' + line + '.'));
+});
+
 test('team.md draws each workflow, skips unreadable steps and respects an explicit flow', { skip }, async () => {
   const dir = 'workflows/sales/desk';
   put(dir + '/team.md', '# Desk\n## Workflow: Welcome\n### Plan\n1. **Guide** · greet · Says hello. [you approve]\n2. broken\n### Finish\n3. **Guide** writes the note.\n## Workflow: Review\n### Check\n1. **Reader** · check · Checks notes.\n## Memory\n2. **Guide** private.');
@@ -277,6 +329,25 @@ test('totals include shared skills, filters omit empty departments, and the keyb
   assert.deepEqual(page.errors, []);
 });
 
+test('Back twice after Next team restores the original filtered card and keyboard focus', { skip }, async () => {
+  const page = await open('staff', 'history', PHONE);
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.goto(base + '/#agents');
+  const filter = page.getByRole('button', { name: 'Coaching 2' });
+  await filter.press('Space');
+  await page.locator('.team-link').first().press('Enter');
+  await page.getByRole('link', { name: 'Next team' }).press('Enter');
+  await page.getByRole('heading', { name: 'Sales Coach', level: 1 }).waitFor();
+  await page.goBack();
+  await page.getByRole('heading', { name: 'Members Coach', level: 1 }).waitFor();
+  await page.goBack();
+  await filter.waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.team-link').count(), 2);
+  assert.equal(await page.locator('.team-link:focus').getAttribute('href'), '#agents/coaching-members-coach');
+  assert.deepEqual(page.errors, []);
+});
+
 test('empty, single and twelve-team layouts fit on desktop and phone, including long names', { skip }, async () => {
   const data = { departments: [{ name: 'Care', teams: [] }] };
   const page = await open('staff', 'history', { viewport: { width: 1440, height: 900 } });
@@ -300,10 +371,17 @@ test('empty, single and twelve-team layouts fit on desktop and phone, including 
   await page.reload();
   await cards.nth(11).waitFor();
   const columns = () => cards.evaluateAll((all) => all.filter((one) => one.offsetTop === all[0].offsetTop).length);
-  for (const [width, count] of [[1440, 3], [1900, 5], [2560, 7]]) {
+  for (const [width, count] of [[1440, 3], [1900, 5], [2560, 7], [390, 1]]) {
     await page.setViewportSize({ width, height: 900 });
     assert.equal(await columns(), count);
     assert.ok((await cards.first().boundingBox()).x <= 280);
+    const tall = cards.nth(1);
+    const box = await tall.boundingBox();
+    assert.ok(Math.abs(box.width - box.height) < 1, 'square at ' + width);
+    for (const selector of ['h2', '.about']) {
+      assert.ok(await tall.locator(selector).evaluate((one) => one.scrollHeight > one.clientHeight &&
+        Number(getComputedStyle(one).webkitLineClamp) > 0 && one.clientHeight >= parseFloat(getComputedStyle(one).lineHeight) - 1));
+    }
   }
   await page.setViewportSize(PHONE.viewport);
   assert.equal(await columns(), 1);
@@ -459,8 +537,16 @@ test('automations are labeled examples or the business list, with a useful empty
   assert.equal(await page.getByText('No runs reported').count(), 3);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.unroute('**/agent-teams.json');
-  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  const mixed = { ...SHOWN, example: true, automations: [{ name: 'Own report', type: 'schedule', team: 'Care' }] };
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: mixed }));
   await page.reload();
+  await page.getByText('Own report').waitFor();
+  await page.locator('.team-help').waitFor({ state: 'detached' });
+  await page.locator('.directory-links a[href="#agents"]').click();
+  await page.getByText('These teams are examples.').waitFor();
+  await page.unroute('**/agent-teams.json');
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.goto(base + '/#agents/_automations');
   await page.getByText('No automations listed yet').waitFor();
   assert.equal(await page.locator('.job').count(), 0);
   await page.locator('.directory-links a[href="#agents"]').click();

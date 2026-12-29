@@ -4,7 +4,8 @@ folder and say: "Bring change 1 into my copy, keep anything we changed ourselves
 
 ## Agent teams and Automations (December 29, 2026)
 - Open a team to explore its flow, use the map to move around, or copy its command with Summon.
-- Automations lists scheduled and event-driven jobs. See docs/your-company-folder.md to add yours.
+- Back returns you to the same department and team card, even after Next team.
+- Automations lists scheduled and event-driven jobs, even without a company folder. See docs/your-company-folder.md to add yours.
 
 ## 3. A task list, for people and agents (December 29, 2026)
 - **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.

@@ -17,7 +17,7 @@ async function countTeams(data, env, request) {
   if (!(await data.ownedBy(env.TEAMS_FOR))) return null;
   const answer = await env.ASSETS.fetch(new Request(new URL('/agent-teams.json', request.url)));
   const list = answer.ok && await answer.json().catch(() => null);
-  return list ? list.departments.flatMap((one) => one.teams).length : null;
+  return list && !list.example ? list.departments.flatMap((one) => one.teams).length : null;
 }
 
 export async function connections({ data, env, request, login, address }) {
