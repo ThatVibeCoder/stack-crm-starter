@@ -26,7 +26,7 @@ before(async () => {
   database = await newDatabase('practice', true);
   server = await lockedDatabase({ url: database.url, by: signer, host: HOST });
   for (const name of ['scripts', 'src', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
-  // Two made-up signers in place of Supabase's two. This database uses the second.
+  // Two made-up signers in place of Supabase's own. This database uses the second.
   writeFileSync(join(folder, 'src', 'supabase-certificates.js'), `export const SUPABASE_CERTIFICATES = ${JSON.stringify([older.text, signer.text])};`);
   mkdirSync(temporary);
   mkdirSync(join(folder, 'node_modules', 'wrangler', 'bin'), { recursive: true });
@@ -56,7 +56,7 @@ before(async () => {
       if (!String(url).startsWith(START)) return new Response('', { status: 401 });
       const path = String(url).slice(START.length);
       const said = body && JSON.parse(body);
-      appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ method, path, said, signedIn: headers.authorization === 'Bearer publish-only' }) + '\\n');
+      appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ method, path, said, signedIn: headers.authorization === 'Bearer publish-only', checks: process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' }) + '\\n');
       const answer = (result) => Response.json({ success: true, errors: [], messages: [], result, ...(Array.isArray(result) && { result_info: { total_count: result.length } }) });
       if (REFUSE && path.startsWith(REFUSE)) return Response.json({ success: false, errors: [{ code: 2008, message: 'No luck with secret-word at ${HOST} for publish-only' }], messages: [], result: null }, { status: 400 });
       if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
@@ -106,6 +106,18 @@ test('publishing again uses the same certificate and the same Hyperdrive', async
   assert.equal(status, 0, output);
   assert.ok(!questions.some((one) => one.method === 'POST' && one.path === '/mtls_certificates'));
   assert.deepEqual([questions.at(-1).method, questions.at(-1).path], ['PUT', '/hyperdrive/configs/the-same-one']);
+});
+
+test("another app in the same Cloudflare account keeps its own Hyperdrive, and the computer's settings can't turn the check on Cloudflare off", async () => {
+  const file = join(folder, 'wrangler.jsonc');
+  const was = readFileSync(file, 'utf8');
+  try {
+    writeFileSync(file, was.replace('"client-board-practice"', '"second-shop-practice"'));
+    const { status, output, questions } = await publish({ HAS: '1', NODE_TLS_REJECT_UNAUTHORIZED: '0' });
+    assert.equal(status, 0, output);
+    assert.deepEqual([questions.at(-1).method, questions.at(-1).path, questions.at(-1).said.name], ['POST', '/hyperdrive/configs', 'second-shop-practice']);
+    assert.ok(questions.every((one) => one.checks));
+  } finally { writeFileSync(file, was); }
 });
 
 test('if Cloudflare refuses, or saves something weaker, nothing is published and nothing secret is shown', async () => {

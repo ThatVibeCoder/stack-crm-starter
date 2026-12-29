@@ -16,7 +16,7 @@ import { askCloudflare } from './sign-in.mjs';
 const wait = () => new Promise((resolve) => setTimeout(resolve, Number(process.env.WAIT_MS ?? 5000)));
 const plain = (text = '') => text.replace(/\s/g, '');
 
-// Hyperdrive takes one certificate, not a list. So find the one this database's own is signed with.
+// Hyperdrive takes one certificate, and our list may have more than one some day. So find the one this database's own is signed with.
 async function signerOf(settings) {
   let problem;
   for (const ca of SUPABASE_CERTIFICATES) {
@@ -54,7 +54,7 @@ export async function setUpHyperdrive(copy, address) {
     await wait();
   }
 
-  const name = `client-board-${copy}`;
+  const { name } = readConfig().env[copy]; // the published app's own name, so two apps in one Cloudflare account never share one
   const wanted = {
     name,
     origin: { scheme: 'postgresql', host: settings.host, port: settings.port, database: settings.database, user: settings.user, password: settings.password },

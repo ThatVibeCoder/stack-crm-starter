@@ -8,10 +8,11 @@ export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
 export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what WRANGLER starts. npm start runs it directly, to be able to stop it.
 
-// A setting left in the terminal must never decide which copy a command touches.
+// A setting left in the terminal must never decide which copy a command touches, or turn off the check that a server is who
+// it says it is. That one is said out loud, not only left out, because Cloudflare's tool also reads settings from a .env file.
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', ...extra };
+  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', NODE_TLS_REJECT_UNAUTHORIZED: '1', ...extra };
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.

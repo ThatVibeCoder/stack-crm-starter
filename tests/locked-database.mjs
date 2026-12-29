@@ -1,4 +1,4 @@
-// A Postgres behind a locked line, with a certificate made up on the spot and never saved. Used by the Supabase tests.
+// A Postgres behind a locked line, with a certificate made up on the spot and never saved. Used by the tests of who we connect to.
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { connect, createServer } from 'node:net';
 import { TLSSocket } from 'node:tls';

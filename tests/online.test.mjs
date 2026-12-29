@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createLockedServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +11,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { ROOT, WRANGLER, cleanEnv, hideAddresses, neverShow } from '../scripts/lib.mjs';
 import { openDoor } from '../scripts/one-at-a-time.mjs';
 import { newDatabase } from './helpers.mjs';
+import { certificate } from './locked-database.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'client-board-online-'));
 const temporary = join(folder, 'temporary'); // where the sign-in's own folder is made
@@ -53,7 +55,8 @@ before(async () => {
       if (['secret', 'deploy'].includes(args[0]) && !fs.existsSync(state)) process.exit(1);
     }
     if (args[0] === 'deploy') console.log('https://made-up.workers.dev');`);
-  writeFileSync(join(folder, 'no-internet.mjs'), 'globalThis.fetch = async () => new Response("", { status: 401 });');
+  writeFileSync(join(folder, 'no-internet.mjs'), `const real = fetch;
+    globalThis.fetch = async (_, options) => (process.env.VISIT ? real(process.env.VISIT, options) : new Response('', { status: 401 }));`);
 });
 after(async () => { await database.close(); rmSync(folder, { recursive: true, force: true }); });
 beforeEach(() => rmSync(log, { force: true }));
@@ -217,6 +220,49 @@ test('a Cloudflare key saved on the computer stops it, in the settings or in a .
     assert.match(output, /key saved in its settings or in a \.env file/);
     assert.ok(!commands.includes('deploy'));
   } finally { rmSync(keep, { force: true }); await new Promise((resolve) => cloudflare.close(resolve)); }
+});
+
+test("a setting on the computer, or in a .env file, can't turn off the check that it's really Cloudflare", async () => {
+  // Says it's Cloudflare, but nobody trusted signed for it. `knocks` counts who came by, `heard` who went on to tell it something.
+  const own = certificate({ of: 'Made-up Cloudflare', by: certificate({ of: 'Made-up Signer' }), host: 'localhost' });
+  const seen = { knocks: 0, heard: 0 };
+  const impostor = createLockedServer({ key: own.key.export({ type: 'pkcs8', format: 'pem' }), cert: own.text }, (_, response) => {
+    seen.heard++;
+    response.setHeader('content-type', 'application/json');
+    response.end('{"success":true,"errors":[],"messages":[],"result":[]}');
+  });
+  impostor.on('connection', () => { seen.knocks++; });
+  await new Promise((resolve) => impostor.listen(0, '127.0.0.1', resolve));
+  const at = `https://127.0.0.1:${impostor.address().port}`;
+  const during = async (act) => { Object.assign(seen, { knocks: 0, heard: 0 }); await act(); return { ...seen }; };
+  // The real tool, asked who is signed in.
+  const tool = (env) => during(() => new Promise((resolve) => {
+    spawn(process.execPath, [WRANGLER, 'whoami', '--json'], { cwd: folder, stdio: 'ignore', env: { ...env, CLOUDFLARE_API_TOKEN: 'made-up', CLOUDFLARE_API_BASE_URL: `${at}/api` } }).once('close', resolve);
+  }));
+  const refused = ({ knocks, heard }, where) => { assert.ok(knocks, `${where}: it did try`); assert.equal(heard, 0, `${where}: it was told nothing`); };
+
+  const name = 'NODE_TLS_REJECT_UNAUTHORIZED';
+  const was = process.env[name];
+  const keep = join(folder, '.env');
+  try {
+    process.env[name] = '0';
+    assert.ok((await tool({ ...cleanEnv(), [name]: '0' })).heard, 'with the setting passed on it is told, so this test means something');
+    refused(await tool(cleanEnv()), 'the setting');
+    delete process.env[name];
+    writeFileSync(keep, `${name}=0\n`);
+    const { [name]: _, ...leftOut } = cleanEnv();
+    assert.ok((await tool(leftOut)).heard, 'the .env file counts when the setting is only left out');
+    refused(await tool(cleanEnv()), 'the .env file');
+    rmSync(keep);
+    // The script's own look at the published app, as a signed-out visitor.
+    let publish;
+    refused(await during(async () => { publish = await online(['practice', 'deploy'], { [name]: '0', VISIT: at }); }), 'the signed-out check');
+    assert.match(publish.output, /the signed-out check has NOT been done/);
+  } finally {
+    if (was === undefined) delete process.env[name]; else process.env[name] = was;
+    rmSync(keep, { force: true });
+    impostor.close(); impostor.closeAllConnections();
+  }
 });
 
 test('an address in the command, and an agent on the real copy are all stopped', async () => {

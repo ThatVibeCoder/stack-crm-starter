@@ -23,7 +23,7 @@ before(async () => {
 });
 after(async () => { mock.restoreAll(); await database.close(); });
 
-// Asks one question the way the app does. `trusted` stands in for Supabase's own certificates.
+// Asks one question the way the app does. `trusted` stands in for Supabase's own certificate.
 async function ask({ trusted = shipped, address = SUPABASE, host = SUPABASE, by = signer, ends }) {
   const server = await lockedDatabase({ url: database.url, by, host, ends });
   SUPABASE_CERTIFICATES.splice(0, Infinity, ...trusted);
@@ -49,7 +49,7 @@ function assertRefused(result, code) {
 }
 
 test("a database with its own signer: refused without that signer's certificate, accepted with it, refused with another", async () => {
-  assertRefused(await ask({}), /SELF_SIGNED|UNABLE_TO/); // only Supabase's real certificates are trusted, so this is an impostor
+  assertRefused(await ask({}), /SELF_SIGNED|UNABLE_TO/); // only Supabase's real certificate is trusted, so this is an impostor
   const right = await ask({ trusted: [signer.text] });
   assert.equal(right.answer, 1);
   assert.ok(right.heard > 0);
@@ -62,7 +62,7 @@ test('the right signer is not enough: the name and the dates are checked too', a
   assertRefused(await ask({ trusted: [signer.text], ends: -1 }), /EXPIRED/);
 });
 
-test("Supabase's certificates count for Supabase's addresses only", async () => {
+test("Supabase's certificate counts for Supabase's addresses only", async () => {
   assertRefused(await ask({ trusted: [signer.text], address: NEON, host: NEON }), /SELF_SIGNED|UNABLE_TO/);
   const check = (host) => connectionSettings(`postgresql://me:pass@${host}/postgres?sslmode=no-verify`).ssl;
   for (const host of [SUPABASE, 'db.abcdefghijklmnopqrst.supabase.co', 'DB.ABC.SUPABASE.CO']) assert.deepEqual(check(host), { rejectUnauthorized: true, ca: shipped }, host);
@@ -78,11 +78,10 @@ test("a setting on the computer can't turn the check off", async () => {
   } finally { if (was === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = was; }
 });
 
-test("the certificates in the app are Supabase's own two", () => {
+test("the certificate in the app is Supabase's own", () => {
   const found = shipped.map((text) => new X509Certificate(text));
   assert.deepEqual(found.map((one) => createHash('sha256').update(one.raw).digest('hex')), [
     '807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa',
-    '5f9b77951a7aa1303f9b58eea9bfa89e358cfdc15f9786ff10d4930a722c9ae2',
   ]);
   for (const one of found) assert.ok(one.ca && one.verify(one.publicKey) && /O=Supabase Inc/.test(one.subject), one.subject);
 });
