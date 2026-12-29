@@ -62,7 +62,7 @@ export const evenPace = (owed, daysGone, daysInMonth) => Math.floor((owed * days
 
 // Everything the page says about one client. `months` and `tasks` are only theirs, without the tasks that were removed.
 export function summary(client, months, tasks, today) {
-  // The end date is looked at here and never written into a month, so a wrong one can be put right with nothing lost.
+  // The end date is looked at here and never written into a month, so one still to come can be changed with nothing lost.
   const real = months.filter((month) => !client.end_date || month.starts_on <= client.end_date)
     .map((month) => (client.end_date && client.end_date < month.ends_on ? { ...month, ends_on: client.end_date, kind: month.kind === 'full' ? 'part' : month.kind, length: daysFrom(month.starts_on, month.ends_on) + 1 } : month))
     .sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1));
@@ -84,8 +84,11 @@ export function summary(client, months, tasks, today) {
   const length = now.length ?? daysFrom(now.starts_on, now.ends_on) + 1;
   const gone = daysFrom(now.starts_on, today);
   const daysLeft = daysFrom(today, now.ends_on) + 1; // today counts
-  const due = evenPace(owed, gone, length);
-  const under = now.kind === 'full' ? Math.max(0, due - done) : 0;
+  // Only the plan's own tasks have a pace. Extras can be added on any day, and mustn't make someone who is done look late.
+  const planned = list.filter((task) => task.item);
+  const plannedDone = planned.filter((task) => task.done_on).length;
+  const due = evenPace(planned.length, gone, length);
+  const under = now.kind === 'full' ? Math.max(0, due - plannedDone) : 0;
   const state = client.status === 'Paused' ? 'paused'
     : leftovers.length || (under && daysLeft <= LAST_DAYS) ? 'behind'
       : owed && done === owed ? 'all done'
@@ -97,7 +100,8 @@ export function summary(client, months, tasks, today) {
     month: {
       id: now.id, number: now.number, starts_on: now.starts_on, ends_on: now.ends_on, kind: now.kind, plan_name: now.plan_name,
       is_last: Boolean(client.end_date && client.end_date <= now.ends_on), day: gone + 1, length: daysFrom(now.starts_on, now.ends_on) + 1, days_left: daysLeft,
-      owed, done, due, under, tasks: list,
+      owed, done, under, tasks: list,
+      even_pace: due + done - plannedDone, // how many would be done today at an even pace, for the line on the bar
       by_kind: kinds.map((item) => ({ item, owed: list.filter((task) => task.item === item).length, done: list.filter((task) => task.item === item && task.done_on).length })),
     },
   };
