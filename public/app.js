@@ -47,7 +47,8 @@ async function show() {
 
 // Whichever screen is open gets the latest, keeping its place. History, Team and Settings stay as they are.
 const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, todo: reloadTodo, meetings: reloadMeetings, trash: show };
-const catchUp = async () => Promise.all([RELOAD[readAddress(SCREENS).name]?.(), document.querySelector('dialog[open] .lead-meetings')?.refresh()]);
+const catchUp = async () => Promise.all([RELOAD[readAddress(SCREENS).name]?.(),
+  document.querySelector('dialog[open] .lead-meetings')?.refresh(), document.querySelector('dialog[open] .lead-tasks')?.refresh()]);
 current.refresh = catchUp;
 // Not Trash: Empty Trash only deletes what was on screen, so don't change it underneath them.
 current.refreshLate = async () => { if (readAddress(SCREENS).name !== 'trash') await catchUp(); };

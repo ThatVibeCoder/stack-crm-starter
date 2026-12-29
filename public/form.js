@@ -1,6 +1,6 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, day, el, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
-import { get, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
+import { button, catchUpAfterSave, closeDialog, day, el, handsOff, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
+import { get, getFresh, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
@@ -192,13 +192,19 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
 
   // Read only here, because there is one box on screen at a time. The link goes to where they can be changed.
   const list = el('div', { class: 'their-tasks' });
-  const tasks = table === 'leads' && !isNew && !just && el('details', { class: 'past', ontoggle: async (event) => {
-    if (!event.target.open) return;
+  let request = 0;
+  const tasks = table === 'leads' && !isNew && !just && el('details', { class: 'past lead-tasks', ontoggle: () => tasks.refresh() }, el('summary', {}, 'Tasks'), list);
+  if (tasks) tasks.refresh = async () => {
+    if (!tasks.open) return;
+    const mine = ++request;
     try {
-      const theirs = (await get('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
-      list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'), el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one'));
-    } catch (error) { list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
-  } }, el('summary', {}, 'Tasks'), list);
+      const theirs = (await getFresh('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
+      await handsOff();
+      if (mine !== request || !tasks.isConnected) return;
+      keepFocus(list, () => list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'),
+        el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one')));
+    } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
+  };
 
   openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past), () => Object.keys(changes()).length > 0);
   if (just) inputs[just[0]].focus();

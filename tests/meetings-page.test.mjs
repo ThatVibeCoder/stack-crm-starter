@@ -87,9 +87,14 @@ test('phone: a lead call appears on the live list and a promise makes a lead tas
   await list.locator('.meeting').getByText('Phone call').waitFor({ timeout: 12000 });
   await fits(list);
   await openLead();
+  await page.locator('dialog summary', { hasText: /^Tasks$/ }).press('Enter');
+  const tasks = page.locator('dialog .their-tasks');
+  await tasks.getByText('Nothing open.').waitFor();
   await page.getByLabel('Next step', { exact: true }).fill('Keep my draft');
   await press(page, 'Make task');
   await page.getByText('Task added', { exact: true }).waitFor();
+  await tasks.getByText('Book a call', { exact: true }).waitFor();
+  assert.equal(await tasks.getByText('Nothing open.').count(), 0);
   assert.equal(await page.getByLabel('Next step', { exact: true }).inputValue(), 'Keep my draft');
   await fits(page);
   const task = (await api(page, 'GET', '/to_dos')).items.find(({ name }) => name === 'Book a call');
@@ -100,6 +105,37 @@ test('phone: a lead call appears on the live list and a promise makes a lead tas
   assert.deepEqual([...page.errors, ...list.errors], []);
   await page.close();
   await list.close();
+});
+
+test('meeting conflict: staff can keep a draft alongside the owner’s title or use the saved notes', { skip }, async () => {
+  const owner = await open('owner', 'meetings', { viewport: { width: 1440, height: 900 } });
+  const row = await api(owner, 'POST', '/meetings', { client_id: 'client-1', meeting_date: '2026-12-28', title: 'Planning' });
+  const staff = await open('staff', 'meetings/' + row.id, PHONE);
+  const path = '/meetings/' + row.id;
+  const notes = staff.getByLabel('Notes', { exact: true });
+  const warning = staff.locator('dialog .warning');
+  await press(staff, 'Edit meeting');
+  await notes.fill('Staff draft');
+  await api(owner, 'PATCH', path, { version: 1, changes: { title: 'Spring planning' } });
+  await press(staff, 'Save');
+  await warning.getByText('Title: Spring planning').waitFor();
+  assert.equal(await notes.inputValue(), 'Staff draft');
+  await fits(staff);
+  await press(staff, 'Keep mine and save');
+  await staff.locator('dialog').waitFor({ state: 'hidden' });
+  const saved = (await api(owner, 'GET', '/meetings')).find(({ id }) => id === row.id);
+  assert.deepEqual([saved.title, saved.staff_notes], ['Spring planning', 'Staff draft']);
+  await staff.locator('.meeting').getByText('Staff draft').waitFor();
+  await press(staff, 'Edit meeting');
+  await notes.fill('Unsaved draft');
+  await api(owner, 'PATCH', path, { version: saved.version, changes: { staff_notes: 'Owner notes' } });
+  await press(staff, 'Save');
+  await warning.getByText('Notes: Owner notes').waitFor();
+  await press(staff, 'Use the saved version');
+  assert.equal(await notes.inputValue(), 'Owner notes');
+  assert.deepEqual([...owner.errors, ...staff.errors], []);
+  await staff.close();
+  await owner.close();
 });
 
 test('the sidebar list can add a meeting for a chosen client on a phone', { skip }, async () => {

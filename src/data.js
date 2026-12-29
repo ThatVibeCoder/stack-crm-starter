@@ -748,7 +748,7 @@ function dataFor(db, user, today) {
     // Deleting one of these forever also deletes the rows that point at it in a table the owner added, if that table says so.
     const links = await read(`SELECT DISTINCT target.relname AS name FROM pg_constraint link JOIN pg_class target ON target.oid = link.confrelid JOIN pg_class source ON source.oid = link.conrelid
       WHERE starts_with(source.relname, 'own_') AND link.contype = 'f' AND link.confdeltype = 'c' AND link.connamespace = to_regnamespace(current_schema()::text)`);
-    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), takesAlong: links.map((row) => row.name).filter((name) => ['clients', 'leads'].includes(name)) };
+    return { items: items.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)), takesAlong: links.map((row) => row.name).filter((name) => ['clients', 'leads', 'meetings'].includes(name)) };
   }
 
   // Deletes for good, and blanks each person's details in the history. Returns how many.

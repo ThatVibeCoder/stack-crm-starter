@@ -140,6 +140,8 @@ test('meeting Trash, restore, stale Empty Trash, owner erase and parent deletion
   const path = '/meetings/' + row.id;
   const task = (await staff.post(path + '/task', { version: 1, index: 0 })).body;
   assert.equal((await staff.post(path + '/trash', { version: 1 })).status, 200);
+  assert.equal((await app.raw('/api/trash')).status, 401);
+  assert.ok(!(await other.get('/trash')).body.items.some((item) => item.id === row.id));
   const items = (await staff.get('/trash')).body.items;
   assert.ok(items.some((item) => item.id === row.id && !item.staff_notes));
   assert.equal((await staff.post(path + '/erase', { version: 2 })).status, 403);
@@ -162,4 +164,23 @@ test('meeting Trash, restore, stale Empty Trash, owner erase and parent deletion
   assert.equal((await owner.post('/trash/empty', { items: [parent] })).body.left, 1);
   assert.equal((await owner.post('/leads/lead-7/erase', { version: 4 })).status, 200);
   assert.doesNotMatch(JSON.stringify((await owner.post('/export', {})).body), /Private title/);
+});
+
+test('Trash warns before deleting a meeting takes records in a custom table with it', async (t) => {
+  const { db, owner, staff, close } = await openApp();
+  t.after(close);
+  const { body: row } = await staff.post('/meetings', { ...call, client_id: 'client-1' });
+  const path = '/meetings/' + row.id;
+  await db.query(`CREATE TABLE own_zz_followups (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id),
+    meeting_id TEXT REFERENCES meetings (id) ON DELETE CASCADE
+  ); ALTER TABLE own_zz_followups ENABLE ROW LEVEL SECURITY`);
+  await db.query("INSERT INTO own_zz_followups VALUES ('1', 'acct-demo', $1)", [row.id]);
+  assert.equal((await staff.post(path + '/trash', { version: row.version })).status, 200);
+  const { items, takesAlong } = (await owner.get('/trash')).body;
+  const item = items.find((item) => item.id === row.id);
+  assert.ok(takesAlong.includes(item.type));
+  assert.equal((await db.query('SELECT id FROM own_zz_followups')).rows.length, 1);
+  assert.equal((await owner.post(path + '/erase', { version: item.version })).status, 200);
+  assert.equal((await db.query('SELECT id FROM own_zz_followups')).rows.length, 0);
 });
