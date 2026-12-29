@@ -104,7 +104,7 @@ at a time. A new field changes the database, so it needs their yes.
 
 Ask what their stages are called. The owner sets them on Settings (their name, at the bottom of the menu), under Lead stages: rename, add, move and remove. Nothing to build. Don't polish here: step 5 matters more.
 
-**Prove it:** drag a card and refresh. Move a lead to Won, and there's one client, not two.
+**Prove it:** drag a card and refresh. Move a lead to the stage that makes a client (Won, unless they renamed it), and there's one client, not two.
 
 ## Step 5. This month
 

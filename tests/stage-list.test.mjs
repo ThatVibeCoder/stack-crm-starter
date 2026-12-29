@@ -48,6 +48,16 @@ test('what is refused, in plain words', async () => {
     const { owner } = app;
     await refused(owner.post('/stages', { name: 'tALKING' }), 409, /already has that name/);
     await refused(owner.patch('/stages/stage-new', { was: 'New', name: 'won' }), 409, /already has that name/);
+    await owner.post('/stages', { name: 'Quote sent' });
+    for (const name of ['Quote  sent', ' quote \t sent ', 'Quote\u00a0sent']) await refused(owner.post('/stages', { name }), 409, /already has that name/);
+    await refused(owner.patch('/stages/stage-new', { was: 'New', name: 'Quote   sent' }), 409, /already has that name/);
+    await owner.patch('/stages/stage-new', { was: 'New', name: 'First   call' });
+    assert.equal((await names(owner))[0], 'First call');
+    await app.db.query("UPDATE stages SET name = 'Old  name' WHERE id = 'stage-talking'"); // saved some other way
+    await refused(owner.post('/stages', { name: 'Old name' }), 409, /already has that name/);
+    await app.db.query("UPDATE stages SET name = 'Talking' WHERE id = 'stage-talking'");
+    await owner.patch('/stages/stage-new', { was: 'First call', name: 'New' });
+    await owner.post(`/stages/${(await stages(owner)).find((stage) => stage.name === 'Quote sent').id}/remove`, { was: 'Quote sent' });
     await refused(owner.post('/stages', { name: '  ' }), 400, /Stage name can't be empty/);
     await refused(owner.patch('/stages/stage-new', { was: 'New' }), 400, /can't be empty/);
     await refused(owner.post('/stages', { name: 'x'.repeat(41) }), 400, /too long. The limit is 40/);
@@ -183,6 +193,34 @@ test('on Settings by keyboard, and the other screens follow by themselves', { sk
   await board.getByRole('button', { name: 'Add lead' }).click();
   assert.ok((await board.getByLabel('Stage').locator('option').allTextContents()).includes('From elsewhere'));
   assert.deepEqual([...page.errors, ...board.errors, ...other.errors], []);
+});
+
+test('an open lead form follows the stages, keeps what was typed, and never picks one for them', { skip }, async () => {
+  const owner = await open('owner', 'settings');
+  const add = async (name) => (await api(owner, 'POST', '/stages', { name })).find((stage) => stage.name === name);
+  const remove = (stage) => api(owner, 'POST', `/stages/${stage.id}/remove`, { was: stage.name });
+  // Without the live refresh, the refused save is what brings the choices up to date. With it, they follow by themselves.
+  for (const live of [false, true]) {
+    const first = await add(`Empty ${live}`);
+    const page = await open('staff', 'leads', { live });
+    await page.getByRole('button', { name: 'Add lead' }).click();
+    const stage = page.getByLabel('Stage');
+    await page.getByLabel('Name').fill(`Typed ${live}`);
+    await stage.selectOption(first.id);
+    await remove(first);
+    const second = await add(`Other ${live}`);
+    if (!live) await page.getByRole('button', { name: 'Add lead' }).last().click();
+    await stage.locator('option', { hasText: second.name }).waitFor({ state: 'attached' });
+    assert.equal(await stage.inputValue(), '', 'nothing is picked for them');
+    assert.equal(await page.getByLabel('Name').inputValue(), `Typed ${live}`);
+    await page.getByRole('button', { name: 'Add lead' }).last().click();
+    assert.equal(await page.locator('dialog[open]').count(), 1, 'it waits for them to pick');
+    await stage.selectOption(second.id);
+    await page.getByRole('button', { name: 'Add lead' }).last().click();
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    assert.equal((await api(page, 'GET', '/leads')).find((lead) => lead.name === `Typed ${live}`).stage_id, second.id);
+    assert.deepEqual(page.errors, []);
+  }
 });
 
 test('on a phone it fits, and the buttons are big enough to press', { skip }, async () => {

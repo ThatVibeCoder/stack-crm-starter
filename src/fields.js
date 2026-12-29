@@ -74,7 +74,9 @@ export const LEAD = {
   name: text('Name', 120, true), email: email(), phone: text('Phone', 40), source: text('Source', 120), stage_id: text('Stage', 64, true),
   value: money, ...STEP, staff_notes: text('Staff notes', 10_000),
 };
-export const STAGE = { name: text('Stage name', 40, true) };
+// Runs of spaces become one: two names that only differ there look the same on the board.
+const oneSpaced = (check) => (value) => check(typeof value === 'string' ? value.replace(/\s+/g, ' ') : value);
+export const STAGE = { name: oneSpaced(text('Stage name', 40, true)) };
 export const TEAMMATE = {
   name: text('Name', 120, true), email: email(true), role: oneOf('Role', ['owner', 'member']),
   active: onOff('Active'),

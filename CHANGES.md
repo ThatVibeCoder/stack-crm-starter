@@ -28,7 +28,7 @@ New files are `public/dashboard.js` and `tests/dashboard.test.mjs`. Changes in `
 
 For Claude: no database change.
 New: `public/stage-list.js` and `tests/stage-list.test.mjs`.
-Changed: `src/api.js`, `data.js`, `fields.js`, `public/app.js`, `board.js`, `client.js`, `settings.js` and `styles.css`.
+Changed: `src/api.js`, `data.js`, `fields.js`, `public/app.js`, `board.js`, `client.js`, `form.js`, `settings.js`, `stages.js`, `styles.css`, `tests/database.test.mjs`, `START-HERE.md`, `docs/changing-the-app.md` and `docs/how-its-built.md`.
 
 ## 3. A task list, for people and agents (December 29, 2026)
 - **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
