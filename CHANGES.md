@@ -12,7 +12,8 @@ Make a full copy and ask the owner before updating the database. Use `migrations
 
 ## 8. Agent teams and Automations (December 29, 2026)
 - Open a team to explore its flow, use the map to move around, or copy its command with Summon.
-- Automations lists scheduled and event-driven jobs. See docs/your-company-folder.md to add yours.
+- Back returns you to the same department and team card, even after Next team.
+- Automations lists scheduled and event-driven jobs, even without a company folder. See docs/your-company-folder.md to add yours.
 
 ## 7. Wide screens and a menu you can fold by section (December 29, 2026)
 - Pages start beside the menu. On bigger screens you can compare clients and tasks in columns and see more cards side by side.

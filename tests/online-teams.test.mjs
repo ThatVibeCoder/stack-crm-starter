@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { ROOT } from '../scripts/lib.mjs';
 import { folder, log, online } from './online-app.mjs';
 
 const teams = (...words) => spawnSync(process.execPath, ['scripts/teams.mjs', ...words], { cwd: folder, encoding: 'utf8' });
@@ -49,6 +50,33 @@ test('sharing teams alone never publishes the automation list', async () => {
       const output = JSON.parse(readFileSync(join(folder, files.words[1], 'agent-teams.json'), 'utf8'));
       assert.deepEqual(output.automations, shareAutomations ? jobs : undefined);
       assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).automations, jobs);
+    } finally { files.tidy(); }
+  }
+});
+
+test('the teams command works with just CRM jobs and keeps the example label when shared', async () => {
+  const { publicFiles } = await import(pathToFileURL(join(folder, 'scripts', 'teams.mjs')));
+  const examples = readFileSync(join(ROOT, 'public', 'agent-teams-example.json'), 'utf8');
+  mkdirSync(join(folder, 'public'), { recursive: true });
+  writeFileSync(join(folder, 'public', 'agent-teams-example.json'), examples);
+  mkdirSync(join(folder, 'automations'));
+  const jobs = [{ id: 'call', name: 'Call list', purpose: 'List calls', type: 'schedule', when: 'Monday', runner: 'Mac', team: 'Desk', check: 'Reports' }];
+  assert.equal(teams('online', 'olive@example.com').status, 0);
+  for (const shareOnline of [false, true]) {
+    writeFileSync(join(folder, 'automations', 'index.json'), JSON.stringify({ jobs, shareOnline }));
+    const ran = teams();
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.match(ran.stdout, /example teams, 1 automation/);
+    const local = JSON.parse(readFileSync(join(folder, 'public', 'agent-teams.json'), 'utf8'));
+    assert.equal(local.example, true);
+    assert.deepEqual(local.departments, JSON.parse(examples).departments);
+    assert.deepEqual(local.automations, jobs);
+    assert.ok(!existsSync(join(folder, '.teams-folder')));
+    const files = publicFiles('practice');
+    try {
+      const file = join(folder, files.words[1], 'agent-teams.json');
+      assert.equal(existsSync(file), shareOnline);
+      if (shareOnline) assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { example: true, departments: local.departments, automations: jobs });
     } finally { files.tidy(); }
   }
 });

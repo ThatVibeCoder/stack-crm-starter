@@ -11,7 +11,7 @@ import { meetingsScreen, reload as reloadMeetings } from './meetings.js';
 import { trashScreen } from './trash.js';
 import { historyScreen, reload as reloadHistory } from './history.js';
 import { teamScreen, reload as reloadTeam } from './team.js';
-import { agentsScreen } from './agents.js';
+import { agentsScreen } from './agent-directory.js';
 import { reload as reloadSettings, settingsScreen } from './settings.js';
 import { guardSettings } from './business-form.js';
 import { openRecord } from './form.js';

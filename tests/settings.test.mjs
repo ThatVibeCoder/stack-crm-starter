@@ -42,6 +42,8 @@ test('it names the database company, and no part of the address or a setting is 
   const door = await ask({ connectionString: 'postgresql://zz-name:zz-word@zz-host.hyperdrive.local/zz-data' }, 404);
   assert.deepEqual([door.database, door.teams, door.login], ['Supabase', null, null]);
   assert.doesNotMatch(JSON.stringify(door), /zz-|hyperdrive/);
+  list.example = true;
+  assert.equal((await ask('postgresql://localhost')).teams, null, 'example teams alongside CRM jobs do not mean a vault is connected');
 });
 
 test('every link into the guide lands on a real heading', () => {
