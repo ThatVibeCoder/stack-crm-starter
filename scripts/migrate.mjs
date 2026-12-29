@@ -49,7 +49,9 @@ const ONLY_ADDS = [
 // One of the template's that needs more (an owner's own goes in src/own-changes.js): the whole statement, word for word, and why
 // nobody loses anything by it. Only the kinds in MORE can be named, because the app that is online has to live with it.
 //   '0009_example.sql': [{ statement: 'CREATE UNIQUE INDEX ...', why: '...' }],
-const ALSO_ALLOWED = {};
+const ALSO_ALLOWED = {
+  '0004_task_list.sql': [{ statement: 'CREATE UNIQUE INDEX leads_one_in_account ON leads (id, account_id)', why: 'A lead\'s id is there only once already, so this can never refuse one.' }],
+};
 const MORE = [`CREATE UNIQUE INDEX ${NAME} ON ${NAME} ?${NAMES}`, `ALTER TABLE ${NAME} ADD CONSTRAINT ${NAME} UNIQUE ?${NAMES}`].map(whole);
 
 // A new table: its name, and what is in the brackets.

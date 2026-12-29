@@ -9,5 +9,6 @@ export const CHANGES = [
   '0001_start.sql',
   '0002_next_steps_and_phone.sql',
   '0003_monthly_tasks.sql',
+  '0004_task_list.sql',
   ...OWN_CHANGES,
 ];

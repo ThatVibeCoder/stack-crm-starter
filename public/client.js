@@ -3,11 +3,12 @@ import { ask, button, catchUpAfterSave, closeDialog, current, day, el, handsOff,
 import { get, getFresh, isSaving, newestOf, patch } from './server.js';
 import { openRecord, sayIfInTrash, whenSaved } from './form.js';
 import { historyList } from './history.js';
+import { openTask, taskRows } from './todo.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
 
 let main, me, id;
-let client, leads, trashed;
+let client, leads, tasks, trashed;
 let past;                  // the history on screen, kept through a redraw so it doesn't jump
 let pastAsked = 0, pastShown = 0;
 let drawn = '';
@@ -21,13 +22,14 @@ export async function clientScreen(container, person, which) {
 export async function reload() {
   const box = main;
   const mine = ++asked;
-  const [clients, everyLead] = await getFresh('/clients', '/leads');
+  const [clients, everyLead, { items }] = await getFresh('/clients', '/leads', '/to_dos');
   const found = clients.find((other) => other.id === id);
   const inTrash = found ? null : (await get('/trash')).items.find((item) => item.type === 'clients' && item.id === id);
   if (mine < newest || box !== main) return;
   newest = mine;
   client = found; trashed = inTrash;
   leads = everyLead.filter((lead) => lead.client_id === id);
+  tasks = items.filter((task) => task.status !== 'Done' && (task.client_id === id || leads.some((lead) => lead.id === task.lead_id)));
   await handsOff();
   if (box !== main || !main.isConnected || drawn === state()) return;
   const older = past;
@@ -48,7 +50,7 @@ export async function reload() {
   keepFocus(main, () => before.replaceWith(fresh));
 }
 
-const state = () => today() + JSON.stringify([client, leads, trashed]);
+const state = () => today() + JSON.stringify([client, leads, tasks, trashed]);
 
 // They may have pressed Back, or gone to another client, while a form was open or saving.
 const here = (which) => main.isConnected && id === which;
@@ -117,6 +119,7 @@ function draw() {
   main.replaceChildren(backLink,
     heading(client.name, [el('span', { class: `status ${client.status.toLowerCase()}` }, client.status), client.business && ` · ${client.business}`], button('Edit', () => editClient(), 'main')),
     panel("What's next", next(), 'next-up'),
+    panel('Tasks', theirTasks(), 'their-tasks'),
     el('div', { class: 'halves' }, el('div', {}, panel('Details', details()), panel('Staff notes', client.staff_notes ? el('p', { class: 'notes' }, client.staff_notes) : nothing('No notes yet.'))),
       el('div', {}, panel('Leads', theirLeads()), panel('History', past))));
 }
@@ -161,6 +164,13 @@ function website(text) {
     if (url.hostname.includes('.') && !/\s/.test(text) && !url.username) return el('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer' }, text);
   } catch { /* not an address */ }
   return text;
+}
+
+// From the task list. Their plan's work for the month is on This month.
+function theirTasks(which = id) {
+  const after = () => (here(which) ? again() : current.refresh());
+  return el('div', {}, tasks.length ? taskRows(tasks, after) : nothing("Nothing open on the task list. Their plan's work is under This month."),
+    button('Add a task', () => openTask({ client_id: id }, after)));
 }
 
 function theirLeads() {

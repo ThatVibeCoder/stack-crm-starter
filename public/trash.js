@@ -2,11 +2,11 @@ import { ask, button, catchUpAfterSave, el, handsOff, heading, keepKeyboard, mom
 import { get, isSaving, newestOf, post } from './server.js';
 import { stageOf } from './stages.js';
 
-// The server takes only so much at once, so a very full Trash goes in groups. Leads go first: erasing a client changes the
+// The server takes only so much at once, so a very full Trash goes in groups. Tasks and leads go first: erasing a client changes the
 // leads linked to it, and a changed lead is left alone.
 const GROUP = 2000;
 async function eraseAll(items) {
-  const all = ['leads', 'clients'].flatMap((type) => items.filter((item) => item.type === type).map(({ id, version }) => ({ type, id, version })));
+  const all = ['to_dos', 'leads', 'clients'].flatMap((type) => items.filter((item) => item.type === type).map(({ id, version }) => ({ type, id, version })));
   let [erased, left] = [0, 0];
   for (let start = 0; start < all.length; start += GROUP) {
     try {
@@ -49,6 +49,7 @@ async function again() {
 function draw(items, takesAlong) {
   const isOwner = me.role === 'owner';
   const forever = (those) => [those.some((item) => item.type === 'clients') && "A client's months and tasks go too.",
+    those.some((item) => item.type === 'leads') && "A lead's tasks go too.",
     those.some((item) => takesAlong.includes(item.type)) && 'This also deletes their records in tables you added.',
     "This can't be undone in the app. Their details are blanked in the history too."].filter(Boolean).join(' ');
 
@@ -62,7 +63,7 @@ function draw(items, takesAlong) {
         try { await again(); } catch { toast(`${result} This screen couldn't update. Refresh the page to see it.`, true); }
       }), 'danger-text')),
     items.length ? el('div', { class: 'list' }, items.map((item) => el('div', { class: 'row still' },
-      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
+      el('span', { class: 'who' }, el('strong', {}, item.name), el('span', {}, `${item.type === 'clients' ? 'Client' : item.type === 'to_dos' ? 'Task' : `Lead, was in ${stageOf(item).name}`}. Moved here by ${item.deleted_by}, ${moment(item.deleted_at)}`)),
       el('span', { class: 'actions' },
         isOwner && button('Delete forever', () => ask(`Delete ${item.name} forever?`, forever([item]), 'Delete forever', async () => {
           await post(`/${item.type}/${item.id}/erase`, { version: item.version });

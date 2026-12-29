@@ -25,6 +25,7 @@ export const VIEWS = {
     paused: { label: 'Paused', title: 'Paused clients', has: (client) => client.status === 'Paused' },
     past: { label: 'Past', title: 'Past clients', has: (client) => client.status === 'Past' },
   },
+  todo: { mine: { label: 'My tasks', has: (task) => task.is_mine && task.status !== 'Done' } },
 };
 
 // "#clients/paused" is the Clients screen showing the Paused shortcut.

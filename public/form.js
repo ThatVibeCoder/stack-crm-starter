@@ -4,6 +4,7 @@ import { get, isSaving, newestOf, patch, post, saved as savesDone } from './serv
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, savedMessage } from './views.js';
+import { taskRows } from './todo.js';
 import { stageOf } from './stages.js';
 
 const CLIENT_FIELDS = [
@@ -188,6 +189,16 @@ function openForm(table, record, { stages, onSaved, just, title, say = (saved) =
     if (event.target.open) event.target.lastChild.replaceWith(historyList([{ type: one, id: record.id }]));
   } }, el('summary', {}, 'History'), el('div'));
 
-  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, past), () => Object.keys(changes()).length > 0);
+  // Read only here, because there is one box on screen at a time. The link goes to where they can be changed.
+  const list = el('div', { class: 'their-tasks' });
+  const tasks = table === 'leads' && !isNew && !just && el('details', { class: 'past', ontoggle: async (event) => {
+    if (!event.target.open) return;
+    try {
+      const theirs = (await get('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
+      list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'), el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one'));
+    } catch (error) { list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
+  } }, el('summary', {}, 'Tasks'), list);
+
+  openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, past), () => Object.keys(changes()).length > 0);
   if (just) inputs[just[0]].focus();
 }

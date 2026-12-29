@@ -1,4 +1,4 @@
-// `npm run crm -- month`: the monthly page from a terminal, for the made-up people on this computer.
+// `npm run crm -- month` and `npm run crm -- tasks`: the monthly page and the task list from a terminal, for the made-up people on this computer.
 // It asks the running app, at the same addresses the screens use, so the same rules apply. It has no way to reach an online copy:
 // it only knocks on this computer, and only talks to the app that `npm start` left a note about.
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,15 @@ const HELP = `What you can ask for:
   npm run crm -- month "Ben Moss"                     one client's tasks
   npm run crm -- done "Ben Moss" "Blog 2"
   npm run crm -- add "Ben Moss" "Fix contact form"    one or more, for this month only
-Two tasks with the same name? Add --month and the day that month started, like --month 2026-04-15.
+Two with the same name? Add --month and the day that month started, like --month 2026-04-15.
+
+The task list, for agents. Say who you are with --agent, like --agent Claude. Two agents at once each need a name of their own:
+  npm run crm -- tasks                                             every open task, and which ones an agent can take
+  npm run crm -- take "Fix the form" --agent Claude                so nobody else takes it
+  npm run crm -- note "Fix the form" "Found the cause" --agent Claude
+  npm run crm -- finish "Fix the form" "What you did" --agent Claude
+  npm run crm -- hand "Fix the form" "Sam Staff" "Your question" --agent Claude
+Two with the same name? Use the code in front of it. A task is not the owner's yes for anything that needs one.
 Everything else is on the page.`;
 
 process.on('uncaughtException', stopPlainly);
@@ -112,15 +120,41 @@ async function add(name, names) {
   return `Added for ${client.name}, ${span(client.month)}: ${fresh.join(', ')}`;
 }
 
+// ---- the task list ----
+
+const code = (task) => task.id.slice(0, 8);
+const toDos = async () => (await ask('GET', '/to_dos')).items.filter((task) => task.status !== 'Done').map((task) => ({ ...task, name: task.name.trim() }));
+const whoHas = (task) => ({ New: 'NEW, an agent can take it', 'Agent on it': `${task.agent}'s on it`, 'Needs a person': `Needs ${task.person}: ${task.question}` })[task.status] ?? [task.status, task.person].filter(Boolean).join(': ');
+const taskLine = (task) => [`${code(task)} ${task.name}`, whoHas(task), task.priority !== 'Normal' && `${task.priority} priority`, task.due_date && `due ${task.due_date}`,
+  task.client && `client ${task.client}`, task.lead && `lead ${task.lead}`].filter(Boolean).join(' | ') + (task.staff_notes ? `\n    Notes: ${task.staff_notes}` : '');
+async function tasks() {
+  const place = (task) => [Number(task.status !== 'New'), ['High', 'Normal', 'Low'].indexOf(task.priority), task.due_date || '9999'].join(' ');
+  const open = (await toDos()).sort((a, b) => place(a).localeCompare(place(b)));
+  return open.length ? open.map(taskLine).join('\n') : 'Nothing open on the task list.';
+}
+async function agentStep(step, name, note, person) {
+  const all = await toDos();
+  const task = all.find((row) => code(row) === name.trim().toLowerCase()) ?? one(all, name, 'open task', taskLine);
+  const to = person && one(await ask('GET', '/people'), person, 'teammate');
+  const saved = await ask('POST', `/to_dos/${task.id}/agent`, { step, agent, ...(note && { note }), ...(to && { person_id: to.id }) });
+  return { take: `${agent} has it now: ${taskLine({ ...task, ...saved })}`, note: `Note added: ${task.name}`, finish: `Finished: ${task.name}`, 'hand over': `${to?.name} has it now: ${task.name}` }[step];
+}
+
 // ---- reading what was typed ----
 
 let typed;
 try {
-  typed = parseArgs({ args: process.argv.slice(2).map(plain), allowPositionals: true, options: { month: { type: 'string' } } });
+  typed = parseArgs({ args: process.argv.slice(2).map(plain), allowPositionals: true, options: { month: { type: 'string' }, agent: { type: 'string' } } });
 } catch (error) { stop(`${error.message.split('. ')[0]}.\n\n${HELP}`); }
 const [command, name, ...rest] = typed.positionals;
-const started = typed.values.month;
+const { month: started, agent } = typed.values;
+const named = started === undefined && agent?.trim(); // the task list's own commands need the agent's name
 const run = {
+  tasks: () => name === undefined && started === undefined && tasks,
+  take: () => named && name && !rest.length && (() => agentStep('take', name)),
+  note: () => named && name && rest.length === 1 && (() => agentStep('note', name, rest[0])),
+  finish: () => named && name && rest.length === 1 && (() => agentStep('finish', name, rest[0])),
+  hand: () => named && name && rest.length === 2 && (() => agentStep('hand over', name, rest[1], rest[0])),
   month: () => !rest.length && started === undefined && (() => month(name)),
   done: () => name && rest.length === 1 && (() => done(name, rest[0], started)),
   add: () => name && rest.length && started === undefined && (() => add(name, rest)),
