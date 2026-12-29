@@ -148,7 +148,7 @@ test("only Cloudflare's own door skips our lock, never an address that looks lik
 test("Cloudflare's real tool accepts the settings we publish with", () => {
   const own = readFileSync(`${ROOT}wrangler.jsonc`, 'utf8');
   const id = 'a'.repeat(32);
-  const { status, stdout, stderr } = spawnSync(process.execPath, [WRANGLER, 'deploy', '--env', 'practice', '--config', settingsWith('practice', id), '--dry-run', '--outdir', '.tmp/through-hyperdrive'],
+  const { status, stdout, stderr } = spawnSync(process.execPath, [WRANGLER, 'deploy', '--env', 'practice', '--config', settingsWith('practice', id), '--dry-run', '--outdir', `${ROOT}.tmp/through-hyperdrive`],
     { cwd: ROOT, env: cleanEnv(), encoding: 'utf8' });
   assert.equal(status, 0, stderr);
   assert.match(stdout, new RegExp(`HYPERDRIVE[^\\n]*${id}`));
