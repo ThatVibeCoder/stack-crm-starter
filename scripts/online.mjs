@@ -285,6 +285,16 @@ If that app is another one of yours, give this one a name of its own in wrangler
   if (kept && lastCheck() !== checkedBefore) stop(anotherWindow);
   // The app must keep the Hyperdrive it has, so every publish names it. Left out, the app would lose its database.
   let hyperdrive = kept && checked.hyperdrive ? { id: checked.hyperdrive } : undefined;
+  // Storing a new address and publishing are two steps. If either is cut off, the app may already have moved.
+  const orSay = (step, options) => {
+    try { return cloudflare(step, options); } catch (error) {
+      if (job === 'new-address' && !hyperdrive && uses.length) {
+        // Printed here, not added to the error, because hiding a database called "practice" would blank out the command too.
+        console.error(`\nThis publish didn't finish, and the app may already be using the database you just gave, with the older version of the app. To finish, run npm run ${copy}:new-address again with the same address. To go back, run it with the old address.`);
+      }
+      throw error;
+    }
+  };
   if (!kept) {
     // A Supabase address goes in a new Hyperdrive instead of a secret. The app doesn't use it until it is published below.
     if (atSupabase(address)) hyperdrive = await setUpHyperdrive(copy, address, { uses, moving: job === 'new-address' });
@@ -293,7 +303,7 @@ If that app is another one of yours, give this one a name of its own in wrangler
     // was: then only new-address goes on.
     seen = [askNextTime()];
     rmSync(CHECKED, { force: true });
-    if (!hyperdrive) cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
+    if (!hyperdrive) orSay(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
   }
   const remember = () => {
     const salt = randomUUID();
@@ -302,14 +312,7 @@ If that app is another one of yours, give this one a name of its own in wrangler
   };
   // A secret is the app's as soon as it is stored. A Hyperdrive only once the app is published on it.
   if (!kept && !hyperdrive) remember();
-  let output;
-  try { output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]); } catch (error) {
-    if (job === 'new-address' && !hyperdrive && uses.length) {
-      // Printed here, not added to the error, because hiding a database called "practice" would blank out the command too.
-      console.error(`\nThis publish didn't finish, and the app may already be using the database you just gave, with the older version of the app. To finish, run npm run ${copy}:new-address again with the same address. To go back, run it with the old address.`);
-    }
-    throw error;
-  }
+  const output = orSay(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]);
   if (!kept && hyperdrive) {
     remember();
     await hyperdrive.tidy();
