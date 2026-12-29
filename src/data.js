@@ -15,6 +15,27 @@ import { Refusal } from './refusal.js';
 const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
+// The app's own notes about the database. The only tables a full copy may leave out.
+const NOT_COPIED = ['schema_changes', 'this_copy'];
+// Stops a full copy that would leave a table out. `sql` runs one query and gives back its rows.
+export async function checkTables(sql) {
+  const found = (await sql('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename')).map((row) => row.tablename);
+  const left = found.filter((name) => !TABLES.includes(name) && !NOT_COPIED.includes(name));
+  if (left.length) throw new Refusal(500, `A full copy would leave out ${left.map((name) => `"${name}"`).join(', ')}, so it stopped. Nothing was saved. Ask Claude to add it to TABLES in src/fields.js.`);
+  return found;
+}
+
+// Every row of every table, for the backup before a database change. A table that change is about to make isn't there yet,
+// so it has no rows.
+export async function everyRow(sql) {
+  const found = await checkTables(sql);
+  const here = TABLES.filter((name) => found.includes(name));
+  await sql(`LOCK TABLE ${here.join(', ')} IN SHARE MODE`); // nobody saves while we copy
+  const tables = {};
+  for (const name of TABLES) tables[name] = here.includes(name) ? await sql(`SELECT * FROM ${name} ORDER BY id`) : [];
+  return tables;
+}
+
 // `needed` is only ever another list in the tests.
 export async function openData(db, email, copy, needed = CHANGES) {
   await checkDatabase(db, email, copy, needed);
@@ -344,6 +365,7 @@ function dataFor(db, user) {
   }, { owner: true });
 
   const exportAll = () => write(async (sql, now) => {
+    await checkTables(sql);
     const tables = {};
     for (const table of TABLES) {
       tables[table] = await sql(`SELECT * FROM ${table} WHERE ${table === 'accounts' ? 'id' : 'account_id'} = $1 ORDER BY id`, account);

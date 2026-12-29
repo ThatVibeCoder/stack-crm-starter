@@ -17,8 +17,9 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
+import { everyRow } from '../src/data.js';
 import { openDatabase } from '../src/db.js';
-import { TABLES, startingStages } from '../src/fields.js';
+import { startingStages } from '../src/fields.js';
 import { CloudflareError, ROOT, hideAddresses, neverShow, readConfig, stopPlainly } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
@@ -170,12 +171,7 @@ if (job === 'db') {
 
 // Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
 async function backUp() {
-  const tables = await db.transaction(async (tx) => {
-    await tx.query(`LOCK TABLE ${TABLES.join(', ')} IN SHARE MODE`); // nobody saves while we copy
-    const found = {};
-    for (const table of TABLES) found[table] = (await tx.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
-    return found;
-  });
+  const tables = await db.transaction((tx) => everyRow(async (text) => (await tx.query(text)).rows));
   const now = new Date().toISOString();
   const counts = Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
   return keepPrivate(`real-${now.replace(/[:.]/g, '-')}.json`, JSON.stringify({ format: 'client-board-export-2', exported_at: now, counts, tables }));

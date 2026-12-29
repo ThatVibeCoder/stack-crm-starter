@@ -4,6 +4,7 @@
 // prints the counts and the date for a person to compare with the app. Also writes a .sql file that can be loaded into an
 // empty database online. That file has every client in it, so it goes in the private folder.
 import { readFileSync } from 'node:fs';
+import { checkTables } from '../src/data.js';
 import { TABLES, startingStages } from '../src/fields.js';
 import { differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
@@ -12,7 +13,7 @@ import { keepPrivate } from './private-folder.mjs';
 
 const file = process.argv[2];
 if (!file) { console.error('Say which file: npm run restore-check -- path/to/file.json'); process.exit(1); }
-const stop = (message) => { console.error(`Stopped: ${message}\nNothing was restored. Download a new full copy from the app: Clients, Export, Full copy.`); process.exit(1); };
+const stop = (message, next = 'Download a new full copy from the app: Clients, Export, Full copy.') => { console.error(`Stopped: ${message}\nNothing was restored. ${next}`); process.exit(1); };
 let text, copy;
 try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Check the name and where it was saved.`); }
 try { copy = JSON.parse(text); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
@@ -20,6 +21,8 @@ const isOld = copy?.format === 'client-board-export-1'; // from before stages ha
 if (!isOld && copy?.format !== 'client-board-export-2') stop('That file is not a full copy from this app.');
 const isRow = (row) => row && typeof row === 'object' && !Array.isArray(row) && row.id !== undefined;
 const missing = TABLES.filter((table) => !(isOld && table === 'stages')).filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
+const unknown = Object.keys(copy.tables ?? {}).filter((table) => !TABLES.includes(table));
+if (unknown.length) stop(`This file has a table this version of the app doesn't know: ${unknown.map((name) => name.slice(0, 60)).join(', ')}.`, 'Use the version of the app that made this file.');
 if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing.join(', ')}.`);
 if (!copy.tables.accounts.length || !copy.tables.team.length) stop('This file is incomplete. It has no business or no team in it.');
 if (Number.isNaN(Date.parse(copy.exported_at))) stop('This file is incomplete. It doesn\'t say when it was made.');
@@ -60,6 +63,7 @@ let failed = false;
 try {
   const { db } = database;
   await migrate(db, 'local');
+  await checkTables(async (text) => (await db.query(text)).rows).catch((error) => stop(error.message, 'The file may be fine. It is this version of the app that needs the fix.'));
   // Postgres can put a person's details in its error, so only the code is shown.
   await db.query(sql).catch((error) => stop(`This file is damaged, and the database refused it (${error.code ?? 'no code'}).`));
   await checkStages(db).catch((error) => stop(error.message));

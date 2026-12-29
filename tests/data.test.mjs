@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
+import { checkTables, everyRow } from '../src/data.js';
+import { TABLES } from '../src/fields.js';
 import { openApp } from './helpers.mjs';
 
 let app, owner, staff;
@@ -248,6 +250,7 @@ test('the restore check says plainly when a file is incomplete, and fails', asyn
   const cases = [
     ...Object.keys(copy.tables).map((table) => [spoil((c) => { delete c.tables[table]; }), new RegExp(`incomplete.*${table}`)]),
     [spoil((c) => { delete c.tables.leads; delete c.counts.leads; }), /incomplete.*leads/],
+    [spoil((c) => { c.tables.tags = []; c.counts.tags = 0; }), /doesn't know: tags/],
     [spoil((c) => { delete c.tables; }), /incomplete/],
     [spoil((c) => { delete c.counts; }), /incomplete/],
     [spoil((c) => { delete c.exported_at; }), /incomplete/],
@@ -416,4 +419,48 @@ test('a lead can have a phone, and winning them carries it to the client, never 
   const reopened = (await staff.patch(`/leads/${gone.id}`, { version: gone.version, changes: { stage_id: 'stage-talking', phone: '555-0305' } })).body;
   assert.equal((await staff.patch(`/leads/${gone.id}`, { version: reopened.version, changes: { stage_id: 'stage-won' } })).body.client_in_trash.id, trashed.id);
   assert.equal((await owner.get('/trash')).body.items.find((one) => one.id === trashed.id).phone, '');
+});
+
+test('a table the full copy doesn\'t know stops the export and the backup, and is named', async () => {
+  const sql = async (text) => (await app.db.query(text)).rows;
+  // This is the one that fails if someone adds a table and forgets the full copy.
+  await checkTables(sql);
+  const backup = await everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows));
+  assert.deepEqual([Object.keys(backup), backup.clients.length], [TABLES, 5]);
+
+  await app.db.query('CREATE TABLE own_visits (id TEXT PRIMARY KEY)');
+  const lines = async () => (await sql('SELECT count(*) AS n FROM activity'))[0].n;
+  const was = await lines();
+  const { status, body } = await owner.post('/export', {});
+  assert.equal(status, 500);
+  assert.match(body.error, /would leave out "own_visits".*Nothing was saved.*TABLES in src\/fields\.js/);
+  assert.equal(body.tables, undefined);
+  assert.equal(await lines(), was, 'the history doesn\'t say it was exported');
+  await assert.rejects(everyRow(sql), /own_visits/);
+  await app.db.query('DROP TABLE own_visits');
+  assert.equal((await owner.post('/export', {})).status, 200);
+});
+
+test('the backup before a change that makes a new table: that table isn\'t there yet, and has no rows', async () => {
+  await app.db.query('DROP TABLE activity');
+  const backup = await everyRow((text) => app.db.transaction(async (tx) => (await tx.query(text)).rows));
+  assert.deepEqual([Object.keys(backup), backup.activity, backup.clients.length], [TABLES, [], 5]);
+});
+
+test('the restore check stops when this app has a table that a full copy leaves out', async () => {
+  // A copy of the app where someone added a table, and forgot the full copy.
+  const folder = mkdtempSync(join(tmpdir(), 'client-board-table-'));
+  try {
+    for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
+    mkdirSync(join(folder, 'node_modules'));
+    for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => !one.startsWith('.'))) symlinkSync(`${ROOT}node_modules/${name}`, join(folder, 'node_modules', name), 'junction');
+    writeFileSync(join(folder, 'migrations', '0999_visits.sql'), 'CREATE TABLE own_visits (id TEXT PRIMARY KEY); ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY;');
+    const list = join(folder, 'src', 'changes.js');
+    writeFileSync(list, readFileSync(list, 'utf8').replace('];', "  '0999_visits.sql',\n];"));
+    writeFileSync(join(folder, 'copy.json'), JSON.stringify((await owner.post('/export', {})).body));
+    const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', 'copy.json'], { cwd: folder, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: mkdtempSync(join(tmpdir(), 'client-board-kept-')) } });
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stderr, /would leave out "own_visits"/);
+    assert.doesNotMatch(run.stdout, /can be restored/);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

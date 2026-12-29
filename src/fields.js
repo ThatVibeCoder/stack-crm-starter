@@ -10,7 +10,8 @@ const STARTING_STAGES = [['New', 'open', 'blue'], ['Talking', 'open', 'teal'], [
 export const startingStages = (account) => STARTING_STAGES.map(([name, kind, color], i) => (
   { id: crypto.randomUUID(), account_id: account, name, kind, color, position: i + 1 }));
 
-// Everything a full copy holds, in the order the tables depend on each other.
+// Everything a full copy holds, in the order the tables depend on each other. A new table goes here too: until it does,
+// checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
 export const TABLES = ['accounts', 'team', 'stages', 'clients', 'leads', 'activity'];
 
 const text = (label, max, required = false) => (value) => {
