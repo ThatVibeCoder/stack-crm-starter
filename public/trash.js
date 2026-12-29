@@ -48,8 +48,11 @@ async function again() {
 
 function draw(items, takesAlong) {
   const isOwner = me.role === 'owner';
+  const openTasks = (those) => those.reduce((sum, item) => sum + (item.open_tasks ?? 0), 0);
+  const goesToo = (open) => (open === 1 ? '1 open task on the task list goes too.' : `${open} open tasks on the task list go too.`);
   const forever = (those) => [those.some((item) => item.type === 'clients') && "A client's months and tasks go too.",
     those.some((item) => item.type === 'leads') && "A lead's tasks go too.",
+    openTasks(those) > 0 && goesToo(openTasks(those)),
     those.some((item) => takesAlong.includes(item.type)) && 'This also deletes their records in tables you added.',
     "This can't be undone in the app. Their details are blanked in the history too."].filter(Boolean).join(' ');
 

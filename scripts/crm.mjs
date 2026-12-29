@@ -134,7 +134,10 @@ async function tasks() {
 }
 async function agentStep(step, name, note, person) {
   const all = await toDos();
-  const task = all.find((row) => code(row) === name.trim().toLowerCase()) ?? one(all, name, 'open task', taskLine);
+  // A title can look like another task's code, so both count, and more than one is never guessed at.
+  const found = all.filter((row) => same(row.name, name) || same(code(row), name));
+  if (found.length > 1) stop(`"${name}" fits ${found.length} open tasks, by title or by code, so nothing was changed:${listed(found, taskLine)}`);
+  const task = found[0] ?? one(all, name, 'open task', taskLine);
   const to = person && one(await ask('GET', '/people'), person, 'teammate');
   const saved = await ask('POST', `/to_dos/${task.id}/agent`, { step, agent, ...(note && { note }), ...(to && { person_id: to.id }) });
   return { take: `${agent} has it now: ${taskLine({ ...task, ...saved })}`, note: `Note added: ${task.name}`, finish: `Finished: ${task.name}`, 'hand over': `${to?.name} has it now: ${task.name}` }[step];

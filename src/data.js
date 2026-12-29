@@ -459,7 +459,8 @@ function dataFor(db, user, today) {
       const person = step === 'hand over' ? await personName(sql, personId) : undefined;
       if (step === 'hand over' && !person?.active) throw new Refusal(400, 'Say who it goes to: someone on the team now.');
       const line = note && `${today} ${agent}: ${person ? `for ${person.name}: ` : ''}${note}`;
-      const notes = line ? { staff_notes: clean(TO_DO, { staff_notes: [row.staff_notes, line].filter(Boolean).join('\n') }).staff_notes } : {};
+      // Not held to the limit for typed notes, or full notes would leave the agent stuck with the task.
+      const notes = line ? { staff_notes: [row.staff_notes, line].filter(Boolean).join('\n') } : {};
       const [changed, action] = {
         take: [{ status: 'Agent on it', agent }, `had ${agent} take`],
         note: [notes, `had ${agent} add a note to`],
@@ -644,7 +645,12 @@ function dataFor(db, user, today) {
 
   async function listTrash() {
     const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
-    const items = [...await inTrash('clients'), ...await inTrash('leads'), ...await inTrash('to_dos')];
+    // How many open tasks on the task list would go along with each client or lead.
+    const counts = await read(`SELECT coalesce(client_id, lead_id) AS id, CAST(count(*) AS INTEGER) AS open FROM to_dos
+      WHERE account_id = $1 AND deleted_at IS NULL AND status <> 'Done' AND (client_id IS NOT NULL OR lead_id IS NOT NULL) GROUP BY 1`, account);
+    const openTasks = new Map(counts.map(({ id, open }) => [id, open]));
+    const people = [...await inTrash('clients'), ...await inTrash('leads')].map((item) => ({ ...item, open_tasks: openTasks.get(item.id) ?? 0 }));
+    const items = [...people, ...await inTrash('to_dos')];
     // Deleting one of these forever also deletes the rows that point at it in a table the owner added, if that table says so.
     const links = await read(`SELECT DISTINCT target.relname AS name FROM pg_constraint link JOIN pg_class target ON target.oid = link.confrelid JOIN pg_class source ON source.oid = link.conrelid
       WHERE starts_with(source.relname, 'own_') AND link.contype = 'f' AND link.confdeltype = 'c' AND link.connamespace = to_regnamespace(current_schema()::text)`);
@@ -802,8 +808,16 @@ function dataFor(db, user, today) {
       const saved = await change(sql, now, 'team', row, changed, 'changed');
       const [{ owners }] = await sql("SELECT count(*) AS owners FROM team WHERE account_id = $1 AND role = 'owner' AND active = 1", account);
       if (!owners) throw new Refusal(400, 'There has to be at least one owner who can sign in.'); // and nothing above is kept
+      if (changed.active === 0) await freeTasks(sql, now, row);
       return saved;
     }, { owner: true });
+  }
+
+  // Someone who can't sign in can't do their open tasks, so those are New again, for anyone to take. One in Trash too, or it would
+  // come back to them.
+  async function freeTasks(sql, now, person) {
+    const open = await sql("SELECT * FROM to_dos WHERE account_id = $1 AND person_id = $2 AND status <> 'Done' ORDER BY id", account, person.id);
+    for (const task of open) await change(sql, now, 'to_dos', { ...task, person: person.name }, { status: 'New', person_id: '', question: '' }, 'changed', { status: 'New', person: '' });
   }
 
   return {

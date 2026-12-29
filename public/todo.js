@@ -98,7 +98,12 @@ export async function openTask(start, onSaved) {
     warning.hidden = true;
     try { await (isNew ? post('/to_dos', changes()) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
       if (!error.current || !form.isConnected) throw error;
-      warning.replaceChildren(el('strong', {}, error.message), el('p', {}, `It is now: ${error.current.status}.`), el('div', { class: 'actions' },
+      // Keeping mine writes over the saved notes, so both are here to read first.
+      const mine = boxes.staff_notes.value.trim();
+      const clash = 'staff_notes' in changes() && error.current.staff_notes !== base.staff_notes && error.current.staff_notes !== mine;
+      const notes = (label, text) => [el('p', {}, label), el('p', { class: 'notes' }, text || 'empty')];
+      warning.replaceChildren(el('strong', {}, error.message), el('p', {}, `It is now: ${error.current.status}.`),
+        ...clash ? [...notes('The saved notes:', error.current.staff_notes), ...notes('Your notes:', mine), el('p', {}, 'If you keep yours, the saved notes are replaced. To keep a line from them, copy it into yours first.')] : [], el('div', { class: 'actions' },
         button('Close, and show the saved one', async () => { closeDialog(); await onSaved(); }),
         button('Keep mine and save', () => { base = error.current; return save(); }))); // only sends the boxes this person changed
       warning.hidden = false;

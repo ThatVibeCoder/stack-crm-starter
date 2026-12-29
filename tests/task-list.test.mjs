@@ -81,6 +81,28 @@ test('a full copy brings every task back, and deleting someone forever takes the
   assert.doesNotMatch(JSON.stringify((await app.db.query('SELECT * FROM activity')).rows), /Gone Lead/);
 });
 
+test('turning a teammate off frees their open tasks, and says so in the history', async () => {
+  const uma = (await app.owner.post('/team', { name: 'Uma Two', email: 'uma@example.com', role: 'member' })).body;
+  const open = await added(app.owner, { name: 'Still open', person_id: uma.id, status: 'On hold' });
+  const done = await added(app.owner, { name: 'Long done', person_id: uma.id, status: 'Done' });
+  assert.equal((await app.owner.patch(`/team/${uma.id}`, { version: 1, changes: { active: false } })).status, 200);
+  const now = await find(app.owner, open.id);
+  assert.deepEqual([now.status, now.person_id], ['New', '']);
+  assert.equal((await find(app.owner, done.id)).person_id, uma.id);
+  const [line] = (await app.owner.get(`/history?type=to-do&id=${open.id}`)).body.items;
+  assert.deepEqual([line.before, line.after], [{ status: 'On hold', person: 'Uma Two' }, { status: 'New', person: '' }]);
+});
+
+test('full notes never stop an agent', async () => {
+  const full = 'x'.repeat(10_000);
+  for (const last of [{ step: 'finish' }, { step: 'hand over', person_id: 'team-sam' }]) {
+    const { id } = await added(app.owner, { name: 'Full', staff_notes: full });
+    for (const step of [{ step: 'take' }, { step: 'note', note: 'One more' }, { ...last, note: 'The end' }]) assert.equal((await app.owner.post(`/to_dos/${id}/agent`, { agent: 'Claude', ...step })).status, 200, step.step);
+    const { staff_notes: notes } = await find(app.owner, id);
+    assert.ok(notes.startsWith(full) && /One more\n.*The end$/.test(notes));
+  }
+});
+
 function crm(...words) {
   const child = spawn(process.execPath, [`${ROOT}scripts/crm.mjs`, ...words], { env: cleanEnv({ CLIENT_BOARD_STATE: folder }) });
   let said = '';
@@ -119,4 +141,43 @@ test('on the page and from the terminal: a person adds one, an agent works on it
   await phone.getByRole('button', { name: 'Save' }).click();
   await phone.getByText('Nothing for you right now.').waitFor();
   assert.deepEqual([...page.errors, ...phone.errors], []);
+});
+
+test('a title that looks like another task\'s code is never guessed at', { skip }, async () => {
+  const page = await open('owner');
+  const { id } = await api(page, 'POST', '/to_dos', { name: 'The real one' });
+  await api(page, 'POST', '/to_dos', { name: id.slice(0, 8) });
+  const { status, said } = await crm('take', id.slice(0, 8), '--agent', 'Claude');
+  assert.equal(status, 1);
+  assert.match(said, /fits 2 open tasks[^]*The real one/);
+  assert.ok((await api(page, 'GET', '/to_dos')).items.every((task) => task.status !== 'Agent on it'));
+});
+
+test('a note an agent adds while someone types is shown before it can be replaced, and deleting forever counts the open tasks', { skip }, async () => {
+  const page = await open('owner');
+  const lead = await api(page, 'POST', '/leads', { name: 'Leaving Lead' });
+  const { id } = await api(page, 'POST', '/to_dos', { name: 'Shared notes', lead_id: lead.id });
+  const step = (body) => api(page, 'POST', `/to_dos/${id}/agent`, { agent: 'Claude', ...body });
+  await step({ step: 'take' });
+  await page.goto(`${base}/#todo`);
+  await page.locator('.row', { hasText: 'Shared notes' }).click();
+  await page.getByLabel('Staff notes').fill('Typed by hand');
+  await step({ step: 'note', note: 'Found the cause' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  const box = page.getByRole('alert');
+  await box.getByText('Found the cause').waitFor();
+  await box.getByText('Typed by hand').waitFor();
+  await step({ step: 'note', note: 'And a second' });
+  await page.getByRole('button', { name: 'Keep mine and save' }).click();
+  await box.getByText('And a second').waitFor(); // a newer one is shown too, before anything is replaced
+  assert.match((await api(page, 'GET', '/to_dos')).items.find((task) => task.id === id).staff_notes, /Found the cause\n.*And a second$/);
+  await page.getByRole('button', { name: 'Keep mine and save' }).click();
+  await page.getByText('Saved.').waitFor();
+
+  await api(page, 'POST', `/leads/${lead.id}/trash`, { version: 1 });
+  await page.goto(`${base}/#trash`);
+  await page.locator('.row', { hasText: 'Leaving Lead' }).getByRole('button', { name: 'Delete forever' }).click();
+  await page.getByText('1 open task on the task list goes too.').waitFor();
+  assert.deepEqual(page.errors, []);
 });
