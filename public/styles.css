@@ -216,6 +216,7 @@ tr.repeat, tr.problem { color: var(--quiet); }
 .next-up li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 0; border-top: 1px solid #e9edf3; }
 .next-up li:first-child { border-top: 0; padding-top: 0; } .next-up li:last-child { padding-bottom: 0; }
 .next-up p { margin: 0; }
+.next-up button { white-space: normal; } /* long words can wrap when the text is very large */
 .next-up ol:not(:empty) + *, .next-up p ~ button { margin-top: 12px; }
 .step { display: flex; flex-direction: column; flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
 .meetings > .list {
