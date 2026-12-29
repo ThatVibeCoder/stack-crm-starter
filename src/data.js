@@ -9,12 +9,13 @@
 // The change and its history row are in one transaction, so you never get one without the other.
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { CLIENT, LEAD, PLAN, STEP, TABLES, TASK, TEAMMATE, clean, taskNames } from './fields.js';
+import { AGENT_STEP, CLIENT, LEAD, PLAN, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
-const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', tasks: 'task' };
+const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
 // The app's own notes about the database. The only tables a full copy may leave out.
@@ -108,11 +109,11 @@ function dataFor(db, user, today) {
     const [row] = await sql(`SELECT * FROM ${table} WHERE id = $1 AND account_id = $2`, id, account);
     if (!row || (table !== 'team' && Boolean(row.deleted_at) !== inTrash)) {
       throw new Refusal(row ? 409 : 404, row
-        ? `This ${ONE[table]} was ${inTrash ? 'already restored' : 'moved to Trash'} by someone else.`
-        : `That ${ONE[table]} isn't here any more.`, { gone: true });
+        ? `This ${called(table)} was ${inTrash ? 'already restored' : 'moved to Trash'} by someone else.`
+        : `That ${called(table)} isn't here any more.`, { gone: true });
     }
     if (row.version !== version) {
-      throw new Refusal(409, `Someone else changed this ${ONE[table]} after you opened it. Nothing was overwritten.`, { current: show(row) });
+      throw new Refusal(409, `Someone else changed this ${called(table)} after you opened it. Nothing was overwritten.`, { current: show(row) });
     }
     return row;
   }
@@ -125,7 +126,7 @@ function dataFor(db, user, today) {
 
   // One line of history for each record. `record_name` is the name before the change.
   const history = (sql, now, action, table, rows, before = null, after = null) => insert(sql, 'activity', rows.map((row) => ({
-    account_id: account, client_id: { clients: row.id, leads: row.client_id, tasks: row.client_id }[table] ?? null, actor_id: user.id, actor_name: user.name,
+    account_id: account, client_id: { clients: row.id, leads: row.client_id, tasks: row.client_id, to_dos: row.client_id }[table] ?? null, actor_id: user.id, actor_name: user.name,
     action, record_type: ONE[table], record_id: row.id, record_name: row.name,
     before: before && JSON.stringify(before), after: after && JSON.stringify(after), created_at: now,
   })));
@@ -367,6 +368,109 @@ function dataFor(db, user, today) {
     });
   }
 
+  // ---- the task list ----
+  // Everyone on the team sees and changes every one, as with clients and leads. "My tasks" is the ones with your name on them.
+
+  // The open ones, and the last 50 done. One about someone in Trash waits there with them.
+  async function listToDos() {
+    const items = await read(`SELECT to_dos.*, team.name AS person, clients.name AS client, leads.name AS lead,
+        row_number() OVER (PARTITION BY to_dos.status = 'Done' ORDER BY to_dos.updated_at DESC, to_dos.id) AS place
+      FROM to_dos LEFT JOIN team ON team.id = to_dos.person_id AND team.account_id = to_dos.account_id
+        LEFT JOIN clients ON clients.id = to_dos.client_id LEFT JOIN leads ON leads.id = to_dos.lead_id
+      WHERE to_dos.account_id = $1 AND to_dos.deleted_at IS NULL AND clients.deleted_at IS NULL AND leads.deleted_at IS NULL
+      ORDER BY to_dos.created_at, to_dos.id`, account);
+    return { my_id: user.id, items: items.filter((row) => row.status !== 'Done' || row.place <= 50).map(({ place: _, ...row }) => ({ ...show(row), is_mine: row.person_id === user.id })) };
+  }
+
+  const personName = async (sql, id) => (id ? (await sql('SELECT name, active FROM team WHERE id = $1 AND account_id = $2', id, account))[0] : undefined);
+  // Checks who has it and who it is about. Gives back what the history shows. It never names the client or lead, because deleting
+  // them forever blanks only their own lines.
+  async function checkToDo(sql, row, changed) {
+    const { person_id: personId, client_id: _, lead_id: __, ...log } = changed;
+    const was = {};
+    if (personId !== undefined) {
+      const person = await personName(sql, personId);
+      if (personId && !person?.active) throw new Refusal(400, "That person isn't on the team any more. Pick another.");
+      log.person = person?.name ?? '';
+      was.person = (await personName(sql, row.person_id))?.name ?? '';
+    }
+    const now = { ...row, ...changed };
+    if (now.client_id && now.lead_id) throw new Refusal(400, 'A task can be for a client or a lead, not both.');
+    for (const [table, id] of [['clients', now.client_id], ['leads', now.lead_id]]) {
+      if (id && !(await sql(`SELECT 1 FROM ${table} WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL`, id, account)).length) throw new Refusal(409, `That ${ONE[table]} isn't here any more. They may be in Trash.`);
+    }
+    if ('client_id' in changed || 'lead_id' in changed) {
+      const kind = (one) => (one.client_id ? 'a client' : one.lead_id ? 'a lead' : '');
+      [was.linked_to, log.linked_to] = [kind(row), kind(now)];
+    }
+    return { log, was };
+  }
+  // Null in the database when there is none, because it points at a real row.
+  const linksOf = (wanted) => ({ ...wanted, ...('client_id' in wanted && { client_id: wanted.client_id || null }), ...('lead_id' in wanted && { lead_id: wanted.lead_id || null }) });
+  const ended = (by) => ({ done_on: today, done_by: by });
+
+  // What the status becomes after a person's change. `picked` is Open, On hold, Done or nothing.
+  function statusAfter(row, picked, personId = row.person_id) {
+    if (picked && picked !== 'Open') return picked;
+    const moved = personId !== row.person_id;
+    if (!picked && (['On hold', 'Done'].includes(row.status) || (row.status === 'Agent on it' && !moved) || (row.status === 'Needs a person' && personId))) return row.status;
+    return personId ? 'To do' : 'New';
+  }
+  function withStatus(row, { status: picked, ...wanted }) {
+    const status = statusAfter(row, picked, wanted.person_id);
+    return { ...wanted, status, agent: status === 'Agent on it' ? row.agent : '', question: status === 'Needs a person' ? row.question : '',
+      ...(status !== 'Done' ? { done_on: '', done_by: '' } : row.status !== 'Done' && ended(user.name)) };
+  }
+
+  async function addToDo(input) {
+    const wanted = linksOf(clean(TO_DO, input));
+    if (!wanted.name) throw new Refusal(400, "What needs doing can't be empty.");
+    return write(async (sql, now) => {
+      const record = withStatus({ person_id: '' }, wanted);
+      const { log } = await checkToDo(sql, {}, record);
+      return add(sql, now, 'to_dos', record, log);
+    });
+  }
+
+  async function saveToDo(id, { version, changes }) {
+    const wanted = linksOf(clean(TO_DO, changes));
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'to_dos', id, version);
+      const changed = different(row, withStatus(row, wanted));
+      if (!changed) return show(row);
+      const { log, was } = await checkToDo(sql, row, changed);
+      const action = changed.status === 'Done' ? 'finished' : row.status === 'Done' && changed.status ? 'reopened' : 'changed';
+      return change(sql, now, 'to_dos', { ...row, ...was }, changed, action, log);
+    });
+  }
+
+  // What an agent does with a task: takes it, leaves a note, finishes it, or hands it to a person with a question. The lock in
+  // write() means two agents can't take the same one. Only the agent that has it can do the rest.
+  async function agentStep(id, input) {
+    const { step, agent, note = '', person_id: personId = '' } = clean(AGENT_STEP, input);
+    if (!step || !agent) throw new Refusal(400, 'Say what to do, and the agent\'s name.');
+    if (step !== 'take' && !note) throw new Refusal(400, step === 'hand over' ? 'Say what you need from them.' : 'Say what you did.');
+    return write(async (sql, now) => {
+      const [row] = await sql('SELECT * FROM to_dos WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL', id, account);
+      if (!row) throw new Refusal(404, "That task isn't here any more.", { gone: true });
+      await checkToDo(sql, row, {}); // whoever it is about may have gone to Trash
+      if (step === 'take' && row.status !== 'New') throw new Refusal(409, row.agent ? `${row.agent} already has that task.` : `An agent can only take a task that is New. This one is: ${row.status}.`);
+      if (step !== 'take' && (row.status !== 'Agent on it' || row.agent !== agent)) throw new Refusal(409, `${agent} doesn't have that task right now, so nothing was changed.`);
+      const person = step === 'hand over' ? await personName(sql, personId) : undefined;
+      if (step === 'hand over' && !person?.active) throw new Refusal(400, 'Say who it goes to: someone on the team now.');
+      const line = note && `${today} ${agent}: ${person ? `for ${person.name}: ` : ''}${note}`;
+      // Not held to the limit for typed notes, or full notes would leave the agent stuck with the task.
+      const notes = line ? { staff_notes: [row.staff_notes, line].filter(Boolean).join('\n') } : {};
+      const [changed, action] = {
+        take: [{ status: 'Agent on it', agent }, `had ${agent} take`],
+        note: [notes, `had ${agent} add a note to`],
+        finish: [{ ...notes, status: 'Done', agent: '', ...ended(agent) }, `had ${agent} finish`],
+        'hand over': [{ ...notes, status: 'Needs a person', agent: '', person_id: personId, question: note }, `had ${agent} hand ${person?.name}`],
+      }[step];
+      return change(sql, now, 'to_dos', row, changed, action, { status: changed.status ?? row.status, ...notes });
+    });
+  }
+
   // ---- plans ----
 
   async function listPlans() {
@@ -532,6 +636,7 @@ function dataFor(db, user, today) {
 
   const restore = (table, id, { version }) => write(async (sql, now) => {
     const row = await findFresh(sql, table, id, version, true);
+    if (table === 'to_dos') await checkToDo(sql, row, {}); // restore who it is about first, or it wouldn't show
     const saved = await change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
     // Put back the same day, it was most likely a slip, so their month carries on as if nothing happened.
     if (table === 'clients' && row.deleted_at.slice(0, 10) !== now.slice(0, 10)) await settleMonths(sql, now, saved, row, { cameBack: true });
@@ -540,7 +645,12 @@ function dataFor(db, user, today) {
 
   async function listTrash() {
     const inTrash = async (type) => (await read(`SELECT * FROM ${type} WHERE account_id = $1 AND deleted_at IS NOT NULL ORDER BY id`, account)).map((row) => ({ type, ...show(row) }));
-    const items = [...await inTrash('clients'), ...await inTrash('leads')];
+    // How many open tasks on the task list would go along with each client or lead.
+    const counts = await read(`SELECT coalesce(client_id, lead_id) AS id, CAST(count(*) AS INTEGER) AS open FROM to_dos
+      WHERE account_id = $1 AND deleted_at IS NULL AND status <> 'Done' AND (client_id IS NOT NULL OR lead_id IS NOT NULL) GROUP BY 1`, account);
+    const openTasks = new Map(counts.map(({ id, open }) => [id, open]));
+    const people = [...await inTrash('clients'), ...await inTrash('leads')].map((item) => ({ ...item, open_tasks: openTasks.get(item.id) ?? 0 }));
+    const items = [...people, ...await inTrash('to_dos')];
     // Deleting one of these forever also deletes the rows that point at it in a table the owner added, if that table says so.
     const links = await read(`SELECT DISTINCT target.relname AS name FROM pg_constraint link JOIN pg_class target ON target.oid = link.confrelid JOIN pg_class source ON source.oid = link.conrelid
       WHERE starts_with(source.relname, 'own_') AND link.contype = 'f' AND link.confdeltype = 'c' AND link.connamespace = to_regnamespace(current_schema()::text)`);
@@ -553,6 +663,9 @@ function dataFor(db, user, today) {
     const ids = rows.map((row) => row.id);
     await sql("UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = $2 AND record_id = ANY ($3)", account, ONE[table], ids);
     await history(sql, now, 'deleted forever', table, rows.map((row) => ({ ...row, name: '(erased)' })));
+    // The task list's tasks about them go too, by the database's own rule. Their lines in the history are blanked here.
+    if (table !== 'to_dos') await sql(`UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = 'to-do'
+      AND (client_id = ANY ($2) OR record_id IN (SELECT id FROM to_dos WHERE account_id = $1 AND ${ONE[table]}_id = ANY ($2)))`, account, ids);
     if (table === 'clients') {
       await sql("UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = 'task' AND client_id = ANY ($2)", account, ids);
       for (const theirs of ['tasks', 'months']) await sql(`DELETE FROM ${theirs} WHERE account_id = $1 AND client_id = ANY ($2)`, account, ids);
@@ -570,14 +683,17 @@ function dataFor(db, user, today) {
   // two people's saves can finish in a different order than they started, so a time can take something nobody saw.
   // Anything restored or changed since then has a new version, so it stays, and `left` says how many did.
   const emptyTrash = ({ items }) => write(async (sql, now) => {
-    const fine = Array.isArray(items) && items.every((item) => ['leads', 'clients'].includes(item?.type) && typeof item.id === 'string' && !item.id.includes('\0') && Number.isInteger(item.version) && Math.abs(item.version) < 2 ** 31);
+    const fine = Array.isArray(items) && items.every((item) => ['to_dos', 'leads', 'clients'].includes(item?.type) && typeof item.id === 'string' && !item.id.includes('\0') && Number.isInteger(item.version) && Math.abs(item.version) < 2 ** 31);
     if (!fine) throw new Refusal(400, 'Open Trash first, then empty it.');
     let erased = 0;
     let left = 0;
-    for (const table of ['leads', 'clients']) {
+    for (const table of ['to_dos', 'leads', 'clients']) { // tasks first: they go along with the person they are about
       const shown = new Map(items.filter((item) => item.type === table).map((item) => [item.id, item.version]));
       const rows = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND id = ANY ($2) ORDER BY id`, account, [...shown.keys()]);
-      const same = rows.filter((row) => row.deleted_at && row.version === shown.get(row.id));
+      // Deleting a client or lead takes their tasks along. Every task that was shown is gone by now, so one still in Trash changed
+      // since then, and whoever it is about stays with it.
+      const kept = table === 'to_dos' ? [] : (await sql(`SELECT ${ONE[table]}_id AS id FROM to_dos WHERE account_id = $1 AND deleted_at IS NOT NULL AND ${ONE[table]}_id = ANY ($2)`, account, [...shown.keys()])).map((task) => task.id);
+      const same = rows.filter((row) => row.deleted_at && row.version === shown.get(row.id) && !kept.includes(row.id));
       erased += await eraseRows(sql, now, table, same);
       left += rows.length - same.length;
     }
@@ -695,8 +811,16 @@ function dataFor(db, user, today) {
       const saved = await change(sql, now, 'team', row, changed, 'changed');
       const [{ owners }] = await sql("SELECT count(*) AS owners FROM team WHERE account_id = $1 AND role = 'owner' AND active = 1", account);
       if (!owners) throw new Refusal(400, 'There has to be at least one owner who can sign in.'); // and nothing above is kept
+      if (changed.active === 0) await freeTasks(sql, now, row);
       return saved;
     }, { owner: true });
+  }
+
+  // Someone who can't sign in can't do their open tasks, so those are New again, for anyone to take. One in Trash too, or it would
+  // come back to them.
+  async function freeTasks(sql, now, person) {
+    const open = await sql("SELECT * FROM to_dos WHERE account_id = $1 AND person_id = $2 AND status <> 'Done' ORDER BY id", account, person.id);
+    for (const task of open) await change(sql, now, 'to_dos', { ...task, person: person.name }, { status: 'New', person_id: '', question: '' }, 'changed', { status: 'New', person: '' });
   }
 
   return {
@@ -709,6 +833,7 @@ function dataFor(db, user, today) {
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
     listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,
+    listToDos, addToDo, saveToDo, agentStep,
     finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
     listHistory, previewImport, runImport, exportAll, lastFullCopy, latest,
     listTeam, addTeammate, saveTeammate,

@@ -242,6 +242,11 @@ p.problem { color: var(--bad); }
 form h3 { margin-top: 18px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 16px 0 8px; cursor: pointer; }
 
+/* The task list */
+button.row { cursor: pointer; } button.row:hover { background: #f8fafc; } button.row:focus-visible { outline-offset: -3px; }
+.todo-list .row.still { flex-direction: row; align-items: flex-start; } .todo-list .state { white-space: normal; flex: none; max-width: 45%; }
+.who .asks { color: var(--ink); } .who .when.late { color: var(--bad); } .their-tasks .list { margin-bottom: 12px; }
+
 /* Settings */
 .part { margin: 24px 0 10px; } div.part { display: flex; align-items: center; justify-content: space-between; }
 .settings .row.still { flex-direction: row; align-items: flex-start; } .settings .who { gap: 2px; }

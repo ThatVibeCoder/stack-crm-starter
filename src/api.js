@@ -27,6 +27,14 @@ const ROUTES = [
   ['PATCH', '/api/plans/:id', ({ data, id, body }) => data.savePlan(id, body)],
   ['GET', '/api/people', ({ data }) => data.listPeople()],
 
+  ['GET', '/api/to_dos', ({ data }) => data.listToDos()],
+  ['POST', '/api/to_dos', ({ data, body }) => data.addToDo(body)],
+  ['PATCH', '/api/to_dos/:id', ({ data, id, body }) => data.saveToDo(id, body)],
+  ['POST', '/api/to_dos/:id/agent', ({ data, id, body }) => data.agentStep(id, body)],
+  ['POST', '/api/to_dos/:id/trash', ({ data, id, body }) => data.moveToTrash('to_dos', id, body)],
+  ['POST', '/api/to_dos/:id/restore', ({ data, id, body }) => data.restore('to_dos', id, body)],
+  ['POST', '/api/to_dos/:id/erase', ({ data, id, body }) => data.erase('to_dos', id, body)],
+
   ['GET', '/api/trash', ({ data }) => data.listTrash()],
   ['POST', '/api/trash/empty', ({ data, body }) => data.emptyTrash(body)],
   ['POST', '/api/clients/:id/trash', ({ data, id, body }) => data.moveToTrash('clients', id, body)],

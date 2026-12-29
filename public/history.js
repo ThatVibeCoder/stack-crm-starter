@@ -5,6 +5,7 @@ const LABELS = {
   name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
   start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
   plan: 'Plan', looked_after: 'Looked after by', end_date: 'End date', work: 'Each month',
+  person: 'Who has it', priority: 'Priority', due_date: 'Due', linked_to: 'For',
   next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
 };
 const say = (key, value) => (value === null || value === undefined || value === '' ? 'empty' : key.endsWith('_date') ? day(value) : String(value));
@@ -74,5 +75,6 @@ function sentence({ action, record_type: type, record_name: name }, short) {
   if (short) return action;
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle
-  return [verb, type, name, ...rest].join(' ');
+  if (type === 'to-do' && action.startsWith('had ')) return `${action} the task ${name}`; // an agent did it: "had Claude finish the task ..."
+  return [verb, type === 'to-do' ? 'task' : type, name, ...rest].join(' ');
 }

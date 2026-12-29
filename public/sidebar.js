@@ -65,7 +65,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('agents'),
+    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'), group('todo'), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
@@ -121,10 +121,10 @@ export function markPlace(name, view, parent = name) {
 export async function refreshCounts() {
   const mine = ++asked;
   try {
-    const [leads, clients, months] = await Promise.all([get('/leads'), get('/clients'), get('/months')]);
+    const [leads, clients, months, { items: todo }] = await Promise.all([get('/leads'), get('/clients'), get('/months'), get('/to_dos')]);
     if (mine !== asked) return;
-    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '' };
-    for (const [name, rows] of Object.entries({ leads, clients })) {
+    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length || '' };
+    for (const [name, rows] of Object.entries({ leads, clients, todo })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
     }
   } catch { return; }

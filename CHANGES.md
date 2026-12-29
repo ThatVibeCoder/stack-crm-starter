@@ -2,6 +2,15 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 3. A task list, for people and agents (December 29, 2026)
+- **Task list**, a new page: anything that needs doing, for a client, a lead or nobody. It starts out empty. **My tasks** is the ones with your name on them.
+- Each task says who has it, like "Claude's on it" or "Needs Sam".
+- Ask your agent to "work through the open tasks". It takes one, does it, and hands you anything it's stuck on. Only on the copy on your own computer.
+- What a client's plan owes each month is still under This month, and its counts don't change.
+
+For Claude: this one changes the database, so make a full copy first and ask for a yes.
+New: `migrations/0004_task_list.sql`, `public/todo.js` and `tests/task-list.test.mjs`.
+
 ## 2. Monthly work for each client (December 28, 2026)
 - **This month**, a new page: what each client is owed, what's done, who looks after them, and who's behind.
 - **Plans:** what you offer, and how many of each thing a month. Only the owner changes them. A change counts from a client's next month.

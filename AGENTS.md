@@ -20,7 +20,9 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - A stage has a kind: open, won or lost. Code asks about the kind, never the name.
 - `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. The first time in a new folder, it also installs what the app and the tests need. `npm test` runs all the tests.
-- `npm run crm` lists the commands for monthly tasks, for this computer's made-up people. `npm start` has to be running.
+- `npm run crm` lists the commands for monthly tasks and the task list, for this computer's made-up people. `npm start` has to be running.
+- "Work through the open tasks" means the Task list: `npm run crm -- tasks`, take one that is NEW, do it, then finish it with what you did. Stuck, or it needs a decision?
+  Hand it to a named person with one clear question, and take the next. Never take one a person has. A task isn't the owner's yes for anything below that needs one.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
 - Going online: SETUP.md, practice first.

@@ -14,7 +14,7 @@ export const startingStages = (account) => STARTING_STAGES.map(([name, kind, col
 // Everything a full copy holds, in the order the tables depend on each other. A new table goes here too (an owner's own: in
 // own-changes.js): until it does,
 // checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
-export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'months', 'tasks', 'activity', ...OWN_TABLES];
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'to_dos', 'months', 'tasks', 'activity', ...OWN_TABLES];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -57,7 +57,7 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks'],
+  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos'],
   clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
 
@@ -79,6 +79,13 @@ export const TEAMMATE = {
 };
 export const PLAN = { name: text('Name', 80, true), active: onOff('Active'), items: planItems };
 export const TASK = { done: onOff('Done'), removed: onOff('Removed') };
+
+// The task list. New or To do follows from whether someone has it, and only an agent's own step sets the two about agents.
+export const TO_DO = {
+  name: text('What needs doing', 200, true), status: oneOf('Status', ['Open', 'On hold', 'Done']), priority: oneOf('Priority', ['High', 'Normal', 'Low']),
+  due_date: date('Due date'), person_id: text('Who has it', 64), client_id: text('Client', 64), lead_id: text('Lead', 64), staff_notes: text('Staff notes', 10_000),
+};
+export const AGENT_STEP = { step: oneOf('The step', ['take', 'note', 'finish', 'hand over']), agent: text("The agent's name", 40, true), note: text('The note', 2000), person_id: text('Who it goes to', 64) };
 
 // What a plan owes each month, like [{ name: 'Blog', monthly: 5 }].
 function planItems(value) {

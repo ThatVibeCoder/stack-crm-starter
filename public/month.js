@@ -57,7 +57,7 @@ function draw() {
   const rest = inOrder.filter((client) => !mine.includes(client));
   const list = (some) => el('div', { class: 'list' }, some.flatMap((client) => [row(client), opened.has(client.id) && inside(client)]));
   main.replaceChildren(
-    heading('This month', about, isOwner && plans.length > 0 && button('Plans', openPlans)),
+    heading('This month', [about && `${about}. `, "What each client's plan owes. Anything else is on the ", el('a', { href: '#todo' }, 'Task list'), '.'], isOwner && plans.length > 0 && button('Plans', openPlans)),
     ...!plans.length ? [el('div', { class: 'panel start' }, el('h2', {}, 'Start with a plan'),
       el('p', {}, 'A plan is what you do for a client each month, like 5 blogs and 3 Google posts. Put a client on one, and their tasks show up here every month.'),
       isOwner ? button('Make a plan', () => plansDialog([], again, true), 'main') : el('p', { class: 'quiet' }, 'The owner makes the plans.'))]

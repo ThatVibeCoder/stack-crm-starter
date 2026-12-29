@@ -261,5 +261,5 @@ test('opening the app asks for the page once, and for no more data than it shows
   await page.waitForLoadState('networkidle');
   // Leads twice: once for the board and once for the counts in the menu. Months: how many clients are behind, also in the menu.
   // Latest: the mark that says whether anyone has changed anything.
-  assert.deepEqual(asks.sort(), ['/', '/api/clients', '/api/latest', '/api/leads', '/api/leads', '/api/me', '/api/months']);
+  assert.deepEqual(asks.sort(), ['/', '/api/clients', '/api/latest', '/api/leads', '/api/leads', '/api/me', '/api/months', '/api/to_dos']);
 });

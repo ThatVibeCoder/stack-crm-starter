@@ -22,7 +22,7 @@ let stuckOne = false; // a stuck Chrome that was left behind
 browser = await freshBrowser() ?? await freshBrowser();
 if (browser === null) { console.error('The browser got stuck twice before its first window, so this file was not checked. Run it again.'); process.exit(1); }
 export const skip = browser ? false : 'NOT CHECKED: these need Google Chrome or Microsoft Edge on this computer';
-const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
+export const folder = mkdtempSync(join(tmpdir(), 'client-board-'));
 
 // A browser that has opened a window, null if it got stuck, or undefined if there is none on this computer.
 // Only a missing browser may skip these tests. If one is installed but won't start, that is a failure.
