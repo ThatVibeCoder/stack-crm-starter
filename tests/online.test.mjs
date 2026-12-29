@@ -16,7 +16,7 @@ test('publishing signs in, and always leaves no sign-in behind', async () => {
   assert.deepEqual(leftBehind(), []);
   for (const step of ['login', 'secret put', 'deploy', 'logout']) {
     rmSync(log);
-    const failed = await online(['practice', 'deploy'], { FAIL: step });
+    const failed = await online(['practice', 'new-address'], { FAIL: step });
     assert.equal(failed.status, step === 'logout' ? 0 : 1, step);
     // With no sign-in finished, there is nothing to cancel.
     assert.equal(failed.commands.at(-1), step === 'login' ? 'login' : 'logout', step);

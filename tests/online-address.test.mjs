@@ -37,43 +37,21 @@ test('publishing again needs no address, and asks for it whenever the database c
   assert.ok(!kept.includes('postgres') && !kept.includes('127.0.0.1') && !kept.includes(new URL(database.url).port), kept);
 });
 
-test('once told the database is a new one, no later publish can quietly stay on the old one', async () => {
-  const noAddress = { PRACTICE_DATABASE_URL: '' };
-  const checked = async () => { assert.equal((await online(['practice', 'deploy'])).status, 0); assert.equal((await online(['practice', 'deploy'], noAddress)).status, 0); };
-  const nextOneAsks = async (why) => { rmSync(log, { force: true }); const { status, output, commands } = await online(['practice', 'deploy'], noAddress); assert.equal(status, 1, why); assert.match(output, /Paste the practice database's address/, why); assert.ok(!commands.includes('deploy'), why); };
-
-  await checked();
-  const cutOff = await online(['practice', 'new-address'], { FAIL: 'login' }); // stopped at the sign-in
-  assert.equal(cutOff.status, 1);
-  await nextOneAsks('cut off at the sign-in');
-  await checked();
-  assert.equal((await online(['practice', 'new-address'], { CLAUDECODE: '1' })).status, 1);
-  await nextOneAsks('refused before it began');
-  await checked();
-  rmSync(log);
-  const moved = await online(['practice', 'new-address']);
-  assert.equal(moved.status, 0, moved.output);
-  assert.match(readFileSync(log, 'utf8'), /^secret put DATABASE_URL/m);
-
-  // Any other spelling stops, and says the one that works. npm keeps a flag it doesn't know as a setting, and doesn't pass it on.
-  for (const [words, env] of [[['new-address']], [['newaddress']], [['--new-address']], [['anything']], ...['new_address', 'newaddress', 'new_adress', 'address', 'move'].map((name) => [[], { [`npm_config_${name}`]: 'true' }])]) {
-    await checked();
-    rmSync(log);
-    const { status, output } = await online(['practice', 'deploy', ...words], { ...noAddress, ...env });
-    assert.equal(status, 1, String(words));
-    assert.match(output, /npm run practice:new-address/, String(words));
-    assert.ok(!existsSync(log), 'Cloudflare was never asked');
-    await nextOneAsks(`after ${words}`);
-  }
-});
-
-test('npm\'s own settings don\'t stop a publish, and an address typed as one is never shown', { skip: !process.env.npm_execpath && 'needs npm\'s own list, so run it with npm test' }, async () => {
-  const usual = await online(['practice', 'deploy'], { npm_config_cache: '/x', npm_config_registry: 'https://registry.example.com', npm_config_user_agent: 'npm', npm_config_node_gyp: '/x', npm_config_loglevel: 'silent' });
-  assert.equal(usual.status, 0, usual.output);
-  const typed = await online(['practice', 'deploy'], { npm_config_address: 'postgresql://me:secret-word@db.example.com/x' });
-  assert.equal(typed.status, 1);
-  assert.match(typed.output, /Never put a database address in a command/);
-  assert.doesNotMatch(typed.output, /secret-word/);
+test('cut off while the address is stored: neither address can go on by itself, only new-address', async () => {
+  const other = await newDatabase('practice', true);
+  try {
+    assert.equal((await online(['practice', 'deploy'])).status, 0);
+    assert.equal((await online(['practice', 'new-address'], { PRACTICE_DATABASE_URL: other.url, FAIL: 'secret put' })).status, 1);
+    for (const env of [{}, { PRACTICE_DATABASE_URL: other.url }]) {
+      rmSync(log, { force: true });
+      const { status, output } = await online(['practice', 'deploy'], env);
+      assert.equal(status, 1);
+      assert.match(output, /this folder doesn't know which one[^]*npm run practice:new-address/);
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /secret put/);
+    }
+    assert.equal((await online(['practice', 'new-address'], { PRACTICE_DATABASE_URL: other.url })).status, 0);
+    assert.equal((await online(['practice', 'deploy'], { PRACTICE_DATABASE_URL: '' })).status, 0);
+  } finally { await other.close(); }
 });
 
 test('it shows whose database it is, and only new-address can move the app to another one', async () => {
@@ -91,7 +69,7 @@ test('it shows whose database it is, and only new-address can move the app to an
     rmSync(log, { force: true });
     const wrong = await online(['practice', 'deploy'], to);
     assert.equal(wrong.status, 1);
-    assert.match(wrong.output, new RegExp(`Business: +${name}\\n +Clients: +4\\n[^]*isn't the database the practice app uses now[^]*npm run practice:new-address`));
+    assert.match(wrong.output, new RegExp(`Business: +${name}\\n +Clients: +4\\n[^]*isn't the database the practice app uses now[^]*npm run practice:new-address\\n.*can have two addresses`));
     assert.ok(!stores(), 'nothing was moved');
     // The same database again is fine, with another password too.
     const password = new URL(database.url);

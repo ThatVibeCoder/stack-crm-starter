@@ -51,7 +51,7 @@ function askNextTime() {
   return note;
 }
 const lost = lostWords();
-const extra = lost.length > 0 || (publishing && rest.length > 0);
+const extra = lost.length > 0 || rest.length > ({ owner: 3, load: 1 }[job] ?? 0) || rest.some((word) => word.startsWith('-'));
 const lastCheck = () => { try { return readFileSync(CHECKED, 'utf8'); } catch { return '{}'; } }; // the first time
 const checkedBefore = lastCheck();
 let seen = notes();
@@ -60,9 +60,11 @@ if (rest.some((word) => /postgres(ql)?:/i.test(word)) || lost.some((name) => /po
   stop('Never put a database address in a command or a setting: the computer keeps those. Run the command without it, and paste it when asked. If that was the real one, change its password now.');
 }
 if (extra) {
-  stop(`${lost.length ? `npm kept "${lost.map((name) => name.slice(11)).join('", "')}" to itself, and this command doesn't know it` : 'Nothing goes after that command'}, so nothing was changed.`
+  stop(`${lost.length ? `npm kept "${lost.map((name) => name.slice(11)).join('", "')}" to itself, and this command doesn't know it` : 'There is a word after that command that it doesn\'t know'}, so nothing was changed.`
     + ` Run it again without that. To move the app to a new database, or if its password changed, run: npm run ${copy}:new-address`);
 }
+const pretend = pretending();
+if (pretend) stop(`npm's "${pretend}" setting makes no difference here: this command would still do everything for real. So it stopped, and nothing was changed. Run it again without that.`);
 if ((isReal || publishing) && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
   stop(`An agent is running this. ${isReal ? 'The real copy can only be changed' : 'Practice is published from the same Cloudflare account as the real copy, so it can only be published'} by the owner, in their own terminal window. Give the owner this command and wait.`);
 }
@@ -106,6 +108,16 @@ function lostWords() {
   return Object.keys(process.env).filter((name) => /^npm_config_/i.test(name) && !usual.has(name.toLowerCase()));
 }
 
+// These are npm's own settings, so they aren't lost words. But someone who types one expects that nothing really happens, or that
+// something is skipped. Some people always have one on, in npm's settings file. Then it says nothing about this command.
+function pretending() {
+  const on = (name) => !['', 'false', undefined].includes(process.env[`npm_config_${name.replaceAll('-', '_')}`]);
+  const always = (name) => [process.env.npm_config_userconfig, process.env.npm_config_globalconfig, `${ROOT}.npmrc`].some((file) => {
+    try { return new RegExp(`^\\s*${name}\\s*(=|$)`, 'm').test(readFileSync(file, 'utf8')); } catch { return false; } // most people don't have that file
+  });
+  return on('dry-run') ? 'dry-run' : ['offline', 'package-lock-only', 'ignore-scripts', 'force'].find((name) => on(name) && !always(name));
+}
+
 // Tells two databases apart without keeping the address: scrambled, with the password left out, so a new password is still the same one.
 function whichDatabase(at, salt) {
   const { hostname, port, pathname, username, searchParams } = new URL(at);
@@ -140,7 +152,7 @@ async function openThisCopy(missing = false) { // missing: Cloudflare has no add
   whose = await describe();
   if (job === 'deploy' && !missing && checked.database && checked.database !== whichDatabase(address, checked.salt)) {
     console.log(whose);
-    stop(`That isn't the database the ${copy} app uses now, so nothing was published. If you pasted the wrong one, try again. To move the app to it, run: npm run ${copy}:new-address`);
+    stop(`That isn't the database the ${copy} app uses now, so nothing was published. If you pasted the wrong one, try again. To move the app to it, run: npm run ${copy}:new-address\nThe same database can have two addresses. If what is shown above is right, that same command is fine.`);
   }
 }
 async function describe() {
@@ -267,7 +279,10 @@ if (publishing) {
     if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) {
       stop(`Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`);
     }
-    seen = [askNextTime()]; // in case this is cut off before we know if it was stored
+    // If this is cut off before we know whether it was stored, the app could be on either database. So forget which one it was:
+    // then only new-address goes on.
+    seen = [askNextTime()];
+    rmSync(CHECKED, { force: true });
     cloudflare(['secret', 'put', 'DATABASE_URL', '--env', copy], { input: address }); // Cloudflare keeps it locked, only the app can read it
     const salt = randomUUID();
     writeFileSync(CHECKED, JSON.stringify({ changes: CHANGES, database: whichDatabase(address, salt), salt, seen }));
