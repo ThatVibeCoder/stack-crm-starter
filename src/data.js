@@ -653,6 +653,23 @@ function dataFor(db, user, today) {
     return fullCopy(tables, await changesHad(sql), now);
   }, { owner: true });
 
+  // For Settings, which is the owner's. Only copies made in the app are here, not backups made in a Terminal.
+  // One short mark that is different after any change to this business's rows, even one made straight in the database. The screens ask
+  // for it every few seconds, and fetch their lists again only when it moves. Postgres stamps each row it writes (xmin). The sum
+  // moves whichever row that was, and the count catches a row that is gone. It's scrambled, and leaves the team list out, so it
+  // tells staff nothing.
+  async function latest() {
+    const marks = TABLES.filter((name) => !['activity', 'team'].includes(name)).map((name) => `(SELECT count(*) || '-' || coalesce(sum(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1)`);
+    const [row] = await read(`SELECT md5(concat_ws(' ', ${marks.join(', ')})) AS mark`, account);
+    return row;
+  }
+
+  async function lastFullCopy() {
+    ownerOnly();
+    const [last] = await read("SELECT created_at AS at, actor_name AS by FROM activity WHERE account_id = $1 AND action = 'exported' ORDER BY created_at DESC, id DESC LIMIT 1", account);
+    return last ?? null;
+  }
+
   // ---- team ----
 
   async function listTeam() {
@@ -693,7 +710,7 @@ function dataFor(db, user, today) {
     listLeads, addLead, saveLead,
     listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,
     finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
-    listHistory, previewImport, runImport, exportAll,
+    listHistory, previewImport, runImport, exportAll, lastFullCopy, latest,
     listTeam, addTeammate, saveTeammate,
   };
 }

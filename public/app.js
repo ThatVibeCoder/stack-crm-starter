@@ -9,8 +9,10 @@ import { trashScreen } from './trash.js';
 import { historyScreen } from './history.js';
 import { teamScreen } from './team.js';
 import { agentsScreen } from './agents.js';
+import { settingsScreen } from './settings.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
+import { watch } from './live.js';
 import { buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
 import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
@@ -22,6 +24,7 @@ const SCREENS = {
   agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
+  settings: { label: 'Settings', open: settingsScreen }, // from your name, at the bottom of the menu
 };
 let me;
 
@@ -38,7 +41,7 @@ async function show() {
   }
 }
 
-// Whichever screen is open gets the latest, keeping its place. History and Team stay as they are.
+// Whichever screen is open gets the latest, keeping its place. History, Team and Settings stay as they are.
 const RELOAD = { leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth, trash: show };
 const catchUp = async () => RELOAD[readAddress(SCREENS).name]?.();
 current.refresh = catchUp;
@@ -80,6 +83,7 @@ async function start() {
     refreshCounts();
     try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
+  watch(async () => { refreshCounts(); await current.refreshLate(); });
   refreshCounts();
   await show();
 }

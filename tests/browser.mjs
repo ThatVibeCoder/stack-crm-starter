@@ -120,10 +120,12 @@ export async function newWindow(options) {
   return Promise.race([opening, late]).finally(() => clearTimeout(timer));
 }
 
-export async function open(who, address = 'leads', options = {}) {
+// `live`: screens refresh by themselves when the data changes. Off here, so a test decides when a refresh happens.
+export async function open(who, address = 'leads', { live = false, ...options } = {}) {
   const page = await newWindow({ viewport: { width: 1360, height: 850 }, ...options });
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
+  if (!live) await page.route('**/api/latest', (route) => route.fulfill({ json: { mark: 'the same' } }));
   await page.goto(`${base}/made-up-login?as=${who}`);
   await page.goto(`${base}/#${address}`);
   await page.locator('h1').waitFor();
