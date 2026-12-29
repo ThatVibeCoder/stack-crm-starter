@@ -9,6 +9,7 @@ import { ROOT } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { checkStages, migrate } from '../scripts/migrate.mjs';
 import { startingStages } from '../src/fields.js';
+import { seal } from '../src/full-copy.js';
 import { OTHER_BUSINESS, openApp } from './helpers.mjs';
 
 let app, owner, staff;
@@ -108,7 +109,7 @@ test('the restore check refuses a copy whose stages are broken, in plain words',
     copy.tables.leads = copy.tables.leads.filter((lead) => lead.stage_id !== 'stage-lost');
     copy.counts.stages--;
     copy.counts.leads--;
-    writeFileSync(join(folder, 'copy.json'), JSON.stringify(copy));
+    writeFileSync(join(folder, 'copy.json'), JSON.stringify(await seal(copy)));
     const run = spawnSync(process.execPath, ['scripts/restore-check.mjs', join(folder, 'copy.json')], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: folder } });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /exactly one lost stage/);
