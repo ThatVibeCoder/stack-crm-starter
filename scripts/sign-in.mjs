@@ -4,25 +4,27 @@
 // this computer can publish, and the person's own Cloudflare sign-in, for their other projects, is never read or changed.
 // Killed outright, it can't clean up. The next online command does it then.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
-import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord, oneLine } from './lib.mjs';
+import { CloudflareError, ROOT, WRANGLER, cleanEnv, neverShowWord, oneLine, settingsForTheTool } from './lib.mjs';
 import { openDoor, stillRunning } from './one-at-a-time.mjs';
 
 const PREFIX = 'client-board-sign-in-';
 const OWN_FOLDER = new URL('own-folder.mjs', import.meta.url).href;
 let folder;
 let account;
-let accountId;
 
 function run(args, options = {}, home = folder) {
-  const { CLOUDFLARE_AUTH_PROFILE: _, ...env } = cleanEnv({
+  const env = cleanEnv({
     CLIENT_BOARD_SIGN_IN: home,
     CLOUDFLARE_AUTH_USE_KEYRING: 'false', // the computer's keychain has one place for this, and it's the person's own
     ...(account && { CLOUDFLARE_ACCOUNT_ID: account }),
   });
-  return spawnSync(process.execPath, ['--import', OWN_FOLDER, WRANGLER, ...args], { cwd: ROOT, env, encoding: 'utf8', ...options });
+  // Told to read this empty file, the tool doesn't read the .env files here. It must exist: Node reads the flag too, and stops without it.
+  const empty = join(home, 'no-settings');
+  writeFileSync(empty, '');
+  return spawnSync(process.execPath, ['--import', OWN_FOLDER, WRANGLER, ...args, `--env-file=${empty}`], { cwd: ROOT, env, encoding: 'utf8', ...options });
 }
 
 // Runs one of Cloudflare's commands with this sign-in, and gives back what it printed.
@@ -39,7 +41,7 @@ export async function askCloudflare(path, method = 'GET', body = undefined) {
   neverShowWord(token);
   let answer;
   try {
-    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}${path}`, {
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(60_000),
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
     });
@@ -86,21 +88,25 @@ export async function clearOldSignIns() {
 
 // `choose` is asked only when the person has more than one Cloudflare account. Gives back a problem in plain words, or nothing.
 export async function signIn(choose) {
+  const left = settingsForTheTool();
+  const key = left.filter((name) => /^(CLOUDFLARE|CF)_API_(TOKEN|KEY)$/i.test(name));
+  if (key.length) return `This computer has a Cloudflare key saved in its settings or in a .env file (${key.join(', ')}). Anything here could use it to change the real copy. Take it out, then run this again.`;
+  if (left.length) {
+    console.log(`\nThis computer, or a .env file here, has settings for Cloudflare's tool: ${left.join(', ')}.
+This publish doesn't use them, because a setting like that can change where things are sent, or which account is used.`);
+  }
   const { note } = await openDoor(); // open until this script ends
   const home = join(tmpdir(), `${PREFIX}${note}`);
   mkdirSync(home, { mode: 0o700 }); // only this person can look inside
   folder = home;
   mkdirSync(join(folder, '.wrangler'));
-  // Nobody has signed in to this new folder yet. If it already works, a key is saved somewhere on this computer.
-  if (run(['whoami', '--json']).status === 0) {
-    return 'This computer has a Cloudflare key saved in its settings or in a .env file (CLOUDFLARE_API_TOKEN or CLOUDFLARE_API_KEY). Anything here could use it to change the real copy. Take it out, then run this again.';
-  }
+  // Nobody has signed in to this new folder yet. If it already works, a key is saved somewhere we don't know about.
+  if (run(['whoami', '--json']).status === 0) return "This computer already has a Cloudflare sign-in or key that this publish can't leave out. Nothing was published. Ask Claude to find it, then run this again.";
   console.log('\nSigning in to Cloudflare, for this publish only. A browser page opens: choose the right account and allow it.');
   const login = run(['login', ...(process.env.NO_OPEN ? ['--browser=false'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (login.status !== 0) return 'The Cloudflare sign-in did not finish. Run the same command again.';
   const { accounts = [] } = JSON.parse(cloudflare(['whoami', '--json']));
-  if (accounts.length > 1 && !process.env.CLOUDFLARE_ACCOUNT_ID) account = await choose(accounts);
-  accountId = account ?? process.env.CLOUDFLARE_ACCOUNT_ID ?? accounts[0]?.id;
+  account = accounts.length > 1 ? await choose(accounts) : accounts[0]?.id; // from here on, both the tool and our own questions use this one
   return undefined;
 }
 

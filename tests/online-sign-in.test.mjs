@@ -27,6 +27,18 @@ test("with Cloudflare's real tool: the person's own sign-in is never used or cha
   assert.match(output, /also has its own Cloudflare sign-in/);
 });
 
+test("with Cloudflare's real tool: a .env file here can't change who asks to sign in", async () => {
+  const home = join(folder, 'env-file-home');
+  mkdirSync(home);
+  writeFileSync(join(folder, '.env'), 'WRANGLER_CLIENT_ID=from-the-file\n');
+  try {
+    const { status, output, heard } = await withRealTool(home);
+    assert.equal(status, 0, output);
+    assert.match(output, /has settings for Cloudflare's tool: WRANGLER_CLIENT_ID\./);
+    assert.doesNotMatch(output + heard.join('\n'), /from-the-file/); // it would be in the sign-in link
+  } finally { rmSync(join(folder, '.env')); }
+});
+
 test("with Cloudflare's real tool: it can tell whether the app already has its address", async () => {
   const home = join(folder, 'third-home');
   mkdirSync(home);

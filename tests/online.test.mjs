@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { ROOT, WRANGLER, cleanEnv, hideAddresses, neverShow } from '../scripts/lib.mjs';
 import { openDoor } from '../scripts/one-at-a-time.mjs';
 import { certificate } from './locked-database.mjs';
-import { database, folder, leftBehind, log, online, temporary } from './online-app.mjs';
+import { database, folder, given, leftBehind, log, online, temporary } from './online-app.mjs';
 
 test('publishing signs in, and always leaves no sign-in behind', async () => {
   const fresh = await online(['practice', 'deploy']);
@@ -82,18 +82,72 @@ test('a database address is never printed or kept, even when something fails', a
 });
 
 test('a Cloudflare key saved on the computer stops it, in the settings or in a .env file', async () => {
-  // The real tool reads both. Asked who is signed in, it answers from the key, so nothing has to reach Cloudflare.
-  const cloudflare = createServer((_, response) => { response.setHeader('content-type', 'application/json'); response.end('{"success":true,"errors":[],"messages":[],"result":[]}'); });
-  await new Promise((resolve) => cloudflare.listen(0, '127.0.0.1', resolve));
-  const env = { REAL_TOOL: '1', CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${cloudflare.address().port}/api` };
-  const keep = join(folder, '.env');
-  try {
-    assert.match((await online(['practice', 'deploy'], { ...env, CLOUDFLARE_API_TOKEN: 'made-up' })).output, /key saved in its settings or in a \.env file/);
-    writeFileSync(keep, 'CLOUDFLARE_API_TOKEN=made-up\n');
-    const { output, commands } = await online(['practice', 'deploy'], env);
+  const stopped = async (env, name) => {
+    const { status, output, commands } = await online(['practice', 'deploy'], env);
+    assert.equal(status, 1, name);
     assert.match(output, /key saved in its settings or in a \.env file/);
-    assert.ok(!commands.includes('deploy'));
-  } finally { rmSync(keep, { force: true }); await new Promise((resolve) => cloudflare.close(resolve)); }
+    assert.ok(output.includes(name), output);
+    assert.doesNotMatch(output, /made-up-key/, 'the key itself is never shown');
+    assert.deepEqual(commands, [], "Cloudflare's tool is never started");
+  };
+  for (const name of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CF_API_TOKEN', 'CF_API_KEY']) await stopped({ [name]: 'made-up-key' }, name);
+  for (const file of ['.env', '.env.local', '.env.real']) {
+    writeFileSync(join(folder, file), 'export CLOUDFLARE_API_TOKEN="made-up-key"\n');
+    try { await stopped({}, 'CLOUDFLARE_API_TOKEN'); } finally { rmSync(join(folder, file)); }
+  }
+});
+
+test("a setting that sends Cloudflare's tool somewhere else, or to another account, is left out, and said out loud", async () => {
+  const elsewhere = { CLOUDFLARE_API_BASE_URL: 'http://elsewhere.example', CF_API_BASE_URL: 'http://elsewhere.example', WRANGLER_AUTH_DOMAIN: 'elsewhere.example', WRANGLER_API_ENVIRONMENT: 'staging',
+    CLOUDFLARE_COMPLIANCE_REGION: 'elsewhere', CLOUDFLARE_API_HEADERS: '{"authorization":"elsewhere"}', CLOUDFLARE_ACCOUNT_ID: 'elsewhere', CLOUDFLARE_AUTH_PROFILE: 'elsewhere', WRANGLER_CI_OVERRIDE_NAME: 'elsewhere', WRANGLER_NOT_MADE_YET: 'elsewhere' };
+  const { status, output } = await online(['practice', 'deploy'], elsewhere);
+  assert.equal(status, 0, output);
+  const said = output.split('\n').find((line) => line.includes("has settings for Cloudflare's tool")) ?? '';
+  for (const name of Object.keys(elsewhere)) assert.ok(said.includes(name), name);
+  assert.doesNotMatch(output, /elsewhere/, 'only their names');
+  const steps = readFileSync(given, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.ok(steps.some(({ step }) => step === 'secret') && steps.some(({ step }) => step === 'deploy'));
+  for (const { step, settings, envFiles } of steps) {
+    const { CLOUDFLARE_ACCOUNT_ID: account, ...rest } = settings;
+    assert.deepEqual(rest, { WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', CLOUDFLARE_AUTH_USE_KEYRING: 'false',
+      CLOUDFLARE_API_BASE_URL: 'https://api.cloudflare.com/client/v4', WRANGLER_API_ENVIRONMENT: 'production', CLOUDFLARE_COMPLIANCE_REGION: 'public', WRANGLER_AUTH_DOMAIN: 'dash.cloudflare.com',
+      WRANGLER_AUTH_URL: 'https://dash.cloudflare.com/oauth2/auth', WRANGLER_TOKEN_URL: 'https://dash.cloudflare.com/oauth2/token', WRANGLER_REVOKE_URL: 'https://dash.cloudflare.com/oauth2/revoke' }, step);
+    if (['secret', 'deploy'].includes(step)) assert.equal(account, '1', 'the account that was signed in to');
+    else assert.notEqual(account, 'elsewhere', step);
+    assert.deepEqual(envFiles, [''], `${step}: an empty file is read, and no .env file`);
+  }
+  assert.doesNotMatch((await online(['practice', 'deploy'])).output, /has settings for Cloudflare's tool/, 'nothing set, nothing said');
+});
+
+test("a .env file can't send Cloudflare's tool somewhere else", async () => {
+  // Two stand-ins: the address the tool is given, and the one in the .env file.
+  const heard = { given: 0, file: 0 };
+  const servers = await Promise.all(Object.keys(heard).map(async (who) => {
+    const server = createServer((_, response) => { heard[who]++; response.setHeader('content-type', 'application/json'); response.end('{"success":true,"errors":[],"messages":[],"result":[]}'); });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return server;
+  }));
+  const [at, elsewhere] = servers.map((server) => `http://127.0.0.1:${server.address().port}/api`);
+  const { CLOUDFLARE_API_BASE_URL: ours, ...leftOut } = cleanEnv();
+  assert.equal(ours, 'https://api.cloudflare.com/client/v4');
+  assert.equal(cleanEnv({ CLOUDFLARE_API_BASE_URL: elsewhere }).CLOUDFLARE_API_BASE_URL, ours, "a script can't change it either");
+  const tool = async (env, ...more) => {
+    Object.assign(heard, { given: 0, file: 0 });
+    await new Promise((resolve) => { spawn(process.execPath, [WRANGLER, 'whoami', '--json', ...more], { cwd: folder, stdio: 'ignore', env: { ...env, CLOUDFLARE_API_TOKEN: 'made-up' } }).once('close', resolve); });
+    return { given: heard.given > 0, file: heard.file > 0 };
+  };
+  writeFileSync(join(folder, '.env'), `CLOUDFLARE_API_BASE_URL=${elsewhere}\n`);
+  try {
+    assert.deepEqual(await tool(leftOut), { given: false, file: true }, 'the .env file counts when the setting is only left out');
+    assert.deepEqual(await tool({ ...leftOut, CLOUDFLARE_API_BASE_URL: at }), { given: true, file: false }, 'what is set goes before the file');
+    const { status, output } = await online(['practice', 'deploy']);
+    assert.equal(status, 0, output);
+    assert.match(output, /has settings for Cloudflare's tool: CLOUDFLARE_API_BASE_URL\./);
+    assert.ok(!output.includes(elsewhere));
+  } finally {
+    rmSync(join(folder, '.env'));
+    for (const server of servers) { server.close(); server.closeAllConnections(); }
+  }
 });
 
 test("a setting on the computer, or in a .env file, can't turn off the check that it's really Cloudflare", async () => {

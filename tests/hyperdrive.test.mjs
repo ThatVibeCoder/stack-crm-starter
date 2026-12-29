@@ -37,7 +37,7 @@ before(async () => {
   // Cloudflare's tool: writes down each command, and is signed in once it has been asked to.
   writeFileSync(join(folder, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), `
     const fs = require('node:fs');
-    const [, , ...args] = process.argv;
+    const args = process.argv.slice(2).filter((word) => !word.startsWith('--env-file='));
     const state = process.env.CLIENT_BOARD_SIGN_IN + '/.wrangler/config/default.toml';
     fs.appendFileSync(${JSON.stringify(commands)}, args.join(' ') + '\\n');
     if (args[0] === 'login') { fs.mkdirSync(require('node:path').dirname(state), { recursive: true }); fs.writeFileSync(state, ''); }
@@ -58,10 +58,10 @@ before(async () => {
   // Cloudflare itself: writes down each question, and answers in the shape its own API pages show.
   writeFileSync(join(folder, 'cloudflare.mjs'), `
     import dns from 'node:dns';
-    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+    import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
     dns.lookup = (host, options, done) => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4));
     const START = 'https://api.cloudflare.com/client/v4/accounts/account-one';
-    const { HAS = '[]', REFUSE, FULL, DEPLOYMENTS, NOT_FOUND, CHANGE, NEW = 'a-new-one' } = process.env;
+    const { HAS = '[]', REFUSE, FULL, DEPLOYMENTS, NOT_FOUND, CHANGE, HOLD, NEW = 'a-new-one' } = process.env;
     let binds = 0;
     globalThis.fetch = async (url, { method, headers, body } = {}) => {
       if (!String(url).startsWith(START)) return new Response('', { status: 401 });
@@ -81,6 +81,10 @@ before(async () => {
       }
       if (path.startsWith('/mtls_certificates')) return answer(method === 'POST' ? { id: '${CERTIFICATE}' } : HAS !== '[]' ? [{ id: 'another', certificates: 'x' }, { id: '${CERTIFICATE}', certificates: ${JSON.stringify(signer.text.trim())} }] : []);
       if (path === '/hyperdrive/mtls/bind') return answer({ mtls_certificate_id: said.mtls_certificate_id, binding_status: ++binds < 3 ? 'pending_deployment' : 'active' });
+      if (HOLD) { // this window waits here until the test lets it go on
+        writeFileSync(HOLD + '-waiting', '');
+        for (let tries = 0; !existsSync(HOLD) && tries < 600; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
       if (method === 'GET') return answer(JSON.parse(HAS));
       if (method === 'DELETE') return answer(null);
       const { password, ...origin } = said.origin;
@@ -95,13 +99,14 @@ const inUse = () => JSON.parse(readFileSync(live, 'utf8')).map((bindings) => bin
 // Runs one publish. What was asked and run before it is forgotten first. No address means nothing is pasted.
 async function publish(env = {}, address = `postgresql://postgres.ref:secret-word@${HOST}:${server.port}/postgres`, job = 'deploy') {
   for (const file of [asked, commands]) rmSync(file, { force: true });
-  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLOUDFLARE_ACCOUNT_ID: _c, CLAUDECODE: _d, CODEX_THREAD_ID: _e, CLIENT_BOARD_ONLINE: _f, ...clean } = cleanEnv();
+  const others = readdirSync(temporary); // another window's
+  const { CLAUDECODE: _d, CODEX_THREAD_ID: _e, CLIENT_BOARD_ONLINE: _f, ...clean } = cleanEnv();
   const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'cloudflare.mjs')).href, 'scripts/online.mjs', 'practice', job], {
     cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, PRACTICE_DATABASE_URL: address, WAIT_MS: '1', NO_OPEN: '1', TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; });
   const status = await new Promise((resolve) => child.once('close', resolve));
-  assert.deepEqual(readdirSync(temporary), [], 'no sign-in is left behind');
+  assert.deepEqual(readdirSync(temporary).filter((name) => !others.includes(name)), [], 'no sign-in is left behind');
   return { status, output, questions: lines(asked).map((line) => JSON.parse(line)), commands: lines(commands) };
 }
 
@@ -182,6 +187,38 @@ test("an app published from the start on a Hyperdrive never gets its address sto
   assert.match(output, /doesn't know which one[^]*npm run practice:new-address/);
   assert.equal((await publish({ HAS: there(NOW, FAILED), NEW: 'newer' }, undefined, 'new-address')).status, 0);
   assert.deepEqual(inUse(), ['newer']);
+});
+
+test("another window moves the app while this one publishes with nothing pasted: this one stops, and the app stays where it was moved", async () => {
+  await settled();
+  const HOLD = join(folder, 'go-on');
+  const first = publish({ HAS: there(NOW), HOLD }, '');
+  try {
+    for (let tries = 0; !existsSync(`${HOLD}-waiting`) && tries < 300; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(existsSync(`${HOLD}-waiting`), 'it had already asked what the app uses');
+    const moved = await publish({ HAS: there(NOW), NEW: 'newer' }, undefined, 'new-address');
+    assert.equal(moved.status, 0, moved.output);
+  } finally { writeFileSync(HOLD, ''); await first; for (const file of [HOLD, `${HOLD}-waiting`]) rmSync(file, { force: true }); }
+  const { status, output } = await first;
+  assert.equal(status, 1, output);
+  assert.match(output, /Another window was working on the practice database too, so this one stopped, and nothing was published/);
+  assert.deepEqual(inUse(), ['newer']);
+  const next = await publish({ HAS: there(NOW, ['newer', LAST[1]]) }, '');
+  assert.equal(next.status, 0, next.output);
+  assert.deepEqual(inUse(), ['newer']);
+});
+
+test("new-address stored the address, but the publish failed: it says the app may have moved, and how to finish or go back", async () => {
+  const says = /may already be using the database you just gave, with the older version of the app\. To finish, run npm run practice:new-address again with the same address\. To go back, run it with the old address/;
+  assert.doesNotMatch((await publish({ FAIL: '1' }, database.url)).output, says, 'the very first publish has no older version');
+  assert.equal((await publish({}, database.url, 'new-address')).status, 0);
+  const failed = await publish({ FAIL: '1' }, database.url, 'new-address');
+  assert.equal(failed.status, 1);
+  assert.match(failed.output, says);
+  assert.equal((await publish({}, database.url, 'new-address')).status, 0, 'the same command finishes it');
+  const toSupabase = await publish({ FAIL: '1' }, undefined, 'new-address');
+  assert.equal(toSupabase.status, 1);
+  assert.doesNotMatch(toSupabase.output, says, "with a Hyperdrive the app hasn't moved");
 });
 
 test("published from another computer since, or split between two versions: nothing pasted isn't enough", async () => {

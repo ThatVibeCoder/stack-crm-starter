@@ -14,6 +14,7 @@ export const folder = mkdtempSync(join(tmpdir(), 'client-board-online-'));
 export const temporary = join(folder, 'temporary'); // where the sign-in's own folder is made
 export const leftBehind = () => readdirSync(temporary);
 export const log = join(folder, 'log.txt');
+export const given = join(folder, 'given.txt'); // the settings each command of the tool was given
 export let database;
 before(async () => {
   database = await newDatabase('practice', true);
@@ -27,8 +28,13 @@ before(async () => {
   // With REAL_TOOL, signing in and out is done by the real one, and it writes down which sign-in publishing would use.
   writeFileSync(join(folder, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), `
     const fs = require('node:fs');
-    const [, , ...args] = process.argv;
-    const real = (stdio, ...more) => require('node:child_process').spawnSync(process.execPath, [...process.execArgv, ${JSON.stringify(WRANGLER)}, ...more], { stdio, encoding: 'utf8' });
+    const noEnvFile = process.argv.slice(2).filter((word) => word.startsWith('--env-file='));
+    const args = process.argv.slice(2).filter((word) => !noEnvFile.includes(word));
+    // Only here, in the tests' own copy, is the real tool sent to a stand-in. The scripts have no way to do that.
+    const { STAND_IN: at } = process.env;
+    const env = { ...process.env, ...(at && { WRANGLER_AUTH_URL: at + '/auth', WRANGLER_TOKEN_URL: at + '/token', WRANGLER_REVOKE_URL: at + '/revoke', CLOUDFLARE_API_BASE_URL: at + '/api' }) };
+    const real = (stdio, ...more) => require('node:child_process').spawnSync(process.execPath, [...process.execArgv, ${JSON.stringify(WRANGLER)}, ...more, ...noEnvFile], { stdio, encoding: 'utf8', env });
+    fs.appendFileSync(${JSON.stringify(given)}, JSON.stringify({ step: args[0], envFiles: noEnvFile.map((word) => fs.readFileSync(word.slice(11), 'utf8')), settings: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(CLOUDFLARE|CF|WRANGLER)_/i.test(name))) }) + '\\n');
     const note = (line) => fs.appendFileSync(${JSON.stringify(log)}, line + '\\n');
     const state = process.env.CLIENT_BOARD_SIGN_IN + '/.wrangler/config/default.toml';
     note(args.join(' '));
@@ -62,8 +68,8 @@ before(async () => {
     const CLOUDFLARE = 'https://api.cloudflare.com/client/v4';
     globalThis.fetch = async (url, options) => {
       if (String(url).startsWith(CLOUDFLARE)) {
-        const { REAL_TOOL, CLOUDFLARE_API_BASE_URL: at, NO_APP, NO_ADDRESS } = process.env;
-        if (REAL_TOOL) return real(at + String(url).slice(CLOUDFLARE.length), options);
+        const { REAL_TOOL, STAND_IN, NO_APP, NO_ADDRESS } = process.env;
+        if (REAL_TOOL) return real(STAND_IN + '/api' + String(url).slice(CLOUDFLARE.length), options);
         const stored = existsSync(${JSON.stringify(join(folder, 'stored'))});
         if (NO_APP || (!stored && !NO_ADDRESS)) return Response.json({ success: false, errors: [{ code: 10007, message: 'This Worker does not exist on your account.' }] }, { status: 404 });
         return Response.json({ success: true, result: String(url).endsWith('/deployments') ? { deployments: [{ versions: [{ version_id: 'v1', percentage: 100 }] }] }
@@ -73,10 +79,10 @@ before(async () => {
     };`);
 });
 after(async () => { await database.close(); rmSync(folder, { recursive: true, force: true }); });
-beforeEach(() => { rmSync(log, { force: true }); rmSync(join(folder, 'stored'), { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });
+beforeEach(() => { rmSync(log, { force: true }); rmSync(given, { force: true }); rmSync(join(folder, 'stored'), { force: true }); rmSync(join(folder, '.online'), { recursive: true, force: true }); });
 
 export async function online(args, env = {}, watch = () => {}, options = {}) {
-  const { CLOUDFLARE_API_TOKEN: _a, CLOUDFLARE_API_KEY: _b, CLAUDECODE: _c, CODEX_THREAD_ID: _d, CLIENT_BOARD_ONLINE: _e, ...clean } = cleanEnv();
+  const { CLAUDECODE: _c, CODEX_THREAD_ID: _d, CLIENT_BOARD_ONLINE: _e, ...clean } = cleanEnv();
   const child = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'no-internet.mjs')).href, 'scripts/online.mjs', ...args], {
     cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, PRACTICE_DATABASE_URL: database.url, WAIT_MS: '1', NO_OPEN: '1', TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env }, ...options });
   let output = '';
@@ -115,7 +121,7 @@ export async function withRealTool(home, extra = () => ({}), secrets = undefined
   const free = createServer();
   const port = await new Promise((resolve) => free.listen(0, '127.0.0.1', () => { const { port: found } = free.address(); free.close(() => resolve(found)); }));
   const env = { REAL_TOOL: '1', BACK_TO: String(port), HOME: home, USERPROFILE: home, APPDATA: join(home, 'roaming'), LOCALAPPDATA: join(home, 'local'), XDG_CONFIG_HOME: join(home, 'xdg'), XDG_CACHE_HOME: join(folder, 'cache'),
-    WRANGLER_AUTH_URL: `${at}/auth`, WRANGLER_TOKEN_URL: `${at}/token`, WRANGLER_REVOKE_URL: `${at}/revoke`, CLOUDFLARE_API_BASE_URL: `${at}/api`, ...extra(at) };
+    STAND_IN: at, ...extra(at) };
   let allowed = false;
   const result = await online(['practice', 'deploy'], env, (soFar) => {
     const link = new RegExp(`(${at}/auth\\?\\S+)\\s`).exec(soFar)?.[1];

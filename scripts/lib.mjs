@@ -2,19 +2,37 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { Refusal } from '../src/refusal.js';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
 export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what WRANGLER starts. npm start runs it directly, to be able to stop it.
 
-// A setting left in the terminal must never decide which copy a command touches, or turn off the check that a server is who
-// it says it is. That one is said out loud, not only left out, because Cloudflare's tool also reads settings from a .env file.
+// A setting left in the terminal must never decide which copy or account a command touches, or where it sends things. So every
+// setting for Cloudflare's tool is left out, also one it only learns later, and a script adds the ones it needs. The ones that say
+// where Cloudflare is, and the check that a server is who it says it is, are set, not only left out, because the tool also reads
+// a .env file, and what is set here goes before that.
+const FOR_THE_TOOL = /^(CLOUDFLARE|CF|WRANGLER)_\w+$/i;
+// X_LOCAL_OBSERVABILITY: Cloudflare's tool saves a recording of every request to disk. Nothing here reads it, and on a
+// busy disk it made pages take over 5 seconds (issue #35).
+const ALWAYS = { WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', X_LOCAL_OBSERVABILITY: 'false' };
+const LOGIN = 'dash.cloudflare.com';
+const CLOUDFLARE = {
+  CLOUDFLARE_API_BASE_URL: 'https://api.cloudflare.com/client/v4', WRANGLER_API_ENVIRONMENT: 'production', CLOUDFLARE_COMPLIANCE_REGION: 'public',
+  WRANGLER_AUTH_DOMAIN: LOGIN, WRANGLER_AUTH_URL: `https://${LOGIN}/oauth2/auth`, WRANGLER_TOKEN_URL: `https://${LOGIN}/oauth2/token`, WRANGLER_REVOKE_URL: `https://${LOGIN}/oauth2/revoke`,
+};
 export function cleanEnv(extra = {}) {
-  const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  // X_LOCAL_OBSERVABILITY: Cloudflare's tool saves a recording of every request to disk. Nothing here reads it, and on a
-  // busy disk it made pages take over 5 seconds (issue #35).
-  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', X_LOCAL_OBSERVABILITY: 'false', ...extra, NODE_TLS_REJECT_UNAUTHORIZED: '1' };
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !FOR_THE_TOOL.test(name)));
+  return { ...env, ...ALWAYS, ...extra, ...CLOUDFLARE, NODE_TLS_REJECT_UNAUTHORIZED: '1' };
+}
+// The names of the ones that were set, in the terminal or in a .env file the tool would read. Never what they are set to.
+export function settingsForTheTool() {
+  const ours = { ...ALWAYS, ...CLOUDFLARE };
+  const inFiles = ['.env', '.env.local', '.env.practice', '.env.practice.local', '.env.real', '.env.real.local'].flatMap((name) => {
+    try { return Object.entries(parseEnv(readFileSync(`${ROOT}${name}`, 'utf8'))); } catch { return []; } // no such file
+  });
+  return [...new Set([...Object.entries(process.env), ...inFiles].filter(([name, value]) => FOR_THE_TOOL.test(name) && value !== ours[name]).map(([name]) => name))];
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.

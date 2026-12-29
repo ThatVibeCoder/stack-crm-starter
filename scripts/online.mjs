@@ -280,14 +280,15 @@ If that app is another one of yours, give this one a name of its own in wrangler
   }
   const problemNow = kept && checked.hyperdrive && await whyNotKeep(copy, checked.hyperdrive);
   if (problemNow) stop(`${problemNow}. So nothing was published. To give the app a new one, run: npm run ${copy}:new-address`);
+  const anotherWindow = `Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`;
+  // The other window may have moved the app since we asked. Going on would put it back on the database it had.
+  if (kept && lastCheck() !== checkedBefore) stop(anotherWindow);
   // The app must keep the Hyperdrive it has, so every publish names it. Left out, the app would lose its database.
   let hyperdrive = kept && checked.hyperdrive ? { id: checked.hyperdrive } : undefined;
   if (!kept) {
     // A Supabase address goes in a new Hyperdrive instead of a secret. The app doesn't use it until it is published below.
     if (atSupabase(address)) hyperdrive = await setUpHyperdrive(copy, address, { uses, moving: job === 'new-address' });
-    if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) {
-      stop(`Another window was working on the ${copy} database too, so this one stopped, and nothing was published. When the other one is done, run this again.`);
-    }
+    if (lastCheck() !== checkedBefore || notes().some((note) => !seen.includes(note))) stop(anotherWindow);
     // If this is cut off before we know whether the app has the address, it could be on either database. So forget which one it
     // was: then only new-address goes on.
     seen = [askNextTime()];
@@ -301,7 +302,14 @@ If that app is another one of yours, give this one a name of its own in wrangler
   };
   // A secret is the app's as soon as it is stored. A Hyperdrive only once the app is published on it.
   if (!kept && !hyperdrive) remember();
-  const output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]);
+  let output;
+  try { output = cloudflare(['deploy', '--env', copy, ...(hyperdrive ? ['--config', settingsWith(copy, hyperdrive.id)] : [])]); } catch (error) {
+    if (job === 'new-address' && !hyperdrive && uses.length) {
+      // Printed here, not added to the error, because hiding a database called "practice" would blank out the command too.
+      console.error(`\nThis publish didn't finish, and the app may already be using the database you just gave, with the older version of the app. To finish, run npm run ${copy}:new-address again with the same address. To go back, run it with the old address.`);
+    }
+    throw error;
+  }
   if (!kept && hyperdrive) {
     remember();
     await hyperdrive.tidy();

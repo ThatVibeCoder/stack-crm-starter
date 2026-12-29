@@ -26,9 +26,30 @@ goes in every address you publish. To pick your own, select **Change** next to *
 app at a workers.dev address, leave the name alone: changing it changes that app's address too.
 **You should see:** a name ending in `.workers.dev`. Without one, step 4 stops and sends you back here.
 
-**Not finished yet:** the database company isn't chosen, so its clicks aren't written here. Whichever it is, make two new, empty
-Postgres databases: one for practice, one for real. Each has an address that starts with `postgresql://`. It has the password in
-it, so keep both in your password manager. Never put one in a file here, in GitHub or in a chat.
+Now the databases. Pick **one** company, Supabase or Neon, and make two new projects there: one for practice, one for real. Each
+project comes with an empty database. Nobody has tried either one with this app online yet.
+
+**Supabase**
+1. In the [Supabase dashboard](https://supabase.com/dashboard), make a new project. Use a long password of only letters and numbers, and
+   save it in your password manager now: Supabase doesn't show it again.
+2. Open the project, select **Connect** at the top, and choose **Session pooler**. Copy that address.
+3. Put your password in place of `[YOUR-DATABASE-PASSWORD]`, brackets too.
+
+**You should see:** an address with `.pooler.supabase.com:5432` in it, and a name that starts with `postgres.` and a code. Don't use
+**Direct connection**: without a paid add-on many home connections can't reach it. Don't use **Transaction pooler** (it ends in `:6543`).
+
+**Neon**
+1. In the [Neon console](https://console.neon.tech), make a new project.
+2. Select **Connect**, and turn **Connection pooling** off. Copy that address. The password is already in it.
+
+**You should see:** an address with `.neon.tech` in it, and no `-pooler`.
+
+Do the same for the second project. Save both addresses in your password manager, marked practice and real. Never put one in a file here, in
+GitHub or in a chat.
+
+**Before real clients go in,** read what the free plan leaves out. On December 28, 2026, [Supabase's](https://supabase.com/pricing) had no
+automatic backups and paused a project after a week without use. [Neon's](https://neon.com/docs/introduction/plans) could go back 6 hours at most,
+and stopped for the rest of the month if its hours ran out.
 
 ## 4. Fill the practice database and publish it, closed
 ```
@@ -118,7 +139,7 @@ Then do steps 5 (parts 3 and 4) and 6 again for **client-board-real**. It gets i
 ## Getting data back
 1. **One client or lead:** the Trash screen.
 2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan. This throws away
-   everyone's work since then, so export a full copy first. The exact steps come once the company is chosen.
+   everyone's work since then, so export a full copy first. Look up that company's current steps first.
    If the app then says it is newer than its database, run the command it shows you.
 3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
    everything in the file can be restored, and writes a `.sql` file in `client-board-backups` in your home folder. It can't tell if someone was missing from the
