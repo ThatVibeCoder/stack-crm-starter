@@ -84,7 +84,7 @@ test('the app stays closed on a filled database that is behind, says so to each 
     const next = only('next', { '0002_next.sql': "ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''" });
     const needed = migrationFiles(next); // what a newer app would ask for
     const was = await everything(db);
-    const open = (who, copy = 'practice') => openData(db, `${who}@example.com`, copy, needed);
+    const open = (who, copy = 'practice') => openData(db, `${who}@example.com`, copy, { needed });
     const refused = async (...args) => { const error = await open(...args).then(() => assert.fail('it opened'), (e) => e); assert.equal(error.status, 503); return error.message; };
     assert.match(await refused('olive'), /newer than its database.*closed loses nothing.*npm run practice:db/);
     for (const who of ['sam', 'nobody']) {
@@ -99,7 +99,7 @@ test('the app stays closed on a filled database that is behind, says so to each 
     assert.equal((await (await open('sam')).listLeads()).length, was.leads.filter((lead) => !lead.deleted_at).length);
     assert.deepEqual(lost(was, await everything(db)), []);
     // And the app from before the change still works on it, until the new one is published.
-    const older = await openData(db, 'sam@example.com', 'practice', [FIRST]);
+    const older = await openData(db, 'sam@example.com', 'practice', { needed: [FIRST] });
     assert.equal((await older.saveLead('many-1', { version: 1, changes: { name: 'Still works' } })).name, 'Still works');
   } finally { await close(); }
 });
@@ -136,13 +136,13 @@ test('the check comes before anyone\'s data is read, and if it fails the app is 
   try {
     const asked = [];
     const watched = { query: (text, values) => { asked.push(text); return db.query(text, values); } };
-    await assert.rejects(openData(watched, 'olive@example.com', 'practice', [FIRST, '0002_next.sql']), { status: 503 });
+    await assert.rejects(openData(watched, 'olive@example.com', 'practice', { needed: [FIRST, '0002_next.sql'] }), { status: 503 });
     assert.equal(asked.length, 2, 'the check, then only whether to show this person the owner\'s fix');
     assert.match(asked[1], /^SELECT role FROM team/);
     assert.doesNotMatch(asked[0], new RegExp(`\\b(${TABLES.join('|')})\\b`), 'only the list of changes and the copy were read');
     // Behind, and the person can't be looked up either: still closed, with the words anyone may see.
     const half = { query: (text, values) => (/FROM team/.test(text) ? Promise.reject(new Error('gone')) : db.query(text, values)) };
-    await assert.rejects(openData(half, 'olive@example.com', 'practice', [FIRST, '0002_next.sql']), { status: 503, message: /closed for now.*tell the owner/ });
+    await assert.rejects(openData(half, 'olive@example.com', 'practice', { needed: [FIRST, '0002_next.sql'] }), { status: 503, message: /closed for now.*tell the owner/ });
     // The check itself fails: the database can't be reached, or its table is broken, or gone.
     const nowhere = openDatabase('postgresql://someone@127.0.0.1:1/none');
     try { await assert.rejects(openData(nowhere, 'olive@example.com', 'practice'), { status: 503, message: /couldn't be reached just now/ }); } finally { await nowhere.close(); }
@@ -162,19 +162,20 @@ test('a database change may only add, so the app from before it keeps working', 
     'CREATE FUNCTION a() RETURNS TRIGGER LANGUAGE sql', 'GRANT ALL ON leads TO PUBLIC', 'SELECT wipe_leads()', 'COMMIT', "INSERT INTO team (id) VALUES ('x')",
     "DO $$ BEGIN EXECUTE 'DELETE FROM leads'; END $$", "DO 'BEGIN DELETE FROM leads; END'", 'DO $a$ BEGIN DROP TABLE leads; END $a$',
     '/* a /* b */ DELETE FROM leads; -- */', '/* a /* b */ */ DELETE FROM leads', "CREATE TABLE a (b TEXT DEFAULT 'x -- y'); DROP TABLE leads", "CREATE TABLE a (b TEXT DEFAULT '/*'); DROP TABLE leads; CREATE TABLE c (b TEXT DEFAULT '*/')",
-    "CREATE TABLE a (b TEXT DEFAULT E'\\'); DROP TABLE leads; --')", "CREATE TABLE a (b TEXT DEFAULT '\\'); DROP TABLE leads; --')", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads', "/* it's */ DROP TABLE leads; -- it's", "CREATE TABLE a (b TEXT DEFAULT 'never closed)"]) assert.ok(takesAway(sql), sql);
+    "CREATE TABLE a (b TEXT DEFAULT E'\\'); DROP TABLE leads; --')", "CREATE TABLE a (b TEXT DEFAULT '\\'); DROP TABLE leads; --')", 'CREATE TABLE "a -- b" (id TEXT); DROP TABLE leads', "/* it's */ DROP TABLE leads; -- it's", "CREATE TABLE a (b TEXT DEFAULT 'never closed)"]) for (const own of [true, false]) assert.ok(takesAway(sql, [], own), sql);
   for (const sql of ["ALTER TABLE leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''", "alter table leads\n  add column phone text default 'DROP; it''s -- fine' not null;", 'ALTER TABLE leads ADD COLUMN phone TEXT; -- don\'t DROP email',
     'ALTER TABLE leads ADD COLUMN size NUMERIC(10, 2) NOT NULL DEFAULT 0, ADD COLUMN big BOOLEAN DEFAULT FALSE', 'CREATE INDEX leads_phone ON leads (phone, id DESC)', '/* DELETE */ ALTER TABLE tags ENABLE ROW LEVEL SECURITY',
-    "CREATE TABLE tags (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql), undefined, sql);
+    "CREATE TABLE tags (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), name TEXT NOT NULL CHECK (name <> ''), lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE)", '-- nothing yet\n']) assert.equal(takesAway(sql, [], false), undefined, sql);
 });
 
 test('an exception is named word for word, with a reason, and can never delete, drop or overwrite', () => {
-  const allowed = (statement, why = 'nobody loses anything') => takesAway(`${statement};`, [{ statement, why }]) === undefined;
+  const allowed = (statement, why = 'nobody loses anything', own = false) => takesAway(`${statement};`, [{ statement, why }], own) === undefined;
   for (const sql of ['CREATE UNIQUE INDEX one ON leads (email)', 'ALTER TABLE own_zz_visits ADD CONSTRAINT own_zz_one UNIQUE (day, client_id)']) {
-    assert.ok(takesAway(sql), 'refused by itself');
+    assert.ok(takesAway(sql, [], false), 'refused by itself');
     assert.ok(allowed(sql), sql);
+    assert.equal(allowed(sql, 'x', true), sql.includes('own_zz_visits'), `an owner's own is only for their own table: ${sql}`);
     for (const why of ['', '  ', null]) assert.ok(!allowed(sql, why), `no reason: ${sql}`);
-    assert.ok(takesAway(`${sql}; CREATE UNIQUE INDEX two ON leads (name)`, [{ statement: sql, why: 'x' }]), 'nothing else comes along');
+    assert.ok(takesAway(`${sql}; CREATE UNIQUE INDEX two ON leads (name)`, [{ statement: sql, why: 'x' }], false), 'nothing else comes along');
   }
   for (const sql of ["INSERT INTO own_zz_kinds (id, name) VALUES ('1', 'x')", 'CREATE UNIQUE INDEX one ON leads (lower(email))', "CREATE UNIQUE INDEX one ON leads (email) WHERE next_step_date > 'today'",
     'ALTER TABLE clients ADD CONSTRAINT own_zz_c CHECK (false) NOT VALID', "ALTER TABLE clients ADD CONSTRAINT own_zz_c CHECK (phone <> '')", 'ALTER TABLE clients ADD COLUMN own_zz_no BIGINT GENERATED ALWAYS AS IDENTITY',
@@ -205,13 +206,13 @@ test('an owner\'s first update: our 0002 arrives after their own 9001, runs once
     await db.query("UPDATE clients SET own_zz_last_call = '2026-12-20'");
     const was = await everything(db);
     const updated = only('updated', { '9001_own_zz_last_call.sql': own, '0002_ours.sql': "ALTER TABLE clients ADD COLUMN ours TEXT NOT NULL DEFAULT ''" });
-    await assert.rejects(openData(db, 'olive@example.com', 'practice', migrationFiles(updated)), /newer than its database/);
+    await assert.rejects(openData(db, 'olive@example.com', 'practice', { needed: migrationFiles(updated) }), /newer than its database/);
     for (let run = 0; run < 2; run++) await migrate(db, 'practice', updated);
     assert.deepEqual((await db.query('SELECT name FROM schema_changes ORDER BY applied_at, name')).rows.map((row) => row.name), [FIRST, '9001_own_zz_last_call.sql', '0002_ours.sql']);
     const now = await everything(db);
     assert.deepEqual(lost(was, now), []);
     assert.ok(now.clients.length && now.clients.every((client) => client.own_zz_last_call === '2026-12-20' && client.ours === ''));
-    await openData(db, 'olive@example.com', 'practice', migrationFiles(updated));
+    await openData(db, 'olive@example.com', 'practice', { needed: migrationFiles(updated) });
     assert.deepEqual(adds(['9001_own_zz_last_call.sql'], theirs), { tables: [], fields: ['clients.own_zz_last_call', 'clients.own_zz_calls'] });
     assert.ok(adds([FIRST], updated).tables.includes('activity'));
   } finally { await close(); }
@@ -231,7 +232,7 @@ test('renaming one stage and adding another moves nobody', async () => {
     await migrate(db, 'practice', only('stages', { '0002_stages.sql': "UPDATE stages SET name = 'Booked' WHERE name = 'Talking'; INSERT INTO stages (id, account_id, name, kind, color, position) SELECT gen_random_uuid(), id, 'No-show', 'open', 'pink', 3.5 FROM accounts" }));
     const now = await everything(db);
     assert.deepEqual(now.leads, was.leads);
-    const { stages } = await (await openData(db, 'sam@example.com', 'practice', [FIRST])).me();
+    const { stages } = await (await openData(db, 'sam@example.com', 'practice', { needed: [FIRST] })).me();
     assert.deepEqual(stages.map((stage) => stage.name), ['New', 'Booked', 'Proposal', 'No-show', 'Won', 'Lost']);
   } finally { await close(); }
 });

@@ -46,7 +46,7 @@ export async function everyRow(sql, coming) {
 }
 
 // `needed` is only ever another list in the tests.
-export async function openData(db, email, copy, needed = CHANGES) {
+export async function openData(db, email, copy, { needed = CHANGES } = {}) {
   await checkDatabase(db, email, copy, needed);
   const { rows: [user] } = await db.query(
     `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color

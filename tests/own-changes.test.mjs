@@ -56,7 +56,7 @@ test('only a newer field of the owner\'s own may be missing', async () => {
 });
 
 test('a table of the owner\'s own: it comes back exactly, and an older full copy may miss it', async () => {
-  const own = { '9998_own_zz_visits.sql': `CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, at TIMESTAMPTZ, day DATE, more JSONB, places NUMERIC(24, 6), who TEXT[]);
+  const own = { '9998_own_zz_visits.sql': `CREATE TABLE own_zz_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), client_id TEXT REFERENCES clients (id) ON DELETE CASCADE, at TIMESTAMPTZ, day DATE, more JSONB, places NUMERIC(24, 6), who TEXT[]);
     ALTER TABLE own_zz_visits ENABLE ROW LEVEL SECURITY` };
   const theirs = appCopy(own, { tables: ['own_zz_visits'] });
   const older = restoreCheck(theirs, full);

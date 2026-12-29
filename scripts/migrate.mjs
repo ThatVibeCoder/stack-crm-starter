@@ -17,7 +17,7 @@ export function checkList(files = migrationFiles(), list = CHANGES) {
     ...list.filter((name) => !files.includes(name)).map((name) => `${name} is in src/${isOwn(name) ? 'own-changes' : 'changes'}.js but not in migrations/`)];
   if (wrong.length) throw new Refusal(500, `The list of database changes doesn't match the files: ${wrong.join(', ')}. Ask Claude to fix the list. Nothing was changed.`);
   for (const name of files.slice(1)) {
-    const { found, instead } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name]) ?? {};
+    const { found, instead } = refused(readFileSync(`${FOLDER}/${name}`, 'utf8'), (isOwn(name) ? OWN_ALSO_ALLOWED : ALSO_ALLOWED)[name], isOwn(name)) ?? {};
     if (instead) throw new Refusal(500, `${name} has "${found}" in it. A full copy with that in it might not load back in exactly, so it isn't allowed. ${instead} docs/changing-the-app.md has an example that works. Nothing was changed.`);
     if (found) throw new Refusal(500, `${name} has "${found}" in it. The database is updated before the app, so the app that is online now has to keep working on it: a database change may only add. Ask Claude to rewrite it. docs/changing-the-app.md has an example that works. Nothing was changed.`);
   }
@@ -55,9 +55,9 @@ const MORE = [`CREATE UNIQUE INDEX ${NAME} ON ${NAME} ?${NAMES}`, `ALTER TABLE $
 // A new table: its name, and what is in the brackets.
 const NEW_TABLE = new RegExp(`^CREATE TABLE (${NAME}) ?(\\(.*\\))$`, 'i');
 const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accounts (id)']; // the same as the app's own tables
-// A link says what happens when the row it points at is deleted. Without that, a client with such a row couldn't be deleted forever.
-const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE (CASCADE|SET NULL)`;
-const LINK = whole(`FOREIGN KEY ?(${NAMES}) ${POINTS_AT}`);
+// A link's rows are deleted along with the row they point at. Any other way, a client with such a row couldn't be deleted forever, or their details would stay behind.
+const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE CASCADE`;
+const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
 const ONCE = whole(`UNIQUE ?${NAMES}`);
 const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
 // What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
@@ -71,25 +71,21 @@ const withoutName = (part) => part.replace(new RegExp(`^CONSTRAINT ${NAME} `, 'i
 function badPart(table, brackets) {
   const parts = atCommas(brackets.slice(1, -1));
   const fields = parts.map((part) => FIELD.exec(part)).filter(Boolean);
-  const links = [...fields.map(([, name, , rest]) => [name, / ON DELETE SET NULL\b/i.test(rest)]), ...parts.map((part) => LINK.exec(withoutName(part))).filter(Boolean).map(([, names, , then]) => [names, /^SET/i.test(then)])];
-  // The fields that such a link empties by itself. Each must be able to be empty, or the row it points at couldn't be deleted after all.
-  const emptied = links.filter(([, empties]) => empties).flatMap(([names]) => names.toLowerCase().match(/\w+/g));
-  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind]).filter(([name]) => !emptied.includes(name))); // what a CHECK may be about
-  const stuck = fields.filter(([, name, , rest]) => emptied.includes(name.toLowerCase()) && /\bNOT NULL\b/i.test(rest)).map(([, name]) => name.toLowerCase());
+  const kinds = new Map(fields.map(([, name, kind]) => [name.toLowerCase(), kind])); // what a CHECK may be about
   const another = (name) => name.toLowerCase() !== table.toLowerCase(); // in its own table, a row could go back in before the one it points at
   const fine = (part) => {
     if (NEEDS.some((need) => same(part, need))) return true;
     const rule = withoutName(part);
     if (ONCE.test(rule)) return true;
     const link = LINK.exec(rule);
-    if (link) return another(link[2]) && !(/^SET/i.test(link[3]) && link[1].toLowerCase().match(/\w+/g).some((name) => stuck.includes(name)));
+    if (link) return another(link[1]);
     if (/^CHECK ?\(/i.test(rule)) return isSteady(rule.replace(/^CHECK ?/i, ''), kinds);
     const [, name, , rest] = FIELD.exec(part) ?? [];
     if (!name || NEEDS.some((need) => need.startsWith(`${name.toLowerCase()} `))) return false;
     for (let left = rest.trim(); left;) {
       const point = POINT.exec(left);
       const check = /^CHECK ?(?=\()/i.exec(left);
-      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) && !(/^SET/i.test(point[2]) && stuck.includes(name.toLowerCase())) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
+      const piece = PLAIN.exec(left)?.[0] ?? (point && another(point[1]) ? point[0] : check && check[0] + firstBracket(left.slice(check[0].length)));
       if (!piece || (check && !isSteady(piece.slice(check[0].length), kinds))) return false;
       left = left.slice(piece.length).trim();
     }
@@ -110,15 +106,18 @@ function isSteady(rule, kinds) {
 }
 
 // The first thing in a database change that isn't allowed. Undefined if there is nothing.
-export const takesAway = (sql, also) => refused(sql, also)?.found;
+export const takesAway = (sql, also, own) => refused(sql, also, own)?.found;
 
-// The same, and what to write instead, if there is something to say about that.
-export function refused(sql, also = []) {
+// The same, and what to write instead, if there is something to say about that. `own`: is it the owner's change, or the template's?
+export function refused(sql, also = [], own = true) {
   const { statements, hides, withWords } = readStatements(sql);
-  if (hides) return { found: hides };
+  if (hides) return { found: hides, instead: /^[\w ,(]*[^\t\n\r -~]$/.test(hides) ? 'It has a letter or a space that isn\'t a plain one, maybe from a web page. Type that part again. Special letters are fine between quotes and in comments.' : undefined };
   const named = (Array.isArray(also) ? also : []).filter((one) => typeof one?.statement === 'string' && typeof one.why === 'string' && one.why.trim())
-    .map(({ statement }) => readStatements(statement).statements).filter((all) => all.length === 1 && MORE.some((one) => one.test(all[0].plain))).map(([one]) => one.words);
+    .map(({ statement }) => readStatements(statement).statements).filter((all) => all.length === 1 && MORE.some((one) => one.test(all[0].plain)) && (!own || / ON own_|^ALTER TABLE own_/i.test(all[0].plain))).map(([one]) => one.words);
   for (const { plain, words } of statements) {
+    const name = badName(plain, own);
+    if (name) return name;
+    if (own && /^CREATE INDEX\b/i.test(plain)) return { found: words.slice(0, 120), instead: 'Leave it out. An index only makes a big table faster, and on long text it stops notes from saving.' };
     if (ONLY_ADDS.some((allowed) => allowed.test(plain)) || named.includes(words)) continue;
     const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
     if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b|^CREATE UNIQUE INDEX\b/i.test(plain) ? advice(plain) : undefined };
@@ -126,6 +125,20 @@ export function refused(sql, also = []) {
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
   return undefined;
+}
+
+// A new name that isn't a plain one, or is an owner's without own_. Postgres cuts a long name off, and a newer version of the app
+// could bring the same name. An owner's own table can have any plain field names.
+function badName(plain, own) {
+  const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
+  const onto = new RegExp(`^ALTER TABLE (${NAME})`, 'i').exec(plain)?.[1] ?? '';
+  const added = [...plain.matchAll(new RegExp(`\\bADD COLUMN (${NAME})`, 'gi'))].map(([, name]) => name);
+  const others = [...(brackets ? atCommas(brackets.slice(1, -1)).map((part) => FIELD.exec(part)?.[1]) : []), ...[...plain.matchAll(new RegExp(`\\b(?:CONSTRAINT|INDEX) (${NAME})`, 'gi'))].map(([, name]) => name)];
+  const all = [table, ...added, ...others].filter(Boolean);
+  const odd = all.find((name) => !/^[a-z][a-z0-9_]{0,62}$/.test(name));
+  if (odd) return { found: odd.slice(0, 120), instead: 'A name has small letters, numbers and _ only, starts with a letter, and is at most 63 long.' };
+  const without = own && [table, ...(/^own_/i.test(onto) ? [] : added)].find((name) => name && !name.startsWith('own_'));
+  return without ? { found: without, instead: `Write "own_${without}". A name of your own starts with own_, so it never clashes with one the app uses.`.replace(/own_own_/, 'own_') } : undefined;
 }
 
 // What to write instead. It only helps: what is allowed is decided above.
@@ -140,16 +153,16 @@ const INSTEAD = [
   [/\bGENERATED\b/i, 'Leave that field out, and let the app work it out when it shows it.'],
   [/\bNOT VALID\b/i, 'Leave the rule out, and let the app check it, in src/fields.js.'],
   [/\bDEFAULT CURRENT_TIMESTAMP\b/i, 'In a new table, write DEFAULT now(). On a table that is there already, leave it out and let the app fill in the time.'],
-  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE or ON DELETE SET NULL after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
+  [/\bREFERENCES\b/i, 'Only a new table can have REFERENCES, to a table that was there before it, and with ON DELETE CASCADE after it. To point at a row in the same table, or from an older table, use a TEXT field that holds the id, without REFERENCES.'],
   [/\bCHECK\b/i, 'Only a new table can have CHECK, and it only compares that table\'s fields with each other or with fixed values: more and less for numbers, = and IN for words too. Let the app check the rest, in src/fields.js.'],
-  [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table that is there already, it can only name fields, and has to be in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason.'],
+  [/\bUNIQUE\b/i, 'In a new table, write UNIQUE after the field, or UNIQUE (client_id, month). On a table of your own that is there already, it has to be in OWN_ALSO_ALLOWED in src/own-changes.js, with a reason. The app\'s own tables can\'t have one.'],
   [/./, 'A field can be TEXT, INTEGER, BIGINT, NUMERIC(12, 2), BOOLEAN, DATE, TIMESTAMPTZ, JSONB or TEXT[]. The rest of the list is TYPE in scripts/migrate.mjs. One added to a table that is there already needs a fixed DEFAULT to be NOT NULL.'],
 ];
 // A link that is fine once it says what happens on delete: the same line, with that in it.
 function linkAdvice(table, brackets, part) {
   const line = part.replace(/\b(REFERENCES \w+)(?: ?(\([^()]*\)))?(?: ON (?:DELETE|UPDATE) (?:CASCADE|RESTRICT|NO ACTION|SET NULL|SET DEFAULT))*/i, (_, link, names = '(id)') => `${link} ${names} ON DELETE CASCADE`);
   if (line === part || !brackets.includes(part) || badPart(table, brackets.replace(part, () => line)) === line) return undefined;
-  return `Write "${line}", so these rows are deleted along with the one they point at. Or, to keep them and only empty the link, use one field that may be empty: "client_id TEXT REFERENCES clients (id) ON DELETE SET NULL".`;
+  return `Write "${line}", so these rows are deleted along with the one they point at. To keep them, use a TEXT field that holds the id, without REFERENCES.`;
 }
 const advice = (found) => INSTEAD.find(([looks]) => looks.test(found))[1];
 
@@ -175,11 +188,11 @@ export function tablesComing(waiting, folder = FOLDER) {
 
 // Splits a file into its statements, without comments. `plain` has a number for each piece of quoted text, `words` has the text.
 // It reads from the start, one piece at a time, because a quote can hold what looks like a comment, and the other way round.
-// `hides` is the first thing that could hide code from this reader: $$, a comment inside a comment, or an unusual quote.
+// `hides` is the first thing that could hide code from this reader: $$, a comment inside a comment, an unusual quote, or a letter that isn't a plain one.
 function readStatements(sql) {
   const quotes = [];
   let hides;
-  const plain = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|[\w&]'|'(?:[^']|'')*'|["'$\\]|\/\*/g, (piece) => {
+  const plain = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|[\w&]'|'(?:[^']|'')*'|["'$\\]|\/\*|[\w ,(]{0,40}[^\t\n\r -~]/g, (piece) => {
     if (piece.startsWith('--') || (piece.length > 2 && piece.startsWith('/*') && !piece.includes('/*', 2))) return ' ';
     if (piece.length > 1 && piece.startsWith("'") && !piece.includes('\\')) return `'${quotes.push(piece) - 1}'`;
     hides ??= piece.slice(0, 80);

@@ -30,17 +30,29 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
     [table('parent_id TEXT REFERENCES OWN_ZZ_V'), /same table/],
     [table('parent_id TEXT, FOREIGN KEY (parent_id, account_id) REFERENCES own_zz_v (id, account_id)'), /same table/],
     // A link has to say what happens on delete, or a client with such a row can't be deleted forever.
-    [table('client_id TEXT REFERENCES clients (id)'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE".*ON DELETE SET NULL"/],
+    [table('client_id TEXT REFERENCES clients (id)'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE".*TEXT field that holds the id/],
     [table("client_id TEXT DEFAULT 'x' REFERENCES clients ON UPDATE CASCADE ON DELETE RESTRICT UNIQUE"), /^Write "client_id TEXT DEFAULT 'x' REFERENCES clients \(id\) ON DELETE CASCADE UNIQUE"/],
     [table('client_id TEXT REFERENCES clients ON DELETE CASCADE'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE"/],
     [table('made_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP'), /DEFAULT now\(\)/],
     ['ALTER TABLE clients ADD own_x TEXT', /^Write ADD COLUMN/],
-    ['CREATE UNIQUE INDEX own_one ON leads (email)', /OWN_ALSO_ALLOWED/],
+    ['CREATE UNIQUE INDEX own_one ON leads (email)', /The app's own tables can't have one/],
     [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id)'), /^Write "FOREIGN KEY \(client_id, account_id\) REFERENCES clients \(id, account_id\) ON DELETE CASCADE"/],
-    [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/], // it would empty account_id too
-    [table('client_id TEXT NOT NULL REFERENCES clients (id) ON DELETE SET NULL'), /ON DELETE CASCADE".*may be empty/],
-    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL CHECK (client_id IS NOT NULL)'), /ON DELETE CASCADE|CHECK/],
-    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, CHECK (client_id IS NOT NULL)'), /Let the app check the rest/],
+    [table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL'), /^Write "client_id TEXT REFERENCES clients \(id\) ON DELETE CASCADE"/], // their details would stay behind
+    [table('client_id TEXT, FOREIGN KEY (client_id, account_id) REFERENCES clients (id, account_id) ON DELETE SET NULL'), /account_id\) ON DELETE CASCADE"/],
+    // Names: plain ones, and own_ at the start.
+    ["ALTER TABLE clients ADD COLUMN type TEXT NOT NULL DEFAULT ''", /^Write "own_type"/], // Trash has its own "type"
+    [`CREATE TABLE zz_v (${START})`, /^Write "own_zz_v"/],
+    [`CREATE TABLE own_zz_V (${START})`, /small letters/],
+    ['ALTER TABLE clients ADD COLUMN own_zz_Size INTEGER', /small letters/],
+    [table('__proto__ TEXT'), /small letters/],
+    [`ALTER TABLE clients ADD COLUMN own_${'x'.repeat(60)} TEXT`, /at most 63/], // Postgres cuts it off
+    [table(`${'x'.repeat(64)} TEXT`), /at most 63/],
+    [table(`a TEXT, CONSTRAINT ${'x'.repeat(64)} UNIQUE (a)`), /at most 63/],
+    ['ALTER TABLE clients ADD COLUMN own_zz_a\u00a0 TEXT', /isn't a plain one/], // Postgres makes a hard space part of the name
+    [`CREATE TABLE own_zz_v\u00a0 (${START})`, /isn't a plain one/],
+    [table('caf\u00e9 TEXT'), /isn't a plain one/],
+    ['CREATE INDEX own_zz_i ON clients (staff_notes)', /Leave it out/], // long notes would stop saving
+    ['CREATE INDEX own_zz_i ON own_zz_v (id)', /Leave it out/],
     [table('day DATE CHECK (day >= CURRENT_DATE)'), /Let the app check the rest/],
     [table("day DATE CHECK (day >= 'today')"), /Let the app check the rest/], // "today" is another day when it is loaded back in
     [table("date INTEGER, CHECK (date 'today' < date '2027-01-01')"), /Let the app check the rest/],
@@ -73,7 +85,8 @@ test('what a full copy can\'t bring back is refused, with what to write instead'
 
 test('ordinary tables and fields are allowed', () => {
   for (const sql of [table(''), table("kind TEXT NOT NULL DEFAULT 'a, (b' CHECK (kind IN ('a, (b', 'c')) UNIQUE, CONSTRAINT own_zz_one UNIQUE (kind, account_id)"),
-    table('client_id TEXT REFERENCES clients (id) ON DELETE SET NULL, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),
+    table('client_id TEXT REFERENCES clients (id) ON DELETE CASCADE, lead_id TEXT REFERENCES leads (id) ON DELETE CASCADE'),
+    `-- caf\u00e9\u00a0\n${table("name TEXT DEFAULT 'caf\u00e9\u00a0'")}`, `ALTER TABLE own_zz_v ADD COLUMN size INTEGER; ALTER TABLE clients ADD COLUMN own_${'x'.repeat(59)} TEXT`,
     table('low INTEGER, high INTEGER, on_it BOOLEAN DEFAULT TRUE, CONSTRAINT own_zz_order CHECK ((low <= high AND low BETWEEN -5 AND 10) OR high IS NULL), CHECK (on_it = TRUE OR on_it IS NULL)'),
     table('made_at TIMESTAMPTZ NOT NULL DEFAULT now(), price numeric( 12 , 2 ) default 0 not null').toLowerCase().replaceAll(' text', '\n  text'),
     'ALTER TABLE clients ADD COLUMN own_zz_day DATE, ADD COLUMN own_zz_more JSONB NOT NULL DEFAULT \'{}\', ADD COLUMN own_zz_tags TEXT[]']) assert.equal(takesAway(sql), undefined, sql);
@@ -157,35 +170,29 @@ test('one table of theirs that points at another: listed in the order they are m
   assert.match(wrong.output, /OWN_TABLES in src\/own-changes\.js.*in the order.*own_zz_plans, own_zz_jobs\./);
 });
 
-test('deleting a client forever: a row that points at them goes along, or stays without the link, as its table says', async () => {
+test('deleting a client forever: the rows that point at them go along, and Trash says so first', async () => {
   const app = await openApp();
   try {
     const { db, owner } = app;
     const trash = async () => (await owner.get('/trash')).body;
-    const link = (name, then) => `CREATE TABLE ${name} (${START}, client_id TEXT REFERENCES clients (id) ON DELETE ${then}, said TEXT); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY`;
-    const add = async (name, then) => {
-      assert.equal(takesAway(link(name, then)), undefined);
-      await db.query(link(name, then));
-      await db.query(`INSERT INTO ${name} VALUES ('1', 'acct-demo', 'client-1', 'one'), ('2', 'acct-demo', 'client-2', 'two')`);
-    };
+    const rows = async () => (await db.query('SELECT id FROM own_zz_v ORDER BY id')).rows.map(({ id }) => id).join();
     if (!OWN_TABLES.length) assert.deepEqual((await trash()).takesAlong, [], 'no table of theirs, so nothing to warn about');
-    await add('own_zz_stays', 'SET NULL');
-    if (!OWN_TABLES.length) assert.deepEqual((await trash()).takesAlong, [], 'nothing goes along');
-    await add('own_zz_goes', 'CASCADE');
+    const sql = table('client_id TEXT REFERENCES clients (id) ON DELETE CASCADE');
+    assert.equal(takesAway(sql), undefined);
+    await db.query(sql);
+    await db.query("INSERT INTO own_zz_v VALUES ('1', 'acct-demo', 'client-1'), ('2', 'acct-demo', 'client-2'), ('3', 'acct-demo', 'client-3')");
     assert.ok((await trash()).takesAlong.includes('clients'));
 
-    const rows = async (name) => (await db.query(`SELECT id, client_id, said FROM ${name} ORDER BY id`)).rows.map((row) => Object.values(row).join());
     assert.equal((await owner.post('/clients/client-1/trash', { version: 1 })).status, 200);
-    assert.equal((await rows('own_zz_goes')).length, 2, 'Trash alone deletes nothing');
+    assert.equal(await rows(), '1,2,3', 'Trash alone deletes nothing');
     const [{ version }] = (await trash()).items;
     assert.deepEqual(await owner.post('/clients/client-1/erase', { version }), { status: 200, body: { erased: 1 } });
-    assert.deepEqual(await rows('own_zz_goes'), ['2,client-2,two']);
-    assert.deepEqual(await rows('own_zz_stays'), ['1,,one', '2,client-2,two']);
+    assert.equal(await rows(), '2,3');
 
     // The same when Trash is emptied.
     await owner.post('/clients/client-2/trash', { version: 1 });
     const { items } = await trash();
     assert.equal((await owner.post('/trash/empty', { items: items.map(({ type, id, version: seen }) => ({ type, id, version: seen })) })).body.erased, 1);
-    assert.deepEqual([await rows('own_zz_goes'), await rows('own_zz_stays')], [[], ['1,,one', '2,,two']]);
+    assert.equal(await rows(), '3');
   } finally { await app.close(); }
 });
