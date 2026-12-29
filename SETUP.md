@@ -13,8 +13,8 @@ and ask Claude to look up the current page.
 card, even on the free plan. If a screen shows a price, stop and read it before you agree.
 
 ## 1. Try it on your computer
-Run `npm start`, then `npm test` in a second window.
-**You should see:** the board opens with made-up leads, and the tests end with `fail 0` and `skipped 0`.
+Run `npm start` and look around. Stop it with Control and C, then run `npm test`.
+**You should see:** the board opens with made-up leads, and the tests end with `fail 0` and `skipped 0`. On Windows it's `skipped 1`, because one test is only for Macs.
 
 ## 2. Make a Cloudflare account
 Sign up at [dash.cloudflare.com](https://dash.cloudflare.com). Don't sign this computer in: each publish opens the browser,

@@ -120,6 +120,7 @@ if (!url && !stopping) {
 const note = `${state}/open-at.json`; // so scripts/crm.mjs can find this app, and be sure it is this one
 if (url) {
   writeFileSync(note, JSON.stringify({ port, word }));
+  if (port !== firstPort) console.log(`\nThe app moved to port ${port}, because another program is using ${port === firstPort + 1 ? firstPort : `${firstPort} to ${port - 1}`}.`);
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);
   if (!process.env.NO_OPEN) {
     const opener = { darwin: 'open', win32: 'explorer' }[process.platform] ?? 'xdg-open';

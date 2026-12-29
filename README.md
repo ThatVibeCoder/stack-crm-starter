@@ -11,6 +11,20 @@ What you change or add here won't move over by itself.
 - **You bring** your own accounts. To try it, that's only GitHub, for your copy of the code. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
 - **GitHub holds** the code and the made-up people. Never put clients or passwords there.
 
+## Already downloaded it? Try it on your computer
+
+Install Node first (step 1 below), and open a terminal in the app's folder (step 5 below). You don't need GitHub for this.
+
+1. Type `npm start`. The first time, it installs what it needs. The app opens in your browser with made-up people.
+2. To see this month's work, choose **This month** in the menu. From a second terminal, these do the same on this computer's copy:
+   - `npm run crm -- month` shows everyone, whoever is behind first.
+   - `npm run crm -- month "Ben Moss"` shows one client's tasks.
+   - `npm run crm -- done "Ben Moss" "Blog 5"` marks one done.
+   - `npm run crm -- add "Ben Moss" "Fix contact form"` adds one.
+3. To stop the app, press Control and C in the first terminal.
+
+If another program is using the app's usual address, the app picks the next free one and says so. Open the address after `Ready:`.
+
 ## Try it
 
 You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
@@ -44,7 +58,7 @@ For now, everything you add is saved on your computer, inside the app's own fold
 
 Run `npm start` once first, because it installs what the tests need. Stop the app, then type `npm test`.
 
-The tests that click through the screens need Google Chrome or Microsoft Edge. If neither one opens, they're skipped, and the end of the list says how many.
+The tests that click through the screens need Google Chrome or Microsoft Edge. If neither one opens, they're skipped, and the end of the list says how many. On Windows one test is always skipped, because it's only for Macs.
 
 [SETUP.md](SETUP.md) has the steps for going online. They're unfinished and nobody has tried them, so wait for now.
 
