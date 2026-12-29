@@ -2,7 +2,8 @@
 // It shows names and descriptions, and a team's flow.json if it has one: the picture of how that team works. A member with no
 // description gets the first plain sentence on its page. It never shows the rest of a file, and changes nothing in that folder.
 // The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+// The list stays on this computer until the owner chooses `npm run teams -- online their@email`. `offline` takes that back.
+import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, stopPlainly } from './lib.mjs';
@@ -11,6 +12,7 @@ import { Refusal } from '../src/refusal.js';
 const REMEMBERED = `${ROOT}.teams-folder`;
 // Git leaves this one out, so npm start can refresh it and a publish still finds nothing unsaved.
 const SHOWN = `${ROOT}public/agent-teams.json`;
+const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to put the list online
 
 const inWords = (name) => name.replace(/[-_]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 // The title at the top of its page, like "# Content Team", or else the folder's name in words.
@@ -41,9 +43,9 @@ export function about(text) {
     if (/^".*"$/.test(found)) return found.slice(1, -1).replace(/\\"/g, '"');
     return /^'.*'$/.test(found) ? found.slice(1, -1).replaceAll("''", "'") : found;
   };
-  const body = text.slice(settings.length).replaceAll('\r\n', '\n').trimStart();
+  const body = text.slice(settings.length).replaceAll('\r\n', '\n').replace(/^(?:[ \t]*\n)+/, ''); // blank lines only: spaces before the first words can mean it's code
   const closed = !body.startsWith('---'); // settings that never end aren't words for people
-  return { title: /^# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')), first: closed ? firstSentence(body) : '' };
+  return { title: /^ {0,3}# +(.+?)\s*$/.exec(body.split('\n', 1)[0])?.[1] ?? '', name: read('name'), description: whatItDoes(read('description')), first: closed ? firstSentence(body) : '' };
 }
 
 // Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
@@ -160,24 +162,70 @@ const count = (departments) => {
     .map(([many, what]) => `${many} ${what}${many === 1 ? '' : 's'}`).join(', ');
 };
 
-// With no folder given, uses the remembered one. Gives null if there is none yet.
-export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log } = {}) {
-  const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
-  if (!folder) return null;
-  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: npm run teams -- ../my-company/departments`);
+const EXAMPLE = 'npm run teams -- "../My Company/departments"';
+function teamsAt(folder, say) {
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: ${EXAMPLE}`);
   const deeper = readdirSync(folder).find((name) => name.toLowerCase() === 'departments' && statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory());
   if (deeper) throw new Refusal(400, `There's a departments folder inside that one. Use it instead: npm run teams -- "${join(folder, deeper)}"`);
   const departments = readTeams(folder, say);
   if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
+  return departments;
+}
+
+// With no folder given, uses the remembered one. Gives null if there is none yet. A wrong folder someone types changes nothing.
+// If the remembered one has no teams any more, the old list goes, so the page never shows teams that aren't there.
+export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, say = console.log } = {}) {
+  const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
+  if (!folder) return null;
+  let departments;
+  try { departments = teamsAt(folder, say); } catch (error) {
+    if (given) throw error;
+    rmSync(shown, { force: true });
+    throw new Refusal(400, `${error instanceof Refusal ? error.message : `${folder} couldn't be read (${error.code ?? 'unknown reason'}).`}\nSo your old list was cleared, and the page shows the examples until that folder has teams again.`);
+  }
   const text = `${JSON.stringify({ departments }, null, 1)}\n`;
   if (!existsSync(shown) || readFileSync(shown, 'utf8') !== text) writeFileSync(shown, text);
   if (given) writeFileSync(remembered, `${folder}\n`);
   return count(departments);
 }
 
+const onlineFor = () => (existsSync(ONLINE) ? readFileSync(ONLINE, 'utf8').trim() : '');
+// What a publish sends: a copy of public/, without the owner's list unless they chose to put it online. A copy, because npm start
+// can write the list at any moment. `words` are for Cloudflare's tool, and `note` is for the owner.
+export function publicFiles(copy) {
+  if (!existsSync(SHOWN) && !existsSync(REMEMBERED)) return { words: [], note: '', tidy() {} };
+  const folder = `.tmp/public-${copy}-${process.pid}`;
+  const email = onlineFor();
+  rmSync(`${ROOT}${folder}`, { recursive: true, force: true });
+  cpSync(`${ROOT}public`, `${ROOT}${folder}`, { recursive: true, filter: (path) => Boolean(email) || basename(path) !== basename(SHOWN) });
+  const list = `${ROOT}${folder}/${basename(SHOWN)}`;
+  const sent = existsSync(list) ? count(JSON.parse(readFileSync(list, 'utf8')).departments) : '';
+  return {
+    words: ['--assets', folder, ...(sent ? ['--var', `TEAMS_FOR:${email}`] : [])],
+    note: sent ? `INCLUDED: your own agent teams list goes online with this publish (${sent}), because you chose that. Everyone who can sign in to ${email}'s business can read it. To leave it out, stop here and run: npm run teams -- offline`
+      : `Your own agent teams list is not included: ${email ? 'there is no list right now' : 'it stays on this computer'}. Online, the Agent teams page shows the examples.`,
+    tidy: () => rmSync(`${ROOT}${folder}`, { recursive: true, force: true }),
+  };
+}
+
+function run([first, ...more]) {
+  if (first === 'offline' && !more.length) {
+    rmSync(ONLINE, { force: true });
+    return 'From the next publish on, your agent teams list stays on this computer. If it is online now, it stays there until that publish.';
+  }
+  if (first === 'online') {
+    const email = more[0]?.toLowerCase() ?? '';
+    if (more.length !== 1 || !/^[^\s@:]+@[^\s@:]+$/.test(email)) throw new Refusal(400, 'Which business is the list for? Add the email its owner signs in with, like: npm run teams -- online owner@example.com');
+    writeFileSync(ONLINE, `${email}\n`);
+    return `From the next publish on, your agent teams list goes online too, practice and real. Everyone who can sign in to ${email}'s business can read it, and no other business can. To take that back: npm run teams -- offline`;
+  }
+  if (more.length) throw new Refusal(400, `That is more than one folder: ${[first, ...more].map((one) => `"${one}"`).join(' and ')}. If the path has a space in it, put quotes around all of it, like: ${EXAMPLE}`);
+  const found = updateTeams(first);
+  if (!found) throw new Refusal(400, `Which folder are your teams in? Say it once, like: ${EXAMPLE}`);
+  return `The Agent teams page now shows ${found}. ${onlineFor() ? 'The online copy shows it after the next publish, because you chose that.' : 'Only on this computer. To put it online too: npm run teams -- online, and the email you sign in with.'}`;
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   process.on('uncaughtException', stopPlainly);
-  const found = updateTeams(process.argv[2]);
-  if (!found) throw new Refusal(400, 'Which folder are your teams in? Say it once, like: npm run teams -- ../my-company/departments');
-  console.log(`The Agent teams page now shows ${found}. The online copy shows it after the next publish.`);
+  console.log(run(process.argv.slice(2)));
 }

@@ -19,11 +19,16 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 5. Say what changed, who checked it and what wasn't checked. Going live, spending money, deleting, and changing who can see what need the owner's yes.
 ```
 
-**Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run `npm run teams -- ` and the path to the folder
-that holds the departments. It expects `department/team/member/skills/skill/SKILL.md`, and shows only names, descriptions and each team's `flow.json`. A member with no `description` gets the first plain sentence on its page. Everyone who can sign in sees them, so look through
-them first. After that, `npm start` keeps the page current on this computer, and the online copy catches up at the next publish.
-**For the agent:** the list is in `public/agent-teams.json`. Git leaves it out, so there's nothing to commit, but publishing does send it: publish from the computer where
-`npm run teams` was set up, or the online page shows the examples. If it says something wasn't shown, `npm run teams` names it and says why.
+**Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
+that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows only names, descriptions and each team's `flow.json`. A member with no `description` gets the first plain sentence on its page. 
+After that, `npm start` keeps the page current on this computer.
+
+**The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
+to your business will see it. Then run `npm run teams -- online owner@example.com`, with the email you sign in with. Each publish says it's included, and
+`npm run teams -- offline` takes that back.
+
+**For the agent:** putting the list online is the owner's choice. Never run `online` unless they asked for exactly that. The list is in `public/agent-teams.json`, and git leaves it
+out, so there's nothing to commit. If it says something wasn't shown, `npm run teams` names it and says why.
 
 **Show how a team works.** Without a `flow.json`, the page draws a team from its folders: where it starts, its members and their skills. To show the
 work itself, put a `flow.json` in the team's folder, next to its `SKILL.md`, then run `npm run teams` again. **For the agent:** read that team's own

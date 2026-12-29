@@ -1,9 +1,11 @@
 // The Agent teams page, and the command that fills it from a departments folder.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { ROOT } from '../scripts/lib.mjs';
 import { about, checkFlow, readTeams, updateTeams } from '../scripts/teams.mjs';
 import { PHONE, base, open, skip, startApp, stopApp } from './browser.mjs';
 
@@ -78,6 +80,7 @@ test('a title only counts at the top of the page, and descriptions are read the 
   const description = (text) => about(`---\nname: x\ndescription: ${text}\nother: no\n---`).description;
   assert.equal(description("'It''s ready.'"), "It's ready.");
   assert.equal(description('"Say \\"hi\\"."'), 'Say "hi".');
+  assert.equal(about('\n\n    npm install it. Now.\n\nReal words.').first, 'Real words.', 'code at the very top stays code');
   assert.equal(description('>\n\n  Starts late.\n\n  Goes on.'), 'Starts late. Goes on.');
 });
 
@@ -132,6 +135,27 @@ test('the folder above is turned down and not remembered, and the page is only w
   run();
   assert.equal(statSync(to.shown).mtimeMs, 1000, 'left alone');
   assert.match(readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'), /^public\/agent-teams\.json$/m, 'npm start may write it without leaving anything unsaved');
+});
+
+test('a remembered folder that is gone or empty clears the old list, and a wrong one someone types does not', () => {
+  const to = { remembered: join(folder, 'remembered-4'), shown: join(folder, 'shown-4.json'), say: () => {} };
+  const desk = 'My Company/departments/care/desk/SKILL.md';
+  const fill = () => { put(desk, '---\nname: desk\n---'); updateTeams(join(folder, 'My Company/departments'), to); };
+  fill();
+  assert.throws(() => updateTeams(join(folder, 'nowhere'), to), (error) => !/cleared/.test(error.message));
+  assert.ok(existsSync(to.shown));
+  rmSync(join(folder, 'My Company/departments/care'), { recursive: true });
+  assert.throws(() => updateTeams(undefined, to), /No agent teams found[\s\S]*old list was cleared/);
+  assert.ok(!existsSync(to.shown));
+  fill();
+  rmSync(join(folder, 'My Company'), { recursive: true });
+  assert.throws(() => updateTeams(undefined, to), /no folder at[\s\S]*old list was cleared/);
+  assert.ok(!existsSync(to.shown));
+  put(desk, '---\nname: desk\n---');
+  assert.equal(updateTeams(undefined, to), '1 department, 1 team, 0 members, 0 skills', 'back when the folder is');
+  const { status, stderr } = spawnSync(process.execPath, ['scripts/teams.mjs', '../My', 'Company/departments'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(status, 1);
+  assert.match(stderr, /more than one folder: "\.\.\/My" and "Company\/departments"\. .*put quotes around/);
 });
 
 test('everyone on the team can see the teams, pick a department and open one, also on a phone', { skip }, async () => {

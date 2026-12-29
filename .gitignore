@@ -4,6 +4,7 @@ node_modules/
 .tmp/
 .online/
 .teams-folder
+.teams-online
 public/agent-teams.json
 backups/
 .env
