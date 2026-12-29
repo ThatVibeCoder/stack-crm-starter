@@ -8,23 +8,25 @@
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
 import { readClients } from './csv.js';
-import { CLIENT, LEAD, TABLES, TEAMMATE, clean } from './fields.js';
+import { CLIENT, LEAD, PLAN, TABLES, TASK, TEAMMATE, clean, taskNames } from './fields.js';
+import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
-const ONE = { clients: 'client', leads: 'lead', team: 'teammate' };
+const ONE = { clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', tasks: 'task' };
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
-export async function openData(db, email, copy) {
+// `today` is the date where this person is. See todayFor() in months.js.
+export async function openData(db, email, copy, { today = todayFor() } = {}) {
   const { rows: [user] } = await db.query(
     `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color,
        (SELECT max(copy) FROM this_copy) AS copy
      FROM team JOIN accounts ON accounts.id = team.account_id
      WHERE team.email = $1 AND team.active = 1`, [email]);
   if (user && user.copy !== copy) throw new Refusal(503, `This is the ${copy} app, but it is connected to a different copy's database. It is closed until that is fixed.`);
-  return user ? dataFor(db, user) : null;
+  return user ? dataFor(db, user, today) : null;
 }
 
-function dataFor(db, user) {
+function dataFor(db, user, today) {
   const account = user.account_id;
   const asker = (source) => async (text, ...values) => (await source.query(text, values)).rows;
   const read = asker(db);
@@ -72,7 +74,7 @@ function dataFor(db, user) {
 
   // One line of history for each record. `record_name` is the name before the change.
   const history = (sql, now, action, table, rows, before = null, after = null) => insert(sql, 'activity', rows.map((row) => ({
-    account_id: account, client_id: { clients: row.id, leads: row.client_id }[table] ?? null, actor_id: user.id, actor_name: user.name,
+    account_id: account, client_id: { clients: row.id, leads: row.client_id, tasks: row.client_id }[table] ?? null, actor_id: user.id, actor_name: user.name,
     action, record_type: ONE[table], record_id: row.id, record_name: row.name,
     before: before && JSON.stringify(before), after: after && JSON.stringify(after), created_at: now,
   })));
@@ -103,7 +105,12 @@ function dataFor(db, user) {
   async function addClient(input) {
     const record = clean(CLIENT, input);
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
-    return write((sql, now) => add(sql, now, 'clients', record));
+    return write(async (sql, now) => {
+      const { log } = await checkClient(sql, {}, record);
+      const saved = await add(sql, now, 'clients', record, log);
+      await settleMonths(sql, now, saved, { status: saved.status });
+      return saved;
+    });
   }
 
   async function saveClient(id, { version, changes }) {
@@ -111,9 +118,236 @@ function dataFor(db, user) {
     return write(async (sql, now) => {
       const row = await findFresh(sql, 'clients', id, version);
       const changed = different(row, wanted);
-      return changed ? change(sql, now, 'clients', row, changed, 'changed') : show(row);
+      if (!changed) return show(row);
+      const { log, was } = await checkClient(sql, row, changed);
+      await openDue(sql, now, [row]); // before the change, so it can't alter a month that has already begun
+      const saved = await change(sql, now, 'clients', { ...row, ...was }, changed, 'changed', log);
+      await settleMonths(sql, now, saved, row);
+      return saved;
     });
   }
+
+  // Checks a client's plan, teammate and dates. Gives back what the history shows: names as they are today, not ids.
+  async function checkClient(sql, row, changed) {
+    const { plan_id: planId, looked_after_by: personId, ...log } = changed;
+    const was = {};
+    const nameOf = async (table, id) => (id ? (await sql(`SELECT name, active FROM ${table} WHERE id = $1 AND account_id = $2`, id, account))[0] : undefined);
+    if (planId !== undefined) {
+      const plan = await nameOf('plans', planId);
+      if (planId && !plan?.active) throw new Refusal(400, "That plan isn't offered any more. Pick another.");
+      log.plan = plan?.name ?? '';
+      was.plan = (await nameOf('plans', row.plan_id))?.name ?? '';
+    }
+    if (personId !== undefined) {
+      const person = await nameOf('team', personId);
+      if (personId && !person?.active) throw new Refusal(400, "That person isn't on the team any more. Pick another.");
+      log.looked_after = person?.name ?? '';
+      was.looked_after = (await nameOf('team', row.looked_after_by))?.name ?? '';
+    }
+    const { start_date: start, end_date: end } = { ...row, ...changed };
+    if (start && end && end < start) throw new Refusal(400, 'The end date is before the start date.');
+    return { log, was };
+  }
+
+  // ---- monthly work ----
+  // Nothing runs on a timer. A month is made the first time anyone opens the page after it begins, or just before a change
+  // to the client or the plan. The rules are in months.js.
+
+  const itemsOf = (sql, planIds) => sql('SELECT plan_id, name, monthly FROM plan_items WHERE account_id = $1 AND plan_id = ANY ($2) ORDER BY position', account, planIds);
+
+  // Clients who have a month to open, each with those months.
+  async function findDue(sql, clients) {
+    const lasts = await sql('SELECT client_id, max(ends_on COLLATE "C") AS ends_on FROM months WHERE account_id = $1 AND client_id = ANY ($2) GROUP BY client_id', account, clients.map((client) => client.id));
+    const last = new Map(lasts.map((month) => [month.client_id, month]));
+    return clients.map((client) => ({ client, due: dueMonths(client, last.get(client.id), today) })).filter(({ due }) => due.length);
+  }
+
+  async function makeMonths(sql, now, found) {
+    if (!found.length) return;
+    const planIds = found.map(({ client }) => client.plan_id);
+    const names = new Map((await sql('SELECT id, name FROM plans WHERE account_id = $1 AND id = ANY ($2)', account, planIds)).map((plan) => [plan.id, plan.name]));
+    const months = found.flatMap(({ client, due }) => due.map((month) => (
+      { id: crypto.randomUUID(), account_id: account, client_id: client.id, ...month, plan_name: names.get(client.plan_id) })));
+    await insert(sql, 'months', months);
+    const planOf = new Map(found.map(({ client }) => [client.id, client.plan_id]));
+    await fillMonths(sql, now, months.filter(({ kind }) => kind === 'full' || kind === 'part'), planOf);
+  }
+
+  // Copies the plan's tasks in, so changing the plan later can't touch them.
+  async function fillMonths(sql, now, months, planOf) {
+    if (!months.length) return;
+    const items = await itemsOf(sql, [...planOf.values()]);
+    const tasks = months.flatMap((month) => tasksFrom(items.filter((item) => item.plan_id === planOf.get(month.client_id))).map((task, i) => (
+      { id: crypto.randomUUID(), account_id: account, client_id: month.client_id, month_id: month.id, ...task, position: i + 1, created_at: now, updated_at: now })));
+    if (tasks.length) await insert(sql, 'tasks', tasks);
+  }
+
+  const openDue = async (sql, now, clients) => makeMonths(sql, now, await findDue(sql, clients));
+
+  // After a client was added, changed or restored, or their plan was. `before` is how the client was.
+  // A month that has begun stays as it is. Two can still be made again, and only if nobody has touched them: one that begins
+  // today or later, and one made today for a client who was just set up, so a wrong plan or start date can be put right.
+  async function settleMonths(sql, now, client, before, { cameBack = false, planChanged = false } = {}) {
+    const had = await sql('SELECT * FROM months WHERE account_id = $1 AND client_id = $2 ORDER BY starts_on COLLATE "C"', account, client.id);
+    const matters = planChanged || cameBack || ['plan_id', 'status', 'start_date'].some((key) => before[key] !== client[key]);
+    const again = matters ? had.filter((month) => !month.touched && (month.starts_on >= today || month.set_up_on === today)) : [];
+    if (again.length) {
+      const ids = again.map((month) => month.id);
+      await sql('DELETE FROM tasks WHERE account_id = $1 AND month_id = ANY ($2)', account, ids);
+      await sql('DELETE FROM months WHERE account_id = $1 AND id = ANY ($2)', account, ids);
+    }
+    const left = had.filter((month) => !again.includes(month));
+    const month = left.find(({ starts_on: start, ends_on: end }) => start <= today && today <= end);
+    if (!month) {
+      const gap = before.status === 'Past' ? 'paused' : 'not recorded'; // nothing was missed while they weren't a client
+      return makeMonths(sql, now, [{ client, due: dueMonths(client, left.at(-1), today, { entering: true, gap }) }].filter(({ due }) => due.length));
+    }
+    if (!cameBack && before.status === client.status) return undefined;
+    // Paused or brought back partway, so it can't be held to a whole month's work.
+    if (month.kind === 'full') await sql("UPDATE months SET kind = 'part' WHERE id = $1 AND account_id = $2", month.id, account);
+    if (month.kind === 'paused' && client.status === 'Active' && client.plan_id) {
+      const [plan] = await sql('SELECT name FROM plans WHERE id = $1 AND account_id = $2', client.plan_id, account);
+      await sql("UPDATE months SET kind = 'part', plan_name = $3 WHERE id = $1 AND account_id = $2", month.id, account, plan.name);
+      await fillMonths(sql, now, [month], new Map([[client.id, client.plan_id]]));
+    }
+    return undefined;
+  }
+
+  const monthlyClients = (sql) => sql("SELECT * FROM clients WHERE account_id = $1 AND deleted_at IS NULL AND status <> 'Past' ORDER BY id", account);
+
+  // Looks first without the lock, because most of the time there is nothing to open. Then looks again inside it.
+  async function openMonths() {
+    if (!(await findDue(read, await monthlyClients(read))).length) return { opened: 0 };
+    return write(async (sql, now) => {
+      const found = await findDue(sql, await monthlyClients(sql));
+      await makeMonths(sql, now, found);
+      return { opened: found.reduce((sum, { due }) => sum + due.length, 0) };
+    });
+  }
+
+  // One question, so a save halfway through can't leave a month here without its tasks.
+  async function listMonths() {
+    const all = (query) => `(SELECT coalesce(json_agg(one), '[]') FROM (${query}) AS one)`;
+    const theirs = "SELECT id FROM clients WHERE account_id = $1 AND deleted_at IS NULL AND status <> 'Past'";
+    const [found] = await read(`SELECT
+      ${all(`SELECT * FROM clients WHERE account_id = $1 AND id IN (${theirs})`)} AS clients,
+      ${all('SELECT id, name FROM plans WHERE account_id = $1')} AS plans,
+      ${all('SELECT id, name FROM team WHERE account_id = $1')} AS team,
+      ${all(`SELECT * FROM months WHERE account_id = $1 AND client_id IN (${theirs})`)} AS months,
+      ${all(`SELECT tasks.id, tasks.client_id, tasks.month_id, tasks.item, tasks.name, tasks.done_on, tasks.done_by, tasks.version FROM tasks
+        JOIN months ON months.id = tasks.month_id WHERE tasks.account_id = $1 AND tasks.client_id IN (${theirs}) AND tasks.removed = 0
+        AND (tasks.done_on = '' OR months.ends_on COLLATE "C" >= $2) ORDER BY tasks.position, tasks.id`)} AS tasks`, account, today);
+    const nameOf = (rows, id) => rows.find((row) => row.id === id)?.name ?? '';
+    const byClient = (rows) => Map.groupBy(rows, (row) => row.client_id);
+    const months = byClient(found.months);
+    const tasks = byClient(found.tasks);
+    return {
+      today,
+      clients: inOrder(found.clients.map((client) => ({
+        id: client.id, name: client.name, business: client.business, status: client.status, start_date: client.start_date, end_date: client.end_date,
+        plan: nameOf(found.plans, client.plan_id), looked_after_by: nameOf(found.team, client.looked_after_by), is_mine: client.looked_after_by === user.id,
+        ...summary(client, months.get(client.id) ?? [], tasks.get(client.id) ?? [], today),
+      }))),
+    };
+  }
+
+  // The client a month or a task belongs to. In Trash, nothing about them can change.
+  async function clientOf(sql, clientId) {
+    const [client] = await sql('SELECT id, name FROM clients WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL', clientId, account);
+    if (!client) throw new Refusal(409, 'This client was moved to Trash by someone else.', { gone: true });
+    return client;
+  }
+  const touch = (sql, monthId) => sql('UPDATE months SET touched = 1 WHERE id = $1 AND account_id = $2', monthId, account);
+
+  async function addTasks(monthId, input) {
+    const names = taskNames(input.names);
+    return write(async (sql, now) => {
+      const [month] = await sql('SELECT * FROM months WHERE id = $1 AND account_id = $2', monthId, account);
+      if (!month) throw new Refusal(404, 'That month was just made again, because the plan or the client changed. Refresh the page.', { gone: true });
+      const client = await clientOf(sql, month.client_id);
+      if (month.kind === 'paused' || month.kind === 'not recorded') throw new Refusal(400, `Nothing is owed for this month, because it is ${month.kind}.`);
+      if (month.ends_on < today) throw new Refusal(400, 'That month is over. Add it to the month they are in now.');
+      const [{ count, last }] = await sql('SELECT CAST(count(*) AS INTEGER) AS count, max(position) AS last FROM tasks WHERE month_id = $1 AND account_id = $2', month.id, account);
+      if (count + names.length > 500) throw new Refusal(400, 'A month can hold 500 tasks at most.');
+      const rows = await insert(sql, 'tasks', names.map((name, i) => (
+        { id: crypto.randomUUID(), account_id: account, client_id: client.id, month_id: month.id, name, position: (last ?? 0) + i + 1, created_at: now, updated_at: now })));
+      await touch(sql, month.id);
+      await history(sql, now, 'added', 'tasks', rows.map((row) => ({ ...row, name: `${row.name} for ${client.name}` })));
+      return { added: rows.length };
+    });
+  }
+
+  // Ticks a task off, or takes it off the list. `false` undoes either one.
+  async function saveTask(id, { version, changes }) {
+    const wanted = clean(TASK, changes);
+    if (Object.keys(wanted).length !== 1) throw new Refusal(400, 'Change one thing about a task at a time.');
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'tasks', id, version);
+      const client = await clientOf(sql, row.client_id);
+      if ('done' in wanted && row.removed) throw new Refusal(409, 'This task was removed by someone else.', { gone: true });
+      const [changed, action] = 'removed' in wanted
+        ? [wanted.removed !== row.removed && { removed: wanted.removed }, wanted.removed ? 'removed' : 'put back']
+        : [wanted.done !== Number(Boolean(row.done_on)) && (wanted.done ? { done_on: today, done_by: user.name } : { done_on: '', done_by: '' }), wanted.done ? 'finished' : 'reopened'];
+      if (!changed) return show(row);
+      await touch(sql, row.month_id);
+      await history(sql, now, action, 'tasks', [{ ...row, name: `${row.name} for ${client.name}` }]);
+      return change(sql, now, 'tasks', row, changed, action, null);
+    });
+  }
+
+  // ---- plans ----
+
+  async function listPlans() {
+    const [plans, items] = await Promise.all([
+      read('SELECT * FROM plans WHERE account_id = $1 ORDER BY active DESC, lower(name COLLATE "C"), id', account),
+      read('SELECT plan_id, name, monthly FROM plan_items WHERE account_id = $1 ORDER BY position', account)]);
+    return plans.map((plan) => ({ ...show(plan), items: items.filter((item) => item.plan_id === plan.id).map(({ name, monthly }) => ({ name, monthly })) }));
+  }
+
+  const inWords = (items) => items.map(({ name, monthly }) => `${name} ${monthly}`).join(', ');
+  const addItems = (sql, planId, items) => insert(sql, 'plan_items', items.map((item, i) => ({ id: crypto.randomUUID(), account_id: account, plan_id: planId, ...item, position: i + 1 })));
+  async function nameIsFree(sql, name, id = '') {
+    const [same] = await sql('SELECT id FROM plans WHERE account_id = $1 AND lower(name) = lower($2) AND id <> $3', account, name, id);
+    if (same) throw new Refusal(409, 'Another plan already has that name.');
+  }
+
+  async function addPlan(input) {
+    ownerOnly();
+    const { items, ...record } = clean(PLAN, input);
+    if (!record.name || !items) throw new Refusal(400, 'A plan needs a name and what it owes each month.');
+    return write(async (sql, now) => {
+      await nameIsFree(sql, record.name);
+      const saved = await add(sql, now, 'plans', record, { ...record, work: inWords(items) });
+      await addItems(sql, saved.id, items);
+      return { ...saved, items };
+    }, { owner: true });
+  }
+
+  // Counts from each client's next month. The month they are in has its own copy.
+  async function savePlan(id, { version, changes }) {
+    ownerOnly();
+    const { items, ...wanted } = clean(PLAN, changes);
+    return write(async (sql, now) => {
+      const row = await findFresh(sql, 'plans', id, version);
+      const had = (await itemsOf(sql, [id])).map(({ name, monthly }) => ({ name, monthly }));
+      const changed = different(row, wanted) ?? {};
+      const newWork = items && inWords(items) !== inWords(had);
+      if (!Object.keys(changed).length && !newWork) return { ...show(row), items: had };
+      if (changed.name) await nameIsFree(sql, changed.name, id);
+      const clients = await sql('SELECT * FROM clients WHERE account_id = $1 AND plan_id = $2 AND deleted_at IS NULL ORDER BY id', account, id);
+      await openDue(sql, now, clients); // with the plan as it was
+      const saved = await change(sql, now, 'plans', { ...row, work: inWords(had) }, changed, 'changed', { ...changed, ...(newWork && { work: inWords(items) }) });
+      if (newWork) {
+        await sql('DELETE FROM plan_items WHERE plan_id = $1 AND account_id = $2', id, account);
+        await addItems(sql, id, items);
+      }
+      if (newWork || changed.name) for (const client of clients) await settleMonths(sql, now, client, client, { planChanged: true });
+      return { ...saved, items: items ?? had };
+    }, { owner: true });
+  }
+
+  // Only names. Everyone on the team may see who looks after a client, but not each other's emails.
+  const listPeople = () => read('SELECT id, name FROM team WHERE account_id = $1 AND active = 1 ORDER BY lower(name COLLATE "C"), id', account);
 
   // ---- stages ----
   // Ask about a stage's `kind`. Its name belongs to the owner, who may change it.
@@ -201,12 +435,16 @@ function dataFor(db, user) {
 
   const moveToTrash = (table, id, { version }) => write(async (sql, now) => {
     const row = await findFresh(sql, table, id, version);
+    if (table === 'clients') await openDue(sql, now, [row]);
     return change(sql, now, table, row, { deleted_at: now, deleted_by: user.name }, 'moved to Trash', {});
   });
 
   const restore = (table, id, { version }) => write(async (sql, now) => {
     const row = await findFresh(sql, table, id, version, true);
-    return change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
+    const saved = await change(sql, now, table, row, { deleted_at: null, deleted_by: null }, 'restored', {});
+    // Put back the same day, it was most likely a slip, so their month carries on as if nothing happened.
+    if (table === 'clients' && row.deleted_at.slice(0, 10) !== now.slice(0, 10)) await settleMonths(sql, now, saved, row, { cameBack: true });
+    return saved;
   });
 
   async function listTrash() {
@@ -221,6 +459,10 @@ function dataFor(db, user) {
     const ids = rows.map((row) => row.id);
     await sql("UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = $2 AND record_id = ANY ($3)", account, ONE[table], ids);
     await history(sql, now, 'deleted forever', table, rows.map((row) => ({ ...row, name: '(erased)' })));
+    if (table === 'clients') {
+      await sql("UPDATE activity SET before = NULL, after = NULL, record_name = '(erased)' WHERE account_id = $1 AND record_type = 'task' AND client_id = ANY ($2)", account, ids);
+      for (const theirs of ['tasks', 'months']) await sql(`DELETE FROM ${theirs} WHERE account_id = $1 AND client_id = ANY ($2)`, account, ids);
+    }
     if (table === 'clients') await sql('UPDATE leads SET client_id = NULL, version = version + 1 WHERE account_id = $1 AND client_id = ANY ($2)', account, ids);
     await sql(`DELETE FROM ${table} WHERE account_id = $1 AND deleted_at IS NOT NULL AND id = ANY ($2)`, account, ids);
     return rows.length;
@@ -357,6 +599,7 @@ function dataFor(db, user) {
     }),
     listClients, addClient, saveClient,
     listLeads, addLead, saveLead,
+    listMonths, openMonths, addTasks, saveTask, listPlans, addPlan, savePlan, listPeople,
     listTrash, moveToTrash, restore, erase, emptyTrash,
     listHistory, previewImport, runImport, exportAll,
     listTeam, addTeammate, saveTeammate,

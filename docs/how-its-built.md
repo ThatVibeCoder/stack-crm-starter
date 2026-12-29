@@ -17,6 +17,11 @@ Part of the template. Write this business's own decisions in NOTES.md.
 - Delete forever also blanks that person in the history. Backups and downloaded copies still have them.
 - What protects the real copy: publishing leaves nothing on this computer that can open it. The database address is pasted each time, and each publish uses its own Cloudflare sign-in, deleted after. The typed yes and the block lists only prevent accidents.
 - Stages have a kind (open, won, lost). Exactly one won and one lost.
+- Monthly work: a client's months run from their own start date, and the rules are all in `src/months.js`. When a month opens, the plan's tasks are copied into it, so a plan changed later counts from the next month.
+- Nothing runs on a timer. A month opens when someone looks at the page, and just before any change to the client or plan. Months nobody opened are "not recorded" and owe nothing.
+- Behind means work left from an earlier month, or under an even pace in the last 7 days. A part month (set up, paused or brought back partway) is never behind.
+- The browser says what day it is where the person is, and the server believes it only within a day of its own date.
+- Plans, months and tasks are staff only. Everyone on the team does the work, and only the owner changes plans.
 - Emptying Trash erases exactly what the owner was shown, by id and version. Never by time: clocks and saves can disagree.
 - Plain JavaScript, no framework and no build step, so there is less to update.
 - The menu's shortcuts and their counts use one rule each, in `public/views.js`. Due soon is late or within 7 days. Renewing soon is late or within 60 days, and leaves out past clients.

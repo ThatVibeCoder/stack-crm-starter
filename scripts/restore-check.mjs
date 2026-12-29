@@ -16,6 +16,12 @@ try { text = readFileSync(file, 'utf8'); } catch { stop(`Can't open ${file}. Che
 try { copy = JSON.parse(text); } catch { stop('This file is cut short or damaged, so it can\'t be read.'); }
 const isOld = copy?.format === 'client-board-export-1'; // from before stages had their own table
 if (!isOld && copy?.format !== 'client-board-export-2') stop('That file is not a full copy from this app.');
+// A copy from before monthly tasks. One that has any sign of them, but not all of it, is damaged, and the check below says so.
+const MONTHLY = ['plans', 'plan_items', 'months', 'tasks'];
+if (copy.tables && copy.counts && Array.isArray(copy.tables.clients) && !MONTHLY.some((table) => table in copy.tables || table in copy.counts) && !copy.tables.clients.some((row) => row && 'plan_id' in row)) {
+  for (const table of MONTHLY) { copy.tables[table] = []; copy.counts[table] = 0; }
+  copy.tables.clients = copy.tables.clients.map((row) => row && { ...row, plan_id: '', looked_after_by: '', end_date: '' });
+}
 const isRow = (row) => row && typeof row === 'object' && !Array.isArray(row) && row.id !== undefined;
 const missing = TABLES.filter((table) => !(isOld && table === 'stages')).filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
 if (missing.length) stop(`This file is incomplete. Missing or damaged: ${missing.join(', ')}.`);

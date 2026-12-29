@@ -4,6 +4,7 @@ import { get } from './server.js';
 const LABELS = {
   name: 'Name', business: 'Business', email: 'Email', phone: 'Phone', website: 'Website', service: 'Service', status: 'Status',
   start_date: 'Start date', renewal_date: 'Renewal date', staff_notes: 'Staff notes', source: 'Where they came from', stage: 'Stage', value: 'Value',
+  plan: 'Plan', looked_after: 'Looked after by', end_date: 'End date', work: 'Each month',
   next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
 };
 const say = (key, value) => (value === null || value === undefined || value === '' ? 'empty' : key.endsWith('_date') ? day(value) : String(value));

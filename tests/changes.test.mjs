@@ -1,12 +1,13 @@
 // Database changes on a database that already has people in it. An empty one hides the mistakes that lose data.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ROOT, differences } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
-import { migrate, migrationFiles } from '../scripts/migrate.mjs';
+import { everyRow, migrate, migrationFiles } from '../scripts/migrate.mjs';
 import { openData } from '../src/data.js';
 import { TABLES } from '../src/fields.js';
 
@@ -30,7 +31,10 @@ async function filled() {
 }
 async function everything(db) {
   const found = {};
-  for (const table of TABLES) found[table] = (await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+  for (const table of TABLES) {
+    const { rows: [{ here }] } = await db.query('SELECT to_regclass($1) IS NOT NULL AS here', [table]); // a new one isn't there yet before its change has run
+    found[table] = here ? (await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows : [];
+  }
   return found;
 }
 // New columns are fine. Every old value has to still be there. A change that means to alter some needs its own check here.
@@ -50,6 +54,20 @@ test('every database change so far keeps everyone in a filled database, and the 
     const data = await openData(db, 'olive@example.com', 'practice');
     assert.equal((await data.listLeads()).length, was.leads.filter((lead) => !lead.deleted_at).length);
     assert.equal((await data.saveLead('many-1', { version: 1, changes: { stage_id: 'stage-won' } })).made_client, 'Lead 1');
+  } finally { await close(); }
+});
+
+test('the backup made just before an update works on a database that is still behind, and loads into the newer app', async () => {
+  const { db, close } = await filled();
+  try {
+    const copy = await everyRow(db);
+    assert.deepEqual([copy.counts.clients > 0, copy.counts.leads > 500, 'months' in copy.tables], [true, true, false]);
+    const file = join(folder, 'behind.json');
+    writeFileSync(file, JSON.stringify(copy));
+    const check = spawnSync(process.execPath, ['scripts/restore-check.mjs', file], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CLIENT_BOARD_BACKUPS: folder } });
+    assert.equal(check.status, 0, check.stderr);
+    await migrate(db, 'practice');
+    assert.deepEqual(Object.keys((await everyRow(db)).tables), TABLES);
   } finally { await close(); }
 });
 

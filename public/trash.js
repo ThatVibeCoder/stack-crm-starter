@@ -29,7 +29,7 @@ async function again() {
 
 function draw(items) {
   const isOwner = me.role === 'owner';
-  const forever = 'This can\'t be undone in the app. Their details are blanked in the history too.';
+  const forever = 'This can\'t be undone in the app. A client\'s months and tasks go too, and their details are blanked in the history.';
 
   main.replaceChildren(
     heading('Trash', isOwner ? 'Restore anything here, or delete it forever.' : 'Restore anything here. Only the owner can delete forever.',

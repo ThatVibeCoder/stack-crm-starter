@@ -1,5 +1,6 @@
 // Runs the numbered files in migrations/, each one once and in order. A file works completely or not at all.
 import { readFileSync, readdirSync } from 'node:fs';
+import { TABLES } from '../src/fields.js';
 import { Refusal } from '../src/refusal.js';
 import { ROOT } from './lib.mjs';
 
@@ -24,6 +25,21 @@ export async function checkStages(tx) {
   const { rows } = await tx.query(`SELECT accounts.name FROM accounts LEFT JOIN stages ON stages.account_id = accounts.id GROUP BY accounts.id
     HAVING count(*) FILTER (WHERE kind = 'won') <> 1 OR count(*) FILTER (WHERE kind = 'lost') <> 1 OR count(*) FILTER (WHERE kind = 'open') < 1`);
   if (rows.length) throw new Refusal(400, 'A business needs exactly one won stage, exactly one lost stage, and at least one open stage. Nothing was changed.');
+}
+
+// Every row, in the same kind of file as the app's Full copy, so restore-check can read it.
+export async function everyRow(db) {
+  const tables = await db.transaction(async (tx) => {
+    // It is made just before the database is updated, so the newest tables may not be there yet.
+    const { rows } = await tx.query('SELECT name FROM unnest(CAST($1 AS TEXT[])) AS name WHERE to_regclass(name) IS NOT NULL', [TABLES]);
+    const here = TABLES.filter((table) => rows.some(({ name }) => name === table));
+    await tx.query(`LOCK TABLE ${here.join(', ')} IN SHARE MODE`); // nobody saves while we copy
+    const found = {};
+    for (const table of here) found[table] = (await tx.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+    return found;
+  });
+  const counts = Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
+  return { format: 'client-board-export-2', exported_at: new Date().toISOString(), counts, tables };
 }
 
 export async function migrate(db, copy, folder = FOLDER) {

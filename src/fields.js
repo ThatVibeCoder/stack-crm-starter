@@ -11,7 +11,7 @@ export const startingStages = (account) => STARTING_STAGES.map(([name, kind, col
   { id: crypto.randomUUID(), account_id: account, name, kind, color, position: i + 1 }));
 
 // Everything a full copy holds, in the order the tables depend on each other.
-export const TABLES = ['accounts', 'team', 'stages', 'clients', 'leads', 'activity'];
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'months', 'tasks', 'activity'];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -29,6 +29,7 @@ const oneOf = (label, choices) => (value) => {
   if (!choices.includes(value)) throw new Refusal(400, `${label} must be one of: ${choices.join(', ')}.`);
   return value;
 };
+const onOff = (label) => (value) => { if (typeof value !== 'boolean') throw new Refusal(400, `${label} must be on or off.`); return value ? 1 : 0; };
 const date = (label) => (value) => {
   const clean = text(label, 10)(value);
   if (!clean) return '';
@@ -53,14 +54,15 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['stages', 'leads', 'activity', 'team'],
-  clientColumns: ['staff_notes', 'deleted_at', 'deleted_by'],
+  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks'],
+  clientColumns: ['staff_notes', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
 
 export const CLIENT = {
   name: text('Name', 120, true), business: text('Business', 120), email: email(), phone: text('Phone', 40),
   website, service: text('Service', 120), status: oneOf('Status', STATUSES),
   start_date: date('Start date'), renewal_date: date('Renewal date'), staff_notes: text('Staff notes', 10_000),
+  plan_id: text('Plan', 64), looked_after_by: text('Who looks after them', 64), end_date: date('End date'),
 };
 export const LEAD = {
   name: text('Name', 120, true), email: email(), source: text('Source', 120), stage_id: text('Stage', 64, true),
@@ -68,8 +70,32 @@ export const LEAD = {
 };
 export const TEAMMATE = {
   name: text('Name', 120, true), email: email(true), role: oneOf('Role', ['owner', 'member']),
-  active: (value) => { if (typeof value !== 'boolean') throw new Refusal(400, 'Active must be on or off.'); return value ? 1 : 0; },
+  active: onOff('Active'),
 };
+export const PLAN = { name: text('Name', 80, true), active: onOff('Active'), items: planItems };
+export const TASK = { done: onOff('Done'), removed: onOff('Removed') };
+
+// What a plan owes each month, like [{ name: 'Blog', monthly: 5 }].
+function planItems(value) {
+  if (!Array.isArray(value) || !value.length || value.length > 20) throw new Refusal(400, 'A plan needs between 1 and 20 kinds of work.');
+  const items = value.map((item) => clean({ name: text('The kind of work', 80, true), monthly: howMany }, item));
+  for (const item of items) if (!item.name || !item.monthly) throw new Refusal(400, 'Each kind of work needs a name and how many a month.');
+  if (new Set(items.map((item) => item.name.toLowerCase())).size < items.length) throw new Refusal(400, 'Two kinds of work in this plan have the same name.');
+  if (items.reduce((sum, item) => sum + item.monthly, 0) > 200) throw new Refusal(400, 'A plan can owe 200 tasks a month at most.');
+  return items;
+}
+function howMany(value) {
+  if (!Number.isInteger(value) || value < 1 || value > 200) throw new Refusal(400, 'How many a month must be a whole number, 1 or more.');
+  return value;
+}
+
+// A pasted list of tasks, one each. Empty lines are skipped.
+export function taskNames(value) {
+  if (!Array.isArray(value) || value.length > 200) throw new Refusal(400, 'Send up to 200 tasks at once.');
+  const names = value.map(text('A task', 200)).filter(Boolean);
+  if (!names.length) throw new Refusal(400, 'There are no tasks to add.');
+  return names;
+}
 
 // Cleans what the browser sent. A field that isn't on the list, such as account_id, is refused.
 export function clean(fields, input) {
