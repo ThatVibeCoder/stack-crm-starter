@@ -58,8 +58,12 @@ const NEEDS = ['id TEXT PRIMARY KEY', 'account_id TEXT NOT NULL REFERENCES accou
 // A link's rows are deleted along with the row they point at. Any other way, a client with such a row couldn't be deleted forever, or their details would stay behind.
 const POINTS_AT = `REFERENCES (${NAME}) ?${NAMES} ON DELETE CASCADE`;
 const LINK = whole(`FOREIGN KEY ?${NAMES} ${POINTS_AT}`);
-// Only the template's own tables may point at these.
-const MADE_AGAIN = /\bREFERENCES (months|tasks|plan_items)\b/i;
+// The app deletes the rows of these and makes them again, with new ids. So an owner can't add a field to them or point at them.
+const MADE_AGAIN = /(?:\bREFERENCES|^ALTER TABLE) (months|tasks|plan_items)\b/i;
+const CLIENT = '"client_id TEXT REFERENCES clients (id) ON DELETE CASCADE"';
+const KEEP = { months: `${CLIENT}, and the day the month starts`, tasks: `${CLIENT}, the day the month starts and the task's name`, plan_items: '"plan_id TEXT REFERENCES plans (id) ON DELETE CASCADE", and the name of the work' };
+const lost = (found, table) => ({ found: found.slice(0, 120), why: `The app deletes the rows in ${table.toLowerCase()} and makes them again as it works, so what you save there would be lost, without a warning.`,
+  instead: `Use a table of your own, with ${KEEP[table.toLowerCase()]}. Don't keep the id from ${table.toLowerCase()}: it changes.` });
 const ONCE = whole(`UNIQUE ?${NAMES}`);
 const FIELD = new RegExp(`^(${NAME}) (${TYPE})(?= |$)(.*)$`, 'i');
 // What may come after a field's kind, one after another. now() is fine here: a full copy has the time itself, so it isn't asked again.
@@ -120,12 +124,12 @@ export function refused(sql, also = [], own = true) {
     const name = badName(plain, own);
     if (name) return name;
     if (own && /^CREATE INDEX\b/i.test(plain)) return { found: words.slice(0, 120), instead: 'Leave it out. An index only makes a big table faster, and on long text it stops notes from saving.' };
+    if (own && /^ALTER TABLE \w+ ADD\b/i.test(plain) && MADE_AGAIN.test(plain)) return lost(words, MADE_AGAIN.exec(plain)[1]);
     if (ONLY_ADDS.some((allowed) => allowed.test(plain)) || named.includes(words)) continue;
     const [, table, brackets] = NEW_TABLE.exec(plain) ?? [];
     if (!oneBracket(brackets)) return { found: words.slice(0, 120), instead: /^ALTER TABLE \w+ ADD\b(?!.*\b(DROP|ALTER|RENAME|DISABLE)\b)|^INSERT\b|^CREATE UNIQUE INDEX\b/i.test(plain) ? advice(plain) : undefined };
     const remade = own && atCommas(brackets.slice(1, -1)).find((one) => MADE_AGAIN.test(one));
-    if (remade) return { found: withWords(remade).slice(0, 120), why: 'The app deletes those rows and makes them again as it works, and yours would be deleted with them, without a warning.',
-      instead: `Link to the client: "client_id TEXT REFERENCES clients (id) ON DELETE CASCADE". Keep the id from ${MADE_AGAIN.exec(remade)[1].toLowerCase()} in a TEXT field, without REFERENCES.` };
+    if (remade) return lost(withWords(remade), MADE_AGAIN.exec(remade)[1]);
     const part = badPart(table, brackets);
     if (part) return { found: withWords(part).slice(0, 120), instead: withWords(linkAdvice(table, brackets, part) ?? advice(part)) };
   }
