@@ -234,15 +234,17 @@ function dataFor(db, user, today) {
       ${all('SELECT id, name FROM plans WHERE account_id = $1')} AS plans,
       ${all('SELECT id, name FROM team WHERE account_id = $1')} AS team,
       ${all(`SELECT * FROM months WHERE account_id = $1 AND client_id IN (${theirs})`)} AS months,
-      ${all(`SELECT tasks.id, tasks.client_id, tasks.month_id, tasks.item, tasks.name, tasks.done_on, tasks.done_by, tasks.version FROM tasks
+      ${all(`SELECT tasks.id, tasks.client_id, tasks.month_id, tasks.item, tasks.name, tasks.position, tasks.done_on, tasks.done_by, tasks.version FROM tasks
         JOIN months ON months.id = tasks.month_id WHERE tasks.account_id = $1 AND tasks.client_id IN (${theirs}) AND tasks.removed = 0
         AND (tasks.done_on = '' OR months.ends_on COLLATE "C" >= $2) ORDER BY tasks.position, tasks.id`)} AS tasks`, account, today);
     const nameOf = (rows, id) => rows.find((row) => row.id === id)?.name ?? '';
     const byClient = (rows) => Map.groupBy(rows, (row) => row.client_id);
     const months = byClient(found.months);
     const tasks = byClient(found.tasks);
+    const lastOf = (client) => (months.get(client.id) ?? []).reduce((last, month) => (last && last.ends_on > month.ends_on ? last : month), undefined);
     return {
       today,
+      to_open: found.clients.reduce((sum, client) => sum + dueMonths(client, lastOf(client), today).length, 0),
       clients: inOrder(found.clients.map((client) => ({
         id: client.id, name: client.name, business: client.business, status: client.status, start_date: client.start_date, end_date: client.end_date,
         plan: nameOf(found.plans, client.plan_id), looked_after_by: nameOf(found.team, client.looked_after_by), is_mine: client.looked_after_by === user.id,

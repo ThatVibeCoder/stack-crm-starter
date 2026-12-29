@@ -1,0 +1,180 @@
+// The monthly page, used the way a person would.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { PHONE, api, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+
+// Months that began a while ago can only be made in the database. These are for people nobody else in this file uses.
+const month = (client, id, from, to, tasks) => `INSERT INTO months (id, account_id, client_id, number, starts_on, ends_on, kind, plan_name, touched) VALUES ('${id}', 'acct-demo', '${client}', 1, '${day(from)}', '${day(to)}', 'full', 'Growth', 1);
+  ${tasks.map((done, i) => `INSERT INTO tasks (id, account_id, client_id, month_id, item, name, position, done_on, done_by, created_at, updated_at) VALUES ('${id}-${i + 1}', 'acct-demo', '${client}', '${id}', 'Blog', 'Blog ${i + 1}', ${i + 1}, '${done ? day(from) : ''}', '${done ? 'Sam Staff' : ''}', 'x', 'x');`).join('\n')}`;
+const person = (id, name, start, who = 'team-olive') => `INSERT INTO clients (id, account_id, name, start_date, plan_id, looked_after_by, created_at, updated_at) VALUES ('${id}', 'acct-demo', '${name}', '${day(start)}', 'plan-old', '${who}', 'x', 'x');`;
+const sql = [`INSERT INTO plans (id, account_id, name, active, created_at, updated_at) VALUES ('plan-old', 'acct-demo', 'Old plan', 0, 'x', 'x');
+  INSERT INTO plan_items (id, account_id, plan_id, name, monthly, position) VALUES ('item-old', 'acct-demo', 'plan-old', 'Blog', 3, 1);
+  UPDATE clients SET status = 'Past' WHERE id <> 'client-2';`,
+person('late', 'Late Larry', -27), month('late', 'm-late', -27, 3, [1, 0, 0, 0]),
+person('owing', 'Owing Olga', -40, 'team-sam'), month('owing', 'm-old', -40, -10, [1, 1, 0]), month('owing', 'm-now', -9, 21, [1, 0, 0]),
+person('calm', 'Calm Cara', -13), month('calm', 'm-calm', -13, 17, [0, 0, 0, 0, 0, 0, 0, 0]),
+person('today', 'Tina Today', 0)];
+before(() => startApp({ sql }));
+after(stopApp);
+
+const row = (page, name) => page.locator('.their-month', { hasText: name });
+const state = (page, name) => row(page, name).locator('.state').textContent();
+const openRow = (page, name) => page.getByRole('button', { name, exact: true }).click();
+const names = (page) => page.locator('.their-month .name button').allTextContents();
+const says = (page, text) => page.locator('#toast', { hasText: text }).waitFor();
+const box = (page, name) => page.getByRole('checkbox', { name });
+
+test('who is behind shows first, in red and in the menu, and the rest say where they are', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await row(page, 'Tina Today').waitFor();
+  assert.deepEqual(await names(page), ['Late Larry', 'Owing Olga', 'Calm Cara', 'Tina Today', 'Ben Moss']);
+  assert.deepEqual(await Promise.all((await names(page)).map((name) => state(page, name))), ['Behind', 'Behind', '3 under pace', 'On pace', 'No plan yet']);
+  assert.match(await row(page, 'Late Larry').textContent(), /day 28 of 31.*1 of 4 done.*3 left, 4 days.*Blog 1 of 4/);
+  assert.match(await row(page, 'Owing Olga').textContent(), /1 from an earlier month/);
+  assert.match(await row(page, 'Tina Today').textContent(), /Month 1, day 1 of.*0 of 3 done/, 'her month was opened by looking');
+  await page.getByText('2 clients are behind').waitFor();
+  await count(page, 'month', 2);
+  assert.deepEqual(page.errors, []);
+});
+
+test('ticking keeps your place and the row where it was, survives a refresh, and shows a teammate who did it', { skip }, async () => {
+  const page = await open('staff', 'month');
+  await openRow(page, 'Owing Olga');
+  await page.getByRole('heading', { name: 'Your clients' }).waitFor();
+  assert.equal((await names(page))[0], 'Owing Olga', 'their own clients come first');
+  const old = page.getByRole('group', { name: "Owing Olga's tasks" }).locator('ul').last();
+  await old.getByRole('checkbox', { name: /Blog 3/ }).click();
+  await page.getByRole('heading', { name: 'From an earlier month' }).waitFor({ state: 'detached' });
+  await count(page, 'month', 1);
+  assert.equal(await state(page, 'Owing Olga'), 'On pace');
+  await box(page, 'Blog 2').focus();
+  await page.keyboard.press('Space');
+  await page.getByText(/Blog 2 · Sam Staff/).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'task-m-now-2', 'the keyboard stays on the box');
+  assert.match(await row(page, 'Owing Olga').textContent(), /2 of 3 done/);
+
+  const owner = await open('owner', 'month');
+  await openRow(owner, 'Owing Olga');
+  assert.equal(await box(owner, /Blog 2/).isChecked(), true);
+  await box(owner, /Blog 2/).uncheck();
+  await owner.locator('.their-month', { hasText: '1 of 3 done' }).waitFor();
+  // This teammate's screen is behind now. Unticking there is what is already saved, so they are told, and see it.
+  await box(page, /Blog 2/).click();
+  await says(page, /Blog 2 didn't save. Someone else changed this task/);
+  await row(page, 'Owing Olga').getByText('1 of 3 done').waitFor();
+  assert.equal(await box(page, /Blog 2/).isChecked(), false);
+  assert.deepEqual([...page.errors, ...owner.errors], []);
+});
+
+test('if a tick can\'t be saved the box goes back and says so', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Calm Cara');
+  await page.route('**/api/tasks/*', (route) => route.abort());
+  await box(page, 'Blog 1').click();
+  await says(page, /Blog 1 didn't save. Couldn't reach the app/);
+  assert.equal(await box(page, 'Blog 1').isChecked(), false);
+  await page.unroute('**/api/tasks/*');
+
+  // Saved, but the list can't load: it has to say it is saved.
+  await page.route('**/api/months', (route) => route.abort());
+  await box(page, 'Blog 1').click();
+  await says(page, /It is saved, but this screen couldn't update/);
+  assert.equal(await box(page, 'Blog 1').isChecked(), true);
+  await page.unroute('**/api/months');
+  await box(page, 'Blog 1').click(); // the newest version is remembered, so nobody else gets the blame
+  await row(page, 'Calm Cara').getByText('0 of 8 done').waitFor();
+  assert.equal(await box(page, 'Blog 1').isChecked(), false);
+});
+
+test('two quick clicks on one box never disagree with what is saved', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await openRow(page, 'Calm Cara');
+  await page.route('**/api/tasks/*', async (route) => { await new Promise((go) => setTimeout(go, 400)); await route.continue(); });
+  await box(page, 'Blog 5').dblclick();
+  await row(page, 'Calm Cara').getByText('1 of 8 done').waitFor();
+  assert.equal(await box(page, /Blog 5/).isChecked(), true);
+  const task = (await api(page, 'GET', '/months')).clients.find((one) => one.id === 'calm').month.tasks[4];
+  assert.ok(task.done_on);
+  await api(page, 'PATCH', `/tasks/${task.id}`, { version: task.version, changes: { done: false } });
+});
+
+test('remove a task and put it back, and paste a list of new ones', { skip }, async () => {
+  const page = await open('staff', 'month');
+  await openRow(page, 'Calm Cara');
+  await page.getByRole('button', { name: 'Remove Blog 8' }).click();
+  await row(page, 'Calm Cara').getByText('0 of 7 done').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Undo');
+  await page.keyboard.press('Enter');
+  await row(page, 'Calm Cara').getByText('0 of 8 done').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'task-m-calm-8');
+
+  await page.getByRole('button', { name: 'Add tasks' }).click();
+  assert.equal(await page.locator('dialog').getByRole('button', { name: 'Add tasks' }).isDisabled(), true);
+  await page.getByRole('textbox', { name: /One task on each line/ }).fill('1. Fix the form\n- New photos\n\n  \u2022 5 star review <b>page</b>\n3 more headlines');
+  assert.deepEqual(await page.locator('.will-add li').allTextContents(), ['Fix the form', 'New photos', '5 star review <b>page</b>', '3 more headlines']);
+  await page.getByRole('button', { name: 'Add 4 tasks' }).click();
+  await says(page, 'Added 4 tasks for Calm Cara.');
+  await box(page, '5 star review <b>page</b>').waitFor();
+  assert.match(await row(page, 'Calm Cara').textContent(), /0 of 12 done.*Added 0 of 4/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the owner makes a plan, puts a client on it, and changes it. A member can\'t make plans', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await page.locator('dialog', { hasText: 'Not offered any more' }).getByRole('button', { name: 'New plan' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Starter');
+  await page.getByRole('textbox', { name: 'Kind of work' }).fill('Site check');
+  await page.getByRole('button', { name: 'Add a kind of work' }).click();
+  await page.getByRole('textbox', { name: 'Kind of work' }).last().fill('Blog');
+  await page.getByRole('spinbutton', { name: 'How many a month' }).last().fill('2');
+  await page.getByRole('button', { name: 'Add plan' }).click();
+  await says(page, 'Starter is ready.');
+
+  await openRow(page, 'Ben Moss');
+  await page.getByText('Put them on a plan').waitFor();
+  await page.getByRole('button', { name: 'Plan and dates' }).click();
+  await page.locator('#field-plan_id option', { hasText: 'Starter' }).waitFor({ state: 'attached' });
+  assert.deepEqual(await page.locator('#field-plan_id option').allTextContents(), ['No plan', 'Starter'], 'only plans on offer');
+  await page.locator('#field-plan_id').selectOption('Starter');
+  await page.locator('#field-looked_after_by').selectOption('Sam Staff');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await box(page, 'Site check').waitFor();
+  assert.deepEqual([await state(page, 'Ben Moss'), await row(page, 'Ben Moss').locator('.who-looks').textContent()], ['Part month', 'Sam Staff']);
+  await box(page, 'Site check').check();
+  await row(page, 'Ben Moss').getByText('1 of 3 done').waitFor();
+
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await page.locator('dialog .row', { hasText: 'Starter' }).getByRole('button', { name: 'Change' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Starter Plus');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await row(page, 'Ben Moss').getByText('Starter, then Starter Plus from next month').waitFor();
+
+  const staff = await open('staff', 'month');
+  await row(staff, 'Ben Moss').waitFor();
+  assert.equal(await staff.getByRole('button', { name: 'Plans', exact: true }).count(), 0);
+  assert.deepEqual([...page.errors, ...staff.errors], []);
+});
+
+test('editing a client never loses their plan, even when the list of plans can\'t load', { skip }, async () => {
+  const page = await open('owner', 'client/late');
+  await page.route('**/api/plans', (route) => route.abort());
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('#field-plan_id option', { hasText: "Couldn't load the list" }).waitFor({ state: 'attached' });
+  await page.getByLabel('Phone').fill('555-0199');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('555-0199').waitFor();
+  const saved = (await api(page, 'GET', '/clients')).find((one) => one.id === 'late');
+  assert.deepEqual([saved.plan_id, saved.looked_after_by], ['plan-old', 'team-olive']);
+});
+
+test('on a phone everything fits, opens and ticks', { skip }, async () => {
+  const page = await open('staff', 'month', PHONE);
+  await row(page, 'Late Larry').tap();
+  await box(page, 'Blog 2').tap();
+  await row(page, 'Late Larry').getByText('2 of 4 done').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const size = await page.getByRole('button', { name: 'Remove Blog 3' }).boundingBox();
+  assert.ok(size.height >= 44, 'big enough for a thumb');
+  assert.deepEqual(page.errors, []);
+});

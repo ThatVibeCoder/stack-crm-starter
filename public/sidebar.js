@@ -27,7 +27,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     },
   }, !view && icon(name), el('span', {}, label), el('b', {}));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
-  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name]).map(([view, { label }]) => link(name, view, label)));
+  const group = (name) => el('div', { class: 'group' }, link(name, '', screens[name].label), Object.entries(VIEWS[name] ?? {}).map(([view, { label }]) => link(name, view, label)));
 
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
     [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
@@ -60,7 +60,7 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
+    el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'), group('month'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
@@ -112,9 +112,9 @@ export function markPlace(name, view, parent = name) {
 export async function refreshCounts() {
   const mine = ++asked;
   try {
-    const [leads, clients] = await Promise.all([get('/leads'), get('/clients')]);
+    const [leads, clients, months] = await Promise.all([get('/leads'), get('/clients'), get('/months')]);
     if (mine !== asked) return;
-    counts = { leads: leads.filter(inPlay).length, clients: clients.length };
+    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '' };
     for (const [name, rows] of Object.entries({ leads, clients })) {
       for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
     }
