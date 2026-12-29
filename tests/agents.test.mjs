@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { updateTeams } from '../scripts/teams.mjs';
+import { checkFlow, updateTeams } from '../scripts/teams.mjs';
 import { PHONE, base, open, skip, startApp, stopApp } from './browser.mjs';
 
 const folder = mkdtempSync(join(tmpdir(), 'teams-'));
@@ -35,20 +35,158 @@ test('it reads departments, teams, members and skills, and only their names and 
   assert.ok(existsSync(to.remembered));
 });
 
+const flow = () => ({
+  phases: [{ id: 'plan', label: 'Plan', color: 'sky' }, { id: 'do', label: 'Do' }],
+  nodes: [{ id: 'one', phase: 'plan', label: 'First', detail: 'Read me' }, { id: 'two', phase: 'do', label: 'Second', badge: 'you' }],
+  edges: [{ from: 'one', to: 'two', label: 'ready' }, { from: 'two', to: 'plan', dashed: true }],
+});
+
+test("a team's flow.json is used, and a wrong one gets a plain note and leaves the rest alone", () => {
+  const to = { remembered: join(folder, 'remembered-2'), shown: join(folder, 'shown-2.json') };
+  put('flows/care/desk/SKILL.md', '---\nname: desk\ndescription: Helps.\n---');
+  const shownWith = (text) => {
+    const said = [];
+    put('flows/care/desk/flow.json', text);
+    assert.equal(updateTeams(join(folder, 'flows'), { ...to, say: (note) => said.push(note) }), '1 department, 1 team, 0 members, 0 skills');
+    return { said, flow: JSON.parse(readFileSync(to.shown, 'utf8')).departments[0].teams[0].flow };
+  };
+  const extra = flow();
+  extra.source = '/private/place'; extra.nodes[0].link = 'https://private.example';
+  assert.deepEqual(shownWith(`\uFEFF${JSON.stringify(extra)}`), { said: [], flow: flow() }, 'only the parts the picture uses');
+  const wrong = [
+    [(f) => { f.phases = []; }, /"phases" with at least one/], [(f) => { f.nodes = {}; }, /"nodes" with at least one/], [(f) => { f.edges = 'x'; }, /list called "edges"/],
+    [(f) => { delete f.nodes[1].label; }, /"nodes" has no "label"/], [(f) => { f.nodes[0].sub = 7; }, /"sub" has to be words/], [(f) => { f.nodes[0] = null; }, /between \{ and \}/],
+    [(f) => { f.nodes[1].id = 'plan'; }, /"plan" is used twice/], [(f) => { f.nodes[1].phase = 'gone'; }, /"gone", which isn't in "phases"/],
+    [(f) => { f.edges[0].to = 'gone'; }, /"gone", which isn't the id/], [(f) => { f.edges[0].to = 'one'; }, /to itself/],
+  ];
+  for (const text of ['{ "phases": [', 'null', '[]', ...wrong.map(([spoil]) => { const one = flow(); spoil(one); return JSON.stringify(one); })]) {
+    const { said, flow: used } = shownWith(text);
+    assert.equal(used, undefined, text);
+    assert.equal(said.length, 1, text);
+    assert.match(said[0], /^care\/desk\/flow\.json wasn't used/);
+  }
+  for (const [spoil, says] of wrong) { const one = flow(); spoil(one); assert.throws(() => checkFlow(one), says); }
+  const doc = /```json\n([\s\S]*?)```/.exec(readFileSync(new URL('../docs/your-company-folder.md', import.meta.url), 'utf8'))[1];
+  assert.deepEqual(checkFlow(JSON.parse(doc)), JSON.parse(doc), 'the example in the guide works');
+});
+
 test('everyone on the team can see the teams, pick a department and open one, also on a phone', { skip }, async () => {
   for (const [who, size] of [['owner'], ['staff', PHONE]]) {
     const page = await open(who, 'agents', size);
     const { departments } = await page.evaluate(() => fetch('/agent-teams.json').then((answer) => answer.json()));
     const teams = departments.flatMap((one) => one.teams);
+    for (const team of teams) if (team.flow) assert.deepEqual(checkFlow(team.flow), team.flow, team.name);
     await page.getByRole('heading', { name: 'Agent teams' }).waitFor();
     assert.equal(await page.locator('.agent-team').count(), teams.length);
     const last = departments.at(-1);
     await page.getByRole('button', { name: `${last.name} ${last.teams.length}`, exact: true }).click();
     assert.equal(await page.locator('.agent-team').count(), last.teams.length);
-    await page.locator('.agent-team summary').first().click();
-    if (last.teams[0].members.length) await page.locator('.agent-team').first().getByRole('heading', { name: last.teams[0].members[0].name }).waitFor();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (const team of last.teams) {
+      await page.locator('.agent-team', { has: page.getByRole('heading', { name: team.name, exact: true }) }).click();
+      await page.getByRole('heading', { name: team.name, level: 1, exact: true }).waitFor();
+      await page.locator('.flow-box').first().waitFor();
+      await page.getByRole('tab', { name: 'Members and skills' }).click();
+      assert.equal(await page.locator('.flow').isVisible(), false);
+      for (const member of team.members.slice(0, 1)) {
+        await page.locator('.members summary', { hasText: member.name }).first().click();
+        if (member.about) await page.locator('.members').getByText(member.about, { exact: true }).first().waitFor();
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Agent teams', level: 1 }).waitFor();
+      await page.getByRole('button', { name: `${last.name} ${last.teams.length}`, exact: true }).click();
+    }
     assert.deepEqual(page.errors, []);
   }
   assert.notEqual((await fetch(`${base}/agent-teams.json`, { redirect: 'manual' })).status, 200, 'not without signing in');
+});
+
+// The rest uses its own made-up teams, so it still passes once an owner's teams are on the page.
+const SHOWN = { departments: [{ name: 'Care', teams: [
+  { name: 'Desk', command: '/desk', about: 'Helps.', skills: [], members: [], flow: { ...flow(), nodes: [...flow().nodes, { id: 'three', phase: 'do', label: '<b>Third</b>', detail: '<img src=x onerror=alert(1)>' }] } },
+  { name: 'Plain', command: '/plain', about: 'Only folders.', skills: [], members: [{ name: 'Greeter', about: 'Says hello.', skills: [{ name: 'say-hi', about: 'Says hi.' }] }, { name: 'New one', about: '', skills: [] }] },
+] }] };
+async function openTeam(id, size) {
+  const page = await open('owner', 'history', size);
+  await page.route('**/agent-teams.json', (route) => route.fulfill({ json: SHOWN }));
+  await page.goto(`${base}/#agents/${id}`);
+  await page.locator('.flow-box').first().waitFor();
+  return page;
+}
+const place = (page) => page.locator('.flow-stage').evaluate((one) => { const { e, f, a } = new DOMMatrix(getComputedStyle(one).transform); return { x: Math.round(e), y: Math.round(f), zoom: a }; });
+const inSight = async (page, step) => {
+  const [box, all] = [await step.boundingBox(), await page.locator('.flow-canvas').boundingBox()];
+  return box.x >= all.x - 1 && box.y >= all.y - 1 && box.x + box.width <= all.x + all.width + 1 && box.y + box.height <= all.y + all.height + 1;
+};
+
+test('the picture shows the phases, steps and arrows, and a step opens by mouse and by keyboard', { skip }, async () => {
+  const page = await openTeam('care-desk');
+  assert.deepEqual(await page.locator('.flow-box .flow-head strong').allTextContents(), ['Plan', 'Do']);
+  assert.equal(await page.locator('.flow-line').count(), 2);
+  assert.equal(await page.locator('.flow-line.dashed').count(), 1);
+  const [first, third] = [page.getByRole('button', { name: 'First' }), page.getByRole('button', { name: '<b>Third</b>' })];
+  await first.click();
+  await page.locator('.flow-panel').getByText('Read me').waitFor();
+  await page.locator('.flow-panel').getByText('Next: Second (ready)').waitFor();
+  await third.click();
+  await page.locator('.flow-panel').getByText('<img src=x onerror=alert(1)>').waitFor();
+  assert.equal(await page.locator('.flow img, .flow b').count(), 0, 'text stays text');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.flow-panel').isVisible(), false);
+  assert.ok(await third.evaluate((one) => one === document.activeElement), 'the keyboard is back on the step');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await page.locator('.flow-panel').getByRole('heading', { name: 'Second' }).waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('it can be dragged, zoomed and fitted, and a drag is not a press', { skip }, async () => {
+  const page = await openTeam('care-desk');
+  const was = await place(page);
+  const box = await page.getByRole('button', { name: 'First' }).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 50, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await place(page), { ...was, x: was.x + 40, y: was.y + 30 });
+  assert.equal(await page.locator('.flow-panel').isVisible(), false, 'it only moved');
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  assert.ok((await place(page)).zoom > was.zoom);
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await page.getByRole('button', { name: 'Show all of it' }).click();
+  assert.deepEqual(await place(page), was);
+  await page.locator('.flow-canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal((await place(page)).x, was.x - 60);
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Tab');
+  assert.ok(await inSight(page, page.getByRole('button', { name: 'First' })), 'the keyboard brings a step back into sight');
+  assert.deepEqual(page.errors, []);
+});
+
+test('with no flow.json it is drawn from the folders, and says so', { skip }, async () => {
+  const page = await openTeam('care-plain');
+  await page.getByText("Drawn from this team's folders").waitFor();
+  assert.deepEqual(await page.locator('.flow-box .flow-head strong').allTextContents(), ['Front door', 'Greeter', 'New one']);
+  assert.deepEqual(await page.locator('.flow-step strong').allTextContents(), ['/plain', 'say-hi']);
+  await page.getByRole('button', { name: 'Greeter 1 skill' }).click();
+  await page.locator('.flow-panel').getByText('Says hello.').waitFor();
+  await page.goto(`${base}/#agents/gone`);
+  await page.getByRole('heading', { name: "This team isn't here" }).waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a phone, in the dark, the words can be read and a step is not hidden by its panel', { skip }, async () => {
+  const page = await openTeam('care-desk', { ...PHONE, colorScheme: 'dark' });
+  const step = page.getByRole('button', { name: '<b>Third</b>' });
+  await step.tap();
+  await page.locator('.flow-panel').waitFor();
+  const [box, panel] = [await step.boundingBox(), await page.locator('.flow-panel').boundingBox()];
+  assert.ok(box.y + box.height <= panel.y && await inSight(page, step));
+  assert.ok((await place(page)).zoom >= 0.8);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const light = (color) => color.match(/[\d.]+/g).slice(0, 3).reduce((sum, one) => sum + Number(one), 0);
+  const look = await page.locator('.flow-panel').evaluate((one) => [getComputedStyle(one).color, getComputedStyle(one).backgroundColor]);
+  assert.ok(light(look[0]) > 600 && light(look[1]) < 200, look.join(' on '));
+  assert.deepEqual(page.errors, []);
 });

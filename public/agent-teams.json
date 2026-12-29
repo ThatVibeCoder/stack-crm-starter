@@ -4,7 +4,34 @@
   { "name": "Marketing", "teams": [
    { "name": "Content Team", "command": "/content-team", "about": "Plans, writes and checks what goes out each week. Nothing is posted until a person says yes.", "skills": [], "members": [
     { "name": "Writer", "about": "Turns one idea into a draft in the business's own voice.", "skills": [{ "name": "write-post", "about": "Writes one post from an idea or a note." }, { "name": "write-newsletter", "about": "Writes this week's newsletter." }] },
-    { "name": "Reviewer", "about": "Reads every draft fresh and says what to fix.", "skills": [{ "name": "check-draft", "about": "Checks facts, voice and links." }] } ] } ] },
+    { "name": "Reviewer", "about": "Reads every draft fresh and says what to fix.", "skills": [{ "name": "check-draft", "about": "Checks facts, voice and links." }] } ], "flow": {
+     "phases": [
+      {"id": "plan", "label": "Plan", "color": "blue"},
+      {"id": "write", "label": "Write", "color": "amber"},
+      {"id": "check", "label": "Check", "color": "pink"},
+      {"id": "post", "label": "Send out", "color": "green"}
+     ],
+     "nodes": [
+      {"id": "ask", "phase": "plan", "label": "You type /content-team", "sub": "The one way in", "icon": "terminal", "detail": "Say what you want this week, or nothing at all. The team looks at your notes and starts from there."},
+      {"id": "pick", "phase": "plan", "label": "Pick the ideas", "sub": "From your own notes", "icon": "sparkle", "detail": "Picks the ideas worth writing up this week, one point each, and says why it picked them."},
+      {"id": "post-draft", "phase": "write", "label": "Write the posts", "sub": "Writer", "icon": "form", "detail": "The Writer turns each idea into one post in the business's own voice, with write-post."},
+      {"id": "news-draft", "phase": "write", "label": "Write the newsletter", "sub": "Writer", "icon": "mail", "detail": "The Writer puts the week's best idea into the newsletter, with write-newsletter."},
+      {"id": "fresh", "phase": "check", "label": "Read it fresh", "sub": "Reviewer", "icon": "shield", "detail": "The Reviewer didn't write any of it. It checks facts, voice and links with check-draft, and sends back what needs fixing."},
+      {"id": "yes", "phase": "check", "label": "You say yes", "sub": "Or say what to change", "icon": "user", "badge": "you", "detail": "Nothing goes out until a person says yes to that exact draft."},
+      {"id": "out", "phase": "post", "label": "Goes out", "sub": "Only what you approved", "icon": "send", "detail": "You post or send what you approved."},
+      {"id": "learn", "phase": "post", "label": "Note what worked", "sub": "For next week", "icon": "trend", "detail": "Writes down which ones people answered, so next week starts from there."}
+     ],
+     "edges": [
+      {"from": "ask", "to": "pick"},
+      {"from": "pick", "to": "post-draft"},
+      {"from": "post-draft", "to": "news-draft"},
+      {"from": "news-draft", "to": "fresh"},
+      {"from": "fresh", "to": "yes", "label": "ready"},
+      {"from": "fresh", "to": "write", "label": "fix"},
+      {"from": "yes", "to": "out", "label": "approved"},
+      {"from": "out", "to": "learn"},
+      {"from": "learn", "to": "pick", "label": "next week", "dashed": true}
+     ] } } ] },
   { "name": "Sales", "teams": [
    { "name": "Sales Team", "command": "/sales-team", "about": "Keeps every lead moving, from the first reply to the signed proposal.", "skills": [], "members": [
     { "name": "Follow-up Writer", "about": "Drafts the next message for a lead who has gone quiet.", "skills": [{ "name": "follow-up", "about": "Writes one follow-up to send." }] },

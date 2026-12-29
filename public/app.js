@@ -65,7 +65,7 @@ async function start() {
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (readAddress(SCREENS).name === 'client' && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['client', 'agents'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });

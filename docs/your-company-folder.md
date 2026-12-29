@@ -20,7 +20,35 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 ```
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run `npm run teams -- ` and the path to the folder
-that holds the departments. It expects `department/team/member/skills/skill/SKILL.md`, and reads only names and descriptions. Everyone who can sign in sees them, so look through
+that holds the departments. It expects `department/team/member/skills/skill/SKILL.md`, and shows only names, descriptions and each team's `flow.json`. Everyone who can sign in sees them, so look through
 them first. After that, `npm start` keeps the page current on this computer, and the online copy catches up at the next publish.
+
+**Show how a team works.** Without a `flow.json`, the page draws a team from its folders: where it starts, its members and their skills. To show the
+work itself, put a `flow.json` in the team's folder, next to its `SKILL.md`, then run `npm run teams` again. **For the agent:** read that team's own
+files first and draw only steps that are really in them. No made-up steps or numbers, no client names and nothing private.
+
+```json
+{
+  "phases": [
+    { "id": "write", "label": "Write", "color": "amber" },
+    { "id": "check", "label": "Check", "color": "pink" }
+  ],
+  "nodes": [
+    { "id": "draft", "phase": "write", "label": "Write the draft", "sub": "Writer", "icon": "form", "detail": "What you read when you press the step." },
+    { "id": "review", "phase": "check", "label": "Read it fresh", "sub": "Reviewer", "icon": "shield" },
+    { "id": "yes", "phase": "check", "label": "You say yes", "icon": "user", "badge": "you" }
+  ],
+  "edges": [
+    { "from": "draft", "to": "review" },
+    { "from": "review", "to": "yes", "label": "ready" },
+    { "from": "review", "to": "draft", "label": "fix", "dashed": true }
+  ]
+}
+```
+
+- `phases` are the boxes, in order. `nodes` are the steps, in order inside their phase. `edges` are the arrows, from a step or phase to another. Every id is different.
+- `sub`, `icon`, `badge`, `detail`, `color`, `label` on an arrow, and `dashed` can be left out. Use `dashed` for a way back, or one that isn't always taken.
+- Colors: blue, purple, amber, pink, teal, green, red, gray. Icons: terminal, user, sparkle, clock, mail, search, form, check, send, log, trend, shield, route.
+- If something in the file is wrong, `npm run teams` says what, and that team is drawn from its folders until it's fixed.
 
 **Check it worked:** open a new chat in the company folder and ask "How do you change our CRM?" It should name both lines without being told.
