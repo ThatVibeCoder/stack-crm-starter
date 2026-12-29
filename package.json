@@ -4,18 +4,31 @@
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "start": "node scripts/start.mjs",
     "test": "node scripts/test.mjs",
+    "test:server": "node scripts/test-server.mjs",
     "restore-check": "node scripts/restore-check.mjs",
     "practice:db": "node scripts/online.mjs practice db",
     "practice:owner": "node scripts/online.mjs practice owner",
+    "practice:load": "node scripts/online.mjs practice load",
     "practice:deploy": "node scripts/online.mjs practice deploy",
     "real:db": "node scripts/online.mjs real db",
     "real:owner": "node scripts/online.mjs real owner",
+    "real:load": "node scripts/online.mjs real load",
     "real:deploy": "node scripts/online.mjs real deploy"
   },
-  "dependencies": { "jose": "6.3.1" },
-  "devDependencies": { "miniflare": "5.20261207.0", "playwright-core": "1.66.1", "wrangler": "4.172.0" }
+  "dependencies": {
+    "jose": "6.3.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "miniflare": "5.20261207.0",
+    "playwright-core": "1.66.1",
+    "wrangler": "4.172.0"
+  }
 }

@@ -56,8 +56,8 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
-      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account}. ${copy}` : me.account }, letter(me.account)),
-      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account), copy && el('span', { class: 'copy' }, copy)), fold),
+      el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account.name}. ${copy}` : me.account.name }, letter(me.account.name)),
+      el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
     el('nav', { 'aria-label': 'Main' }, group('leads'), group('clients'),
@@ -65,11 +65,11 @@ export function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     el('div', { class: 'person' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: me.name }, letter(me.name)),
       el('span', { class: 'names' }, el('strong', {}, me.name), el('span', {}, me.role === 'owner' ? 'Owner' : 'Staff')),
-      el('a', { class: 'out', href: me.copy === 'local' ? '/made-up-login' : '/cdn-cgi/access/logout', 'aria-label': me.copy === 'local' ? 'Switch person' : 'Sign out', title: me.copy === 'local' ? 'Switch person' : 'Sign out' }, icon('out'))));
+      el('a', { class: 'out', href: me.sign_out, 'aria-label': me.copy === 'local' ? 'Switch person' : 'Sign out', title: me.copy === 'local' ? 'Switch person' : 'Sign out' }, icon('out'))));
 
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
-    el('span', { class: 'names' }, el('strong', {}, me.account), copy && el('span', { class: 'copy' }, copy)),
+    el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)),
     el('button', { type: 'button', 'aria-label': 'Find anyone', onclick: onFind }, icon('find')));
 
   // A narrow window starts folded, so the board gets the room. After that it is their choice.

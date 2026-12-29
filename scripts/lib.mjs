@@ -1,49 +1,21 @@
 // Shared by the scripts and the tests.
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { Refusal } from '../src/refusal.js';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const WRANGLER = `${ROOT}node_modules/wrangler/bin/wrangler.js`;
+export const CLI = `${ROOT}node_modules/wrangler/wrangler-dist/cli.js`; // what WRANGLER starts. npm start runs it directly, to be able to stop it.
 
 // A setting left in the terminal must never decide which copy a command touches.
 export function cleanEnv(extra = {}) {
   const { CLOUDFLARE_ENV: _, ...env } = process.env;
-  return { ...env, WRANGLER_SEND_METRICS: 'false', ...extra };
-}
-
-export function wrangler(args, options = {}) {
-  const result = spawnSync(process.execPath, [WRANGLER, ...args], { cwd: ROOT, env: cleanEnv(), encoding: 'utf8', ...options });
-  if (result.status !== 0) throw new CloudflareError(`${result.stdout ?? ''}\n${result.stderr ?? ''}\n${result.error?.message ?? ''}`);
-  return result.stdout;
+  return { ...env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', ...extra };
 }
 
 // wrangler.jsonc is JSON with whole-line // comments.
 export const readConfig = () => JSON.parse(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-
-export const migrationFiles = () => readdirSync(`${ROOT}migrations`).filter((name) => name.endsWith('.sql')).sort();
-
-// Splits a SQL file into statements. A ; inside quotes or a comment doesn't count.
-export function statements(sql) {
-  const out = [];
-  let current = '';
-  for (const [piece] of sql.matchAll(/--[^\n]*|'(?:[^']|'')*'|;|[^;'-]+|-/g)) {
-    if (piece.startsWith('--')) continue;
-    if (piece === ';') { if (current.trim()) out.push(current.trim()); current = ''; } else current += piece;
-  }
-  if (current.trim()) out.push(current.trim());
-  return out;
-}
-
-export async function loadSql(db, sql) {
-  const list = statements(sql).map((statement) => db.prepare(statement));
-  for (let i = 0; i < list.length; i += 200) await db.batch(list.slice(i, i + 200));
-}
-
-export async function loadMigrations(db) {
-  for (const name of migrationFiles()) await loadSql(db, readFileSync(`${ROOT}migrations/${name}`, 'utf8'));
-}
 
 // Every way two lists of rows differ, row by row and field by field. Names the field, never its contents.
 export function differences(expected, actual) {
@@ -73,18 +45,35 @@ export function plainWords(raw) {
     const link = /https:\/\/dash\.cloudflare\.com\/\S*workers\/onboarding/.exec(output)?.[0] ?? 'https://dash.cloudflare.com/?to=/:account/workers-and-pages';
     return `Your Cloudflare account doesn't have a workers.dev name yet, so there is no address to publish to.\nOpen ${link} and choose one (SETUP.md, step 3), then run the same command again.`;
   }
-  if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'This computer isn\'t connected to Cloudflare. Run: npx wrangler login\nThen run the same command again.';
+  if (/not logged in|not authenticated|wrangler login|CLOUDFLARE_API_TOKEN|Authentication error/i.test(output)) return 'Cloudflare didn\'t accept the sign-in. Run the same command again, and allow it when the browser page opens.';
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(output)) return 'Couldn\'t reach Cloudflare. Check your internet, then run the same command again.';
-  if (/could ?n[o']t find (a )?D1|database .*not found|\b7404\b/i.test(output)) return 'Cloudflare can\'t find that database. Check that the database_id in wrangler.jsonc is the one Cloudflare gave you, and that you are in the right account: npx wrangler whoami';
   const line = output.split('\n').map((text) => text.trim()).find((text) => /\bERROR\b/.test(text));
   return `Cloudflare's tool could not finish.${line ? ` It said: ${line.replace(/^.*?ERROR\]?\s*/, '')}` : ''}`;
 }
 
 // For the last line of defence in a script: say it plainly, and keep the full text for Claude to read.
+// A database address holds the password, so it must never be printed or kept in a file.
+// Other tools' errors can name just a piece of it, so a script that has an address says so with neverShow().
+const pieces = new Set();
+export function neverShow(address) {
+  let url;
+  try { url = new URL(address); } catch { return; }
+  for (const piece of [url.password, url.hostname, url.username, url.pathname.slice(1)]) {
+    let plain = piece;
+    try { plain = decodeURIComponent(piece); } catch { /* a stray % sign: hide it as it is */ }
+    for (const text of [piece, plain]) if (text && !['postgres', 'localhost', '127.0.0.1'].includes(text)) pieces.add(text);
+  }
+}
+export function hideAddresses(text) {
+  let safe = String(text).replace(/postgres(ql)?:\/\/[^\s'"`]+/gi, '(database address hidden)');
+  for (const piece of [...pieces].sort((a, b) => b.length - a.length)) safe = safe.replaceAll(piece, '(hidden)');
+  return safe;
+}
+
 export function stopPlainly(error) {
   mkdirSync(`${ROOT}.tmp`, { recursive: true });
-  writeFileSync(`${ROOT}.tmp/last-error.txt`, `${error.stack ?? error}\n\n${error.output ?? ''}`);
-  console.error(`\nStopped: ${error instanceof CloudflareError ? error.message : `Something unexpected went wrong. ${error.message}`}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
+  writeFileSync(`${ROOT}.tmp/last-error.txt`, hideAddresses(`${error.stack ?? error}\n\n${error.output ?? ''}`));
+  console.error(`\nStopped: ${hideAddresses(error instanceof CloudflareError || error instanceof Refusal ? error.message : `Something unexpected went wrong. ${error.message}`)}\nThe full details are in .tmp/last-error.txt. Claude can read that file.`);
   process.exit(1);
 }
 

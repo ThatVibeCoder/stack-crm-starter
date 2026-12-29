@@ -38,7 +38,8 @@ export function heading(title, about, ...actions) {
 
 // Gets the latest for whichever screen is open now. A form can outlive the screen it was opened from:
 // pressing Back leaves it open, and the save must then show on the screen they landed on. app.js fills this in.
-export const current = { refresh: async () => {} };
+// `refreshLate` is for when nobody asked for it just now, such as when a slow save ends.
+export const current = { refresh: async () => {}, refreshLate: async () => {} };
 
 // After a save, the screen catches up. If only that part fails, say the save worked, so nobody saves it twice.
 export async function catchUpAfterSave(run) {
@@ -47,17 +48,29 @@ export async function catchUpAfterSave(run) {
 
 // Waits until nothing is being pressed. Redrawing a button halfway through a click loses the click.
 let pressing = false;
+let presses = 0;
 let waiting = [];
 let soon;
 function release() {
   clearTimeout(soon);
   soon = setTimeout(() => { pressing = false; waiting.forEach((go) => go()); waiting = []; }, 60); // the click itself comes just after
 }
-addEventListener('pointerdown', () => { clearTimeout(soon); pressing = true; }, true); // a second press must not be ended by the first one's timer
+addEventListener('pointerdown', () => { clearTimeout(soon); pressing = true; presses++; }, true); // a second press must not be ended by the first one's timer
 addEventListener('pointerup', release, true);
 addEventListener('pointercancel', release, true);
 addEventListener('pointermove', (event) => { if (pressing && event.pointerType === 'mouse' && !event.buttons) release(); }, true); // let go outside the window
-export const handsOff = () => (pressing ? new Promise((go) => { waiting.push(go); }) : Promise.resolve());
+addEventListener('blur', () => { if (pressing) release(); });
+// Now and then a browser never says the button was let go. Ten seconds is longer than any click.
+export function handsOff() {
+  if (!pressing) return Promise.resolve();
+  const press = presses;
+  return new Promise((go) => { waiting.push(go); setTimeout(() => { if (press === presses) pressing = false; go(); }, 10_000); });
+}
+
+// When the button someone pressed is gone, the keyboard goes to the screen, not to nowhere.
+export function keepKeyboard() {
+  if (document.activeElement === document.body) document.getElementById('main').focus({ preventScroll: true });
+}
 
 // Redraws part of a screen and puts the keyboard back on the same person or button.
 export function keepFocus(box, redraw) {
@@ -112,6 +125,6 @@ export function ask(title, text, yes, run, { no = 'Cancel', look = 'danger' } = 
   // If they closed this and opened something else while it was saving, leave that alone.
   const close = () => { if (box.isConnected) closeDialog(); };
   const box = el('div', {}, el('p', {}, text),
-    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(close); close(); }, look)));
+    el('div', { class: 'form-end' }, el('span', { class: 'push' }), button(no, closeDialog), button(yes, async () => { await run(close); close(); keepKeyboard(); }, look)));
   openDialog(title, box);
 }

@@ -158,13 +158,13 @@ async function holdNextList(page, table) {
 
 test('a list asked for before a drag cannot put the card back when it arrives late', { skip }, async () => {
   const page = await open('owner');
-  const lead = await api(page, 'POST', '/leads', { name: 'Late Answer', stage: 'Lost' });
+  const lead = await api(page, 'POST', '/leads', { name: 'Late Answer', stage_id: 'stage-lost' });
   await page.reload();
   const card = page.locator('.card', { hasText: 'Late Answer' });
-  const inProposal = page.locator('.column[data-stage="Proposal"] .card', { hasText: 'Late Answer' });
+  const inProposal = page.locator('.column[aria-label="Proposal"] .card', { hasText: 'Late Answer' });
   await card.scrollIntoViewIfNeeded();
   const from = await card.boundingBox();
-  const to = await page.locator('.column[data-stage="Proposal"]').boundingBox();
+  const to = await page.locator('.column[aria-label="Proposal"]').boundingBox();
   const held = await holdNextList(page, 'leads');
   await page.mouse.move(from.x + 40, from.y + 20);
   await page.mouse.down();
@@ -175,7 +175,7 @@ test('a list asked for before a drag cannot put the card back when it arrives la
   await inProposal.waitFor();
   await held.letGo();
   assert.equal(await inProposal.count(), 1, 'the card jumped back');
-  assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).stage, 'Proposal');
+  assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).stage_id, 'stage-proposal');
 });
 
 test('a list asked for before a save cannot bring the old details back', { skip }, async () => {

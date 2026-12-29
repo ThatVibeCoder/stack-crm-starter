@@ -14,7 +14,7 @@ test('shortcuts: the counts match the lists, and late, soon and closed land in t
   for (const lead of await api(page, 'GET', '/leads')) await api(page, 'PATCH', `/leads/${lead.id}`, { version: lead.version, changes: { next_step: 'Later', next_step_date: day(90) } });
   for (const [name, extra] of Object.entries({
     'Late Lead': { next_step_date: day(-3) }, 'Week Lead': { next_step_date: day(7) }, 'Eight Lead': { next_step_date: day(8) },
-    'Blank Lead': {}, 'Words Lead': { next_step: 'Call' }, 'Lost Lead': { stage: 'Lost', next_step_date: day(1) },
+    'Blank Lead': {}, 'Words Lead': { next_step: 'Call' }, 'Lost Lead': { stage_id: 'stage-lost', next_step_date: day(1) },
   })) await api(page, 'POST', '/leads', { name, ...extra });
   await page.reload();
   await count(page, 'leads/due', 2);
@@ -51,8 +51,8 @@ test('client shortcuts, the status box and the address stay in step', { skip }, 
 
 test('drag inside a shortcut: a click-sized drop changes nothing, and a closed lead says where it went', { skip }, async () => {
   const page = await open('owner');
-  const lead = await api(page, 'POST', '/leads', { name: 'Drag Me', stage: 'Proposal', next_step_date: day(2) });
-  await api(page, 'POST', '/leads', { name: 'Hidden After', stage: 'Proposal', next_step_date: day(50) });
+  const lead = await api(page, 'POST', '/leads', { name: 'Drag Me', stage_id: 'stage-proposal', next_step_date: day(2) });
+  await api(page, 'POST', '/leads', { name: 'Hidden After', stage_id: 'stage-proposal', next_step_date: day(50) });
   await page.goto(`${base}/#leads/due`);
   const card = page.locator('.card', { hasText: 'Drag Me' });
   await card.waitFor();
@@ -63,7 +63,7 @@ test('drag inside a shortcut: a click-sized drop changes nothing, and a closed l
   await page.mouse.up();
   await page.waitForTimeout(400);
   assert.equal((await api(page, 'GET', '/leads')).find((l) => l.id === lead.id).position, lead.position);
-  const lost = await page.locator('.column[data-stage="Lost"]').boundingBox();
+  const lost = await page.locator('.column[aria-label="Lost"]').boundingBox();
   await page.mouse.move(box.x + 40, box.y + 20);
   await page.mouse.down();
   await page.mouse.move(lost.x + lost.width / 2, lost.y + 200, { steps: 8 });
@@ -187,7 +187,7 @@ test('on a phone, focus always lands somewhere you can see', { skip }, async () 
 
 test('letting go of a card over the menu puts it back', { skip }, async () => {
   const page = await open('owner');
-  const lead = await api(page, 'POST', '/leads', { name: 'Put Me Back', stage: 'Lost' });
+  const lead = await api(page, 'POST', '/leads', { name: 'Put Me Back', stage_id: 'stage-lost' });
   await page.reload();
   const card = page.locator('.card', { hasText: 'Put Me Back' });
   await card.scrollIntoViewIfNeeded();
@@ -200,7 +200,7 @@ test('letting go of a card over the menu puts it back', { skip }, async () => {
   await page.mouse.up();
   await page.waitForTimeout(300);
   const now = (await api(page, 'GET', '/leads')).find((l) => l.id === lead.id);
-  assert.deepEqual([now.stage, now.version], ['Lost', lead.version]);
+  assert.deepEqual([now.stage_id, now.version], ['stage-lost', lead.version]);
   assert.equal(new URL(page.url()).hash, '#leads');
 });
 

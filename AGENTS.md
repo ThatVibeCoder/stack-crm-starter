@@ -14,7 +14,10 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Where things are
 - `src/` is the server, `public/` is the screens, `tests/` are the checks. No build step.
-- `src/data.js` is the only file that touches the database. It fills in the account from the login.
+- `src/data.js` is the only file that reads or saves data. It fills in the account from the login.
+  Every save goes through its `write()`, which takes the lock first.
+- A stage has a kind: open, won or lost. Code asks about the kind, never the name.
+- `src/db.js` is the connection to Postgres (one setting, `DATABASE_URL`). `src/login.js` is the login. Each is the only one.
 - `npm start` runs it here with made-up people. `npm test` checks everything. In a new folder, run `npm ci` first.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
   and check the words are still easy to read.
@@ -23,6 +26,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 
 ## Words the owner uses
 - "Save": commit to main, and push if there is a GitHub repo. It never changes the live app.
+  No git here? Say so, and offer to set it up.
   Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
   pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
 - "Put it live": not ready yet, so say so. Later, this runs the go-live skill.
@@ -37,15 +41,17 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - Data shown to someone not signed in, or any way around `src/login.js`.
 - An account id, role or email taken from the browser. New tables get `account_id`, and
   `client_id` if a client might see that data one day. `STAFF_ONLY` in `src/fields.js` never reaches one.
-- You running anything on the real copy, or using Cloudflare's `cf` tool here: it goes straight
-  to the online copy. Give the owner the command and wait.
+- You running anything on the real copy, or asking for its database address. `real:*` commands refuse to run inside Claude Code
+  or Codex. Give the owner the command, for their own Terminal window, and wait. Never work around that.
+- Signing this computer in to Cloudflare (`wrangler login`), or using its `cf` tool. Publishing signs itself in and out.
 - Real people in tests, GitHub or a chat, except the team's first names in BUSINESS.md. Passwords, card numbers or keys in any file.
 - A login change, database change, new package or new cost without the owner's yes.
 - Clients signing in here. That is a separate project.
 
 ## Before you say it's done
 - Add a test for what you changed, run `npm test`, and try it on screen, at phone size too.
-- Database changes are a new numbered file in `migrations/`, yours from 9001. They add. They never remove or rename.
+- Database changes are a new numbered file in `migrations/`, yours from 9001, in plain Postgres that any company runs. They add. They
+  never remove or rename. A new table gets ENABLE ROW LEVEL SECURITY.
 - Have someone who didn't make the change check it: the `checker` agent in Claude Code. In Codex, a new session told
   "Read .claude/agents/checker.md and do what it says". A color or a word only needs the tests and a look.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.

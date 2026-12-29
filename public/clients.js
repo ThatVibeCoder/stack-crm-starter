@@ -16,9 +16,10 @@ export const lastList = () => ({ href: address('clients', shortcut), label: VIEW
 
 export async function clientsScreen(container, person, view) {
   main = container; me = person; shortcut = view;
-  const latest = await get('/clients');
+  const mine = ++asked;
+  const latest = await getFresh('/clients');
   if (main !== container || shortcut !== view) return; // they moved on while this was loading
-  clients = latest;
+  if (mine > newest) { newest = mine; clients = latest; }
   list = el('div', { class: 'list' });
   main.replaceChildren(
     top(),

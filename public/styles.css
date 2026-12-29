@@ -2,7 +2,8 @@
   color-scheme: light;
   --page: #f3f5f8; --card: #fff; --line: #dce2ea; --ink: #1c2536; --quiet: #566176;
   --main: #2f4a8a; --main-dark: #243a6e; --bad: #a8322d; --bad-pale: #fcf0ef;
-  --new: #6b7fae; --talking: #3d7ea6; --proposal: #a8752a; --won: #3f7d52; --lost: #8b93a1;
+  /* The colors a stage can have. The server keeps the name, this is what it looks like. */
+  --blue: #6b7fae; --teal: #3d7ea6; --green: #3f7d52; --amber: #a8752a; --red: #b0504a; --purple: #7d64ab; --pink: #b05c88; --gray: #8b93a1;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -102,13 +103,14 @@ main { padding: 28px; }
 .actions select { width: auto; }
 .show-all { padding: 8px; }
 
-.board { display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 12px; align-items: stretch; min-height: calc(100vh - 134px); }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; align-items: stretch; min-height: calc(100vh - 134px); }
 .column { display: flex; flex-direction: column; background: #e9edf3; border-radius: 12px; padding: 12px 10px; }
 .column.over { background: #dfe6f2; }
 .column h2 { display: flex; align-items: center; gap: 8px; padding: 0 4px 10px; }
-.column h2::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+.column h2 strong { min-width: 0; overflow-wrap: anywhere; }
+.column h2::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
 .column h2 span { color: var(--quiet); font-weight: 400; }
-.new { --dot: var(--new); } .talking { --dot: var(--talking); } .proposal { --dot: var(--proposal); } .won { --dot: var(--won); } .lost { --dot: var(--lost); }
+.blue { --dot: var(--blue); } .teal { --dot: var(--teal); } .green { --dot: var(--green); } .amber { --dot: var(--amber); } .red { --dot: var(--red); } .purple { --dot: var(--purple); } .pink { --dot: var(--pink); } .gray { --dot: var(--gray); }
 .cards { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .cards .empty { padding: 6px 4px; font-size: 14px; }
 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 10px; cursor: grab; user-select: none; -webkit-user-select: none; }
@@ -136,7 +138,7 @@ a.row:focus-visible { outline-offset: -3px; }
 .row.off .who { opacity: .55; }
 .who { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .who span, .service, .renews { color: var(--quiet); font-size: 14px; }
-.status { font-size: 14px; } .status.active { color: var(--won); } .status.paused { color: #8a5d18; } .status.past { color: var(--quiet); }
+.status { font-size: 14px; } .status.active { color: var(--green); } .status.paused { color: #8a5d18; } .status.past { color: var(--quiet); }
 
 dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 0; border: 0; border-radius: 14px; color: inherit; box-shadow: 0 24px 70px rgb(28 37 54 / .3); }
 dialog::backdrop { background: rgb(28 37 54 / .4); }
@@ -211,7 +213,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #top :focus-visible { outline-color: #fff; outline-offset: -4px; }
   input, select, textarea { font-size: 16px; }
   main { padding: 20px 16px; }
-  .board { grid-template-columns: repeat(5, 76vw); margin: 0 -16px; padding: 0 16px 12px; min-height: calc(100dvh - 170px); }
+  .board { grid-auto-columns: 76vw; margin: 0 -16px; padding: 0 16px 12px; min-height: calc(100dvh - 170px); }
   .grip { width: 48px; height: 52px; padding: 17px 18px 23px; }
   .card .open { padding-right: 46px; }
   .filters { grid-template-columns: 1fr 164px; }

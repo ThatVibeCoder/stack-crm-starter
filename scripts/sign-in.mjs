@@ -1,0 +1,95 @@
+// Cloudflare's sign-in, for one publish only.
+//
+// It lives in its own new folder, and is cancelled at Cloudflare and deleted when the script ends. So nothing it leaves on
+// this computer can publish, and the person's own Cloudflare sign-in, for their other projects, is never read or changed.
+// Killed outright, it can't clean up. The next online command does it then.
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CloudflareError, ROOT, WRANGLER, cleanEnv } from './lib.mjs';
+import { openDoor, stillRunning } from './one-at-a-time.mjs';
+
+const PREFIX = 'client-board-sign-in-';
+const OWN_FOLDER = new URL('own-folder.mjs', import.meta.url).href;
+let folder;
+let account;
+
+function run(args, options = {}, home = folder) {
+  const { CLOUDFLARE_AUTH_PROFILE: _, ...env } = cleanEnv({
+    CLIENT_BOARD_SIGN_IN: home,
+    CLOUDFLARE_AUTH_USE_KEYRING: 'false', // the computer's keychain has one place for this, and it's the person's own
+    ...(account && { CLOUDFLARE_ACCOUNT_ID: account }),
+  });
+  return spawnSync(process.execPath, ['--import', OWN_FOLDER, WRANGLER, ...args], { cwd: ROOT, env, encoding: 'utf8', ...options });
+}
+
+// Runs one of Cloudflare's commands with this sign-in, and gives back what it printed.
+export function cloudflare(args, options) {
+  if (!folder) throw new Error('Sign in first.');
+  const result = run(args, options);
+  if (result.status !== 0) throw new CloudflareError(`${result.stdout ?? ''}\n${result.stderr ?? ''}\n${result.error?.message ?? ''}`);
+  return result.stdout;
+}
+
+// Cancels a sign-in and deletes its folder, and says only what really happened.
+function cancel(home) {
+  const signedIn = existsSync(join(home, '.wrangler', 'config', 'default.toml'));
+  const told = signedIn && run(['logout'], { timeout: 30_000 }, home).status === 0; // it fails if Cloudflare can't be reached
+  try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); } catch { /* checked below */ }
+  if (existsSync(home)) {
+    console.error(`\nIMPORTANT: this publish's Cloudflare sign-in could not be deleted, and it may still work. Delete this folder yourself: ${home}`);
+    process.exitCode = 1;
+  } else if (told) console.log('The Cloudflare sign-in for this publish was deleted from this computer, and Cloudflare was told to cancel it.');
+  else if (signedIn) {
+    console.log(`The Cloudflare sign-in for this publish was deleted from this computer, but Cloudflare could NOT be told to cancel it.
+To cancel it there too, remove Wrangler from this list: https://dash.cloudflare.com/profile/access-management/authorization`);
+  }
+}
+
+export function signOut() {
+  if (!folder) return;
+  const home = folder;
+  folder = undefined;
+  cancel(home);
+}
+process.on('exit', signOut);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
+
+// Left by a publish that was killed outright. The folder's name says how to ask if that publish is still going.
+export async function clearOldSignIns() {
+  for (const name of readdirSync(tmpdir()).filter((one) => one.startsWith(PREFIX))) {
+    const home = join(tmpdir(), name);
+    if (process.getuid && lstatSync(home, { throwIfNoEntry: false })?.uid !== process.getuid()) continue; // someone else's
+    if (await stillRunning(name.slice(PREFIX.length))) continue;
+    console.log('An earlier publish was cut off before it could clean up. Doing that now.');
+    cancel(home);
+  }
+}
+
+// `choose` is asked only when the person has more than one Cloudflare account. Gives back a problem in plain words, or nothing.
+export async function signIn(choose) {
+  const { note } = await openDoor(); // open until this script ends
+  const home = join(tmpdir(), `${PREFIX}${note}`);
+  mkdirSync(home, { mode: 0o700 }); // only this person can look inside
+  folder = home;
+  mkdirSync(join(folder, '.wrangler'));
+  // Nobody has signed in to this new folder yet. If it already works, a key is saved somewhere on this computer.
+  if (run(['whoami', '--json']).status === 0) {
+    return 'This computer has a Cloudflare key saved in its settings or in a .env file (CLOUDFLARE_API_TOKEN or CLOUDFLARE_API_KEY). Anything here could use it to change the real copy. Take it out, then run this again.';
+  }
+  console.log('\nSigning in to Cloudflare, for this publish only. A browser page opens: choose the right account and allow it.');
+  const login = run(['login', ...(process.env.NO_OPEN ? ['--browser=false'] : [])], { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (login.status !== 0) return 'The Cloudflare sign-in did not finish. Run the same command again.';
+  const { accounts = [] } = JSON.parse(cloudflare(['whoami', '--json']));
+  if (accounts.length > 1 && !process.env.CLOUDFLARE_ACCOUNT_ID) account = await choose(accounts);
+  return undefined;
+}
+
+// Is the person's own sign-in on this computer too? Only looks whether the file is there, never inside it.
+export function otherSignIn() {
+  const { XDG_CONFIG_HOME: xdg, APPDATA: appData } = process.env;
+  const places = [homedir(), xdg, join(homedir(), 'Library', 'Preferences'), join(homedir(), '.config'), join(appData ?? join(homedir(), 'AppData', 'Roaming'), 'xdg.config')];
+  return places.filter(Boolean).map((place) => join(place, '.wrangler', 'config'))
+    .some((place) => existsSync(place) && readdirSync(place).some((name) => /\.(toml|enc)$/.test(name)));
+}
