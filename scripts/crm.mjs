@@ -1,0 +1,132 @@
+// `npm run crm -- month`: the monthly page from a terminal, for the made-up people on this computer.
+// It asks the running app, at the same addresses the screens use, so the same rules apply. It has no way to reach an online copy:
+// it only knocks on this computer, and only talks to the app that `npm start` left a note about.
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { ROOT, stopPlainly } from './lib.mjs';
+import { Refusal } from '../src/refusal.js';
+
+const HELP = `What you can ask for:
+  npm run crm -- month                                everyone, whoever is behind first
+  npm run crm -- month "Ben Moss"                     one client's tasks
+  npm run crm -- done "Ben Moss" "Blog 2"
+  npm run crm -- add "Ben Moss" "Fix contact form"    one or more, for this month only
+Two tasks with the same name? Add --month and the day that month started, like --month 2026-04-15.
+Everything else is on the page.`;
+
+process.on('uncaughtException', stopPlainly);
+const stop = (words) => { throw new Refusal(400, words); };
+
+// A name is printed as part of a line, and an agent acts on what it reads. So a new line, a terminal code or a character that
+// turns the text around becomes a space, in everything the app sends and everything typed, before any of it is used.
+const plain = (value) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ') : value);
+
+// ---- asking the app ----
+
+let url;
+async function findApp() {
+  const closed = 'The app isn\'t running. Start it with npm start, leave that window open, and try again.';
+  let note;
+  try { note = JSON.parse(readFileSync(`${process.env.CLIENT_BOARD_STATE ?? `${ROOT}.local-database`}/open-at.json`, 'utf8')); } catch { stop(closed); }
+  if (!Number.isInteger(note?.port) || !note.word) stop(closed);
+  url = `http://127.0.0.1:${note.port}`;
+  // An old note could point at some other program by now. The word shows it is the app this folder started. It isn't a secret:
+  // any program on this computer can ask for it, and these people are made up.
+  const word = await fetch(`${url}/made-up-login`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then((response) => response.headers.get('x-started-as'), () => null);
+  if (word !== note.word) stop(closed);
+}
+async function ask(method, path, body) {
+  const response = await fetch(`${url}/api${path}`, {
+    method,
+    redirect: 'error',
+    headers: { cookie: 'made_up_login=owner', 'x-client-board': '1', 'x-today': new Date().toLocaleDateString('en-CA') },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const answer = JSON.parse(await response.text(), (key, value) => plain(value));
+  if (!response.ok) throw new Refusal(response.status, answer.error);
+  return answer;
+}
+async function months() {
+  const found = await ask('GET', '/months');
+  if (!found.to_open) return found.clients;
+  await ask('POST', '/months/open'); // a new month has begun for someone, so open it, as the page does
+  return (await ask('GET', '/months')).clients;
+}
+
+// ---- finding exactly one ----
+
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const listed = (rows, words) => rows.map((row) => `\n  ${words(row)}`).join('');
+function one(rows, name, what, words = (row) => row.name) {
+  const found = rows.filter((row) => same(row.name, name));
+  if (found.length === 1) return found[0];
+  if (found.length) stop(`There are ${found.length} ${what}s called "${name}", so nothing was changed:${listed(found, words)}`);
+  const close = rows.filter((row) => name.trim() && row.name.toLowerCase().includes(name.trim().toLowerCase()));
+  return stop(`There is no ${what} called "${name}" here.${close.length ? ` Did you mean:${listed(close, words)}` : ''}`);
+}
+const who = (client) => [client.name, client.business, client.email, client.start_date && `started ${client.start_date}`].filter(Boolean).join(', ');
+const span = (month) => `${month.starts_on} to ${month.ends_on}`;
+const tasksOf = ({ month, leftovers }) => [...(month?.tasks ?? []).map((task) => ({ ...task, starts_on: month.starts_on, ends_on: month.ends_on })), ...leftovers];
+
+// ---- what each one does ----
+
+const stateOf = ({ state, month }) => (state === 'under pace' ? `${month.under} under pace` : state);
+function line(client) {
+  const { month, leftovers } = client;
+  return [`${stateOf(client).toUpperCase()}: ${client.name}`, month?.plan_name || client.plan || 'no plan',
+    month && month.kind !== 'paused' && `${month.done} of ${month.owed} done, day ${month.day} of ${month.length}`,
+    leftovers.length && `${leftovers.length} from an earlier month`, client.looked_after_by].filter(Boolean).join(' | ');
+}
+const box = (task) => `  [${task.done_on ? 'x' : ' '}] ${task.name}${task.done_on ? ` (${task.done_by}, ${task.done_on})` : ''}`;
+
+async function month(name) {
+  const clients = await months();
+  if (name === undefined) return clients.length ? clients.map(line).join('\n') : 'No clients yet.';
+  const client = one(clients, name, 'client', who);
+  const { month: now, leftovers } = client;
+  return [line(client), now && `This month, ${span(now)}:`, ...(now?.tasks ?? []).map(box),
+    ...leftovers.length ? ['From an earlier month:', ...leftovers.map((task) => `${box(task)}, ${span(task)}`)] : []].filter(Boolean).join('\n');
+}
+
+async function done(name, taskName, started) {
+  const client = one(await months(), name, 'client', who);
+  const tasks = tasksOf(client).filter((task) => started === undefined || task.starts_on === started);
+  const task = one(tasks, taskName, 'task', (row) => `${row.name}, ${span(row)}${row.done_on ? ', done' : ''}`);
+  const about = `${client.name}, ${task.name}, ${span(task)}`;
+  if (task.done_on) return `Nothing to change. It was already done: ${about}`;
+  await ask('PATCH', `/tasks/${task.id}`, { version: task.version, changes: { done: true } });
+  return `Done: ${about}`;
+}
+
+async function add(name, names) {
+  const client = one(await months(), name, 'client', who);
+  if (!client.month || ['paused', 'not recorded'].includes(client.month.kind)) stop(`${client.name} has no month to add to right now (${client.state}).`);
+  // Already there? Then this is the same command again, so it adds nothing.
+  const fresh = names.map((task) => task.trim()).filter((task, i, all) => task && all.findIndex((other) => same(other, task)) === i && !client.month.tasks.some((had) => same(had.name, task)));
+  if (!names.some((task) => task.trim())) stop('There are no tasks to add.');
+  if (!fresh.length) return `Nothing to add. ${client.name} already has ${names.length === 1 ? 'that' : 'those'} this month.`;
+  await ask('POST', `/months/${client.month.id}/tasks`, { names: fresh });
+  return `Added for ${client.name}, ${span(client.month)}: ${fresh.join(', ')}`;
+}
+
+// ---- reading what was typed ----
+
+let typed;
+try {
+  typed = parseArgs({ args: process.argv.slice(2).map(plain), allowPositionals: true, options: { month: { type: 'string' } } });
+} catch (error) { stop(`${error.message.split('. ')[0]}.\n\n${HELP}`); }
+const [command, name, ...rest] = typed.positionals;
+const started = typed.values.month;
+const run = {
+  month: () => !rest.length && started === undefined && (() => month(name)),
+  done: () => name && rest.length === 1 && (() => done(name, rest[0], started)),
+  add: () => name && rest.length && started === undefined && (() => add(name, rest)),
+};
+if (command === undefined || command === 'help') console.log(HELP);
+else {
+  const go = Object.hasOwn(run, command) && run[command]();
+  if (!go) stop(`That isn't something this can do, so nothing was changed.\n\n${HELP}`);
+  await findApp();
+  console.log(await go());
+}
