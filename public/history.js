@@ -63,7 +63,7 @@ function row(item, short) {
     ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
   // A step that was taken off was most likely finished, so don't make it read like something went missing.
   const finished = item.before?.next_step && item.after?.next_step === '';
-  return el('li', {},
+  return el('li', { 'data-line': item.id },
     el('div', {}, el('strong', {}, item.actor_name), ` ${sentence(item, short)}`),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
