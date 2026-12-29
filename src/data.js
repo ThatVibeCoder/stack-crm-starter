@@ -90,10 +90,11 @@ function dataFor(db, user) {
       const sql = asker(tx);
       await sql('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', account);
       // We may have waited for someone else's save. It may have been the one that turned this person off.
-      const [me] = await sql('SELECT role, active, clock_timestamp() AS now FROM team WHERE id = $1 AND account_id = $2', user.id, account);
+      const [me] = await sql(`SELECT role, active, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now
+        FROM team WHERE id = $1 AND account_id = $2`, user.id, account);
       if (!me?.active) throw new Refusal(403, 'You were just taken off this team. Nothing was saved.');
       if (owner) ownerOnly(me.role);
-      return work(sql, me.now.toISOString());
+      return work(sql, me.now);
     }).catch(explain);
   }
 
