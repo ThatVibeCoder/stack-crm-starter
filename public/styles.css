@@ -193,7 +193,7 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 /* This month */
 .whose { margin: 22px 0 10px; }
 .month h3, dialog h3 { font-size: 14px; margin: 0; }
-.their-month { position: relative; display: grid; grid-template-columns: 1.25fr 1.25fr 2fr 1fr 128px; gap: 18px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #e9edf3; }
+.their-month { position: relative; display: grid; grid-template-columns: 1.2fr 1.5fr 1.8fr .9fr 128px; gap: 18px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #e9edf3; }
 .their-month:last-child { border-bottom: 0; }
 .their-month:hover { background: #f8fafc; }
 .their-month > div { min-width: 0; overflow-wrap: anywhere; }
@@ -201,7 +201,7 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .name button { min-height: 0; padding: 0; border: 0; background: none; font-weight: 600; text-align: left; white-space: normal; }
 .name button::after { content: ""; position: absolute; inset: 0; } /* the whole row opens it */
 .name button:focus-visible { outline: none; } .name button:focus-visible::after { outline: 2px solid var(--main); outline-offset: -3px; }
-.dates { white-space: nowrap; }
+.dates, .day { white-space: nowrap; } .their-month .day { display: inline; color: inherit; font-size: inherit; }
 .last { font-weight: 400; color: #8a5d18; white-space: nowrap; }
 .count { display: flex; justify-content: space-between; gap: 8px; }
 .count em { font-style: normal; font-size: 14px; }
@@ -211,6 +211,7 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .track i { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
 .state { justify-self: start; padding: 3px 9px; border-radius: 6px; background: #eef2f8; color: var(--quiet); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .state.late { background: var(--bad-pale); color: var(--bad); } .state.good { background: #e9f4ec; color: #2c6440; }
+.who-looks i { display: none; }
 .key { margin: 12px 2px 0; font-size: 14px; }
 .tasks { padding: 14px 18px 16px; border-bottom: 1px solid #e9edf3; background: #f8fafc; }
 .tasks:last-child { border-bottom: 0; }
@@ -270,7 +271,8 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .row .service { display: none; } .row .renews { grid-row: 2; grid-column: 1; } .row .renews:empty { display: none; } .row .status { grid-row: 1; grid-column: 2; }
   .row.still { flex-direction: column; align-items: stretch; gap: 10px; }
   .their-month { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 14px 16px; }
-  .their-month > :is(.when-in, .work) { grid-column: 1 / -1; } .their-month > div:empty, .who-looks { display: none; }
+  .their-month > :is(.when-in, .work, .who-looks) { grid-column: 1 / -1; } .their-month > div:empty { display: none; }
+  .who-looks { color: var(--quiet); font-size: 14px; } .who-looks i { display: inline; font-style: normal; }
   .their-month > .state { grid-row: 1; grid-column: 2; align-self: start; }
   .tasks { padding: 14px 16px 16px; } .tasks ul { grid-template-columns: 1fr; }
   .tasks li, .tasks label, .heading button, .start button, .tasks button, dialog button, .check { min-height: 44px; }

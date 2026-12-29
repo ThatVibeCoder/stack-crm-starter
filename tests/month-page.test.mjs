@@ -252,7 +252,7 @@ test('the owner makes a plan, puts a client on it, and changes it. A member can\
   await page.locator('#field-looked_after_by').selectOption('Sam Staff');
   await page.getByRole('button', { name: 'Save' }).click();
   await box(page, 'Site check').waitFor();
-  assert.deepEqual([await state(page, 'Ben Moss'), await row(page, 'Ben Moss').locator('.who-looks').textContent()], ['Part month', 'Sam Staff']);
+  assert.deepEqual([await state(page, 'Ben Moss'), await row(page, 'Ben Moss').locator('.who-looks').innerText()], ['Part month', 'Sam Staff']);
   await box(page, 'Site check').check();
   await row(page, 'Ben Moss').getByText('1 of 3 done').waitFor();
 
@@ -339,6 +339,7 @@ test('on a phone everything fits, opens and ticks', { skip }, async () => {
   await tall(page.getByRole('button', { name: 'Add tasks' }));
   await page.getByRole('button', { name: 'Plan and dates' }).tap();
   for (const name of ['Save', 'Close']) await tall(page.locator('dialog').getByRole('button', { name }));
+  assert.equal(await row(page, 'Late Larry').getByText('Looked after by Olive Owner').isVisible(), true);
   const owner = await open('owner', 'month', PHONE);
   await tall(owner.getByRole('button', { name: 'Plans', exact: true }));
   assert.deepEqual(page.errors, []);

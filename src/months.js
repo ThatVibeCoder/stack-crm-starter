@@ -94,11 +94,13 @@ export function summary(client, months, tasks, today) {
       : owed && done === owed ? 'all done'
         : now.kind !== 'full' ? 'part month'
           : under ? 'under pace' : 'on pace';
+  // Which month of how many. If the start date changed since this month was made, its number counts from another day, so not then.
+  const sameCount = client.end_date && client.start_date <= now.starts_on && monthOn(client.start_date, now.starts_on).number === now.number;
   const kinds = [...new Set(list.map((task) => task.item))];
   return {
     ...about, state,
     month: {
-      id: now.id, number: now.number, starts_on: now.starts_on, ends_on: now.ends_on, kind: now.kind, plan_name: now.plan_name,
+      id: now.id, number: now.number, of: sameCount ? monthOn(client.start_date, client.end_date).number : null, starts_on: now.starts_on, ends_on: now.ends_on, kind: now.kind, plan_name: now.plan_name,
       is_last: Boolean(client.end_date && client.end_date <= now.ends_on), day: gone + 1, length: daysFrom(now.starts_on, now.ends_on) + 1, days_left: daysLeft,
       owed, done, under, tasks: list,
       even_pace: due + done - plannedDone, // how many would be done today at an even pace, for the line on the bar

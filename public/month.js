@@ -90,14 +90,14 @@ function row(client) {
     el('div', { class: 'name' },
       el('button', { type: 'button', id: `open-${client.id}`, 'aria-expanded': String(open), onclick: () => { if (open) opened.delete(client.id); else opened.add(client.id); show(); } }, client.name),
       el('span', {}, planWords || 'Not on a plan')),
-    el('div', { class: 'when-in' }, month && [`Month ${month.number}, day ${month.day} of ${month.length}`,
+    el('div', { class: 'when-in' }, month && [`Month ${month.number}${month.of ? ` of ${month.of}` : ''}, `, el('span', { class: 'day' }, `day ${month.day} of ${month.length}`),
       el('span', {}, el('span', { class: 'dates' }, `${short(month.starts_on)} to ${short(month.ends_on)}`), month.is_last && ' ', month.is_last && el('b', { class: 'last' }, 'Final month'))]),
     el('div', { class: 'work' }, month && month.kind !== 'paused' && [
       el('div', { class: 'count' }, el('strong', {}, month.owed ? `${month.done} of ${month.owed} done` : 'Nothing owed'),
         client.state !== 'paused' && month.days_left <= 7 && left > 0 && el('em', {}, `${left} left, ${month.days_left === 1 ? 'last day' : `${month.days_left} days`}`)),
       month.owed > 0 && bar(month)],
       el('span', {}, month?.by_kind.map(({ item, owed, done }) => `${item || 'Added'} ${done} of ${owed}`).join(' · '), extra.map((one, i) => [(i > 0 || month?.by_kind.length > 0) && ' · ', one]).flat())),
-    el('div', { class: 'who-looks' }, client.looked_after_by),
+    el('div', { class: 'who-looks' }, client.looked_after_by && [el('i', {}, 'Looked after by '), client.looked_after_by]),
     el('span', { class: `state ${color}` }, words));
 }
 

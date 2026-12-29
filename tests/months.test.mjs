@@ -73,6 +73,18 @@ test('the end date: the last month says so, one cut short is never behind, and c
   assert.deepEqual([about('2027-06-30').month.is_last, about('').month.ends_on], [false, '2027-01-31']);
 });
 
+test('with an end date it says which month of how many, and only while that adds up', () => {
+  const on = (extra, { number = 1, starts_on = '2027-01-01', ends_on = '2027-01-31' } = {}) => summary({ ...client, ...extra }, [month({ number, starts_on, ends_on })], [], starts_on).month.of;
+  const april = { number: 4, starts_on: '2027-04-01', ends_on: '2027-04-30' };
+  assert.deepEqual([on({ end_date: '2027-06-30' }), on({ end_date: '2027-06-30' }, april), on({ end_date: '2027-04-10' }, april), on({ end_date: '2027-01-31' })], [6, 6, 4, 1]);
+  assert.equal(on({ end_date: '2027-07-01' }, april), 7, 'one day into a month is one more month');
+  assert.equal(on({}), null, 'no end date');
+  // The start date was changed after this month was made, so its number counts from another day.
+  assert.equal(on({ start_date: '2027-03-01', end_date: '2027-06-30' }, april), null);
+  assert.equal(on({ start_date: '2027-04-15', end_date: '2027-06-30' }, april), null);
+  assert.equal(summary({ ...client, start_date: '2027-01-31', end_date: '2027-04-29' }, [month({ number: 2, starts_on: '2027-02-28', ends_on: '2027-03-30' })], [], '2027-03-01').month.of, 3, 'a short month');
+});
+
 test('"not recorded" is said until a later month has been recorded in full', () => {
   const months = [month({ kind: 'not recorded' }), month({ id: 'n', starts_on: '2027-02-01', ends_on: '2027-02-28' }), month({ id: 'o', starts_on: '2027-03-01', ends_on: '2027-03-31' })];
   assert.equal(summary(client, months, [], '2027-02-10').not_recorded, 1);
