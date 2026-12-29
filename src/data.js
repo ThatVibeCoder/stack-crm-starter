@@ -197,14 +197,19 @@ function dataFor(db, user, today) {
       await sql('DELETE FROM months WHERE account_id = $1 AND id = ANY ($2)', account, ids);
     }
     const left = had.filter((month) => !again.includes(month));
+    // Paused, brought back or in Trash partway, so it can't be held to a whole month's work. For someone back from Trash that
+    // counts from the day they went in. Any month still running then, or later, is only a part one.
+    const since = cameBack ? before.deleted_at.slice(0, 10) : before.status !== client.status && today;
+    if (since) await sql(`UPDATE months SET kind = 'part' WHERE account_id = $1 AND client_id = $2 AND kind = 'full' AND ends_on COLLATE "C" >= $3`, account, client.id, since);
+    // The end date had passed and now it is gone or different: the month it cut short was only a part one.
+    if (before.end_date && before.end_date < today && before.end_date !== client.end_date) {
+      await sql(`UPDATE months SET kind = 'part' WHERE account_id = $1 AND client_id = $2 AND kind = 'full' AND starts_on COLLATE "C" <= $3 AND ends_on COLLATE "C" > $3`, account, client.id, before.end_date);
+    }
     const month = left.find(({ starts_on: start, ends_on: end }) => start <= today && today <= end);
     if (!month) {
       const gap = before.status === 'Past' ? 'paused' : 'not recorded'; // nothing was missed while they weren't a client
       return makeMonths(sql, now, [{ client, due: dueMonths(client, left.at(-1), today, { entering: true, gap }) }].filter(({ due }) => due.length));
     }
-    if (!cameBack && before.status === client.status) return undefined;
-    // Paused or brought back partway, so it can't be held to a whole month's work.
-    if (month.kind === 'full') await sql("UPDATE months SET kind = 'part' WHERE id = $1 AND account_id = $2", month.id, account);
     if (month.kind === 'paused' && client.status === 'Active' && client.plan_id) {
       const [plan] = await sql('SELECT name FROM plans WHERE id = $1 AND account_id = $2', client.plan_id, account);
       await sql("UPDATE months SET kind = 'part', plan_name = $3 WHERE id = $1 AND account_id = $2", month.id, account, plan.name);

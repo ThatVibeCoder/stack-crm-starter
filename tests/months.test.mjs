@@ -252,7 +252,72 @@ test('Trash: months go along, restoring makes a part month, a slip the same day 
   await db.query("UPDATE clients SET deleted_at = '2026-01-01T00:00:00.000Z' WHERE id = $1", [id]);
   assert.equal(await open('2027-03-20'), 0);
   await restore('2027-04-20');
-  assert.deepEqual((await monthsOf(id)).slice(1), ['2 2027-02-15 2027-03-14 not recorded', '3 2027-03-15 2027-04-14 not recorded', '4 2027-04-15 2027-05-14 part']);
+  assert.deepEqual(await monthsOf(id), ['1 2027-01-15 2027-02-14 part', '2 2027-02-15 2027-03-14 not recorded', '3 2027-03-15 2027-04-14 not recorded', '4 2027-04-15 2027-05-14 part']);
+  const back = await see('2027-04-20', id);
+  assert.deepEqual([back.state, back.leftovers.length], ['part month', 0], 'nothing is owed for the month they went in Trash');
+});
+
+test('Trash does not excuse work from a month that was over before', async () => {
+  const { id } = await newClient('2027-01-15');
+  const data = await on('2027-03-01');
+  await data.moveToTrash('clients', id, { version: 1 }); // opens the second month first
+  await db.query("UPDATE clients SET deleted_at = '2027-03-01T12:00:00.000Z' WHERE id = $1", [id]);
+  await (await on('2027-04-20')).restore('clients', id, { version: 2 });
+  assert.deepEqual([(await monthsOf(id)).slice(0, 2), (await see('2027-04-20', id)).leftovers.length], [['1 2027-01-15 2027-02-14 full', '2 2027-02-15 2027-03-14 part'], 3]);
+});
+
+test('an end date that has passed, then cleared or moved: the month it cut short stays a part one. One still to come is undone with nothing lost', async () => {
+  for (const end of ['', '2027-12-31']) {
+    const { id } = await (await on('2027-01-15')).addClient({ name: `Ends ${end}`, plan_id: (await rows('SELECT id FROM plans'))[0]?.id ?? (await plan()).id, start_date: '2027-01-15' });
+    await save('2027-01-16', id, { end_date: '2027-01-25' });
+    await save('2027-01-17', id, { end_date: '' });
+    assert.deepEqual(await monthsOf(id), ['1 2027-01-15 2027-02-14 full']);
+    await save('2027-01-18', id, { end_date: '2027-01-25' });
+    await save('2027-02-20', id, { end_date: end });
+    const one = await see('2027-02-20', id);
+    assert.deepEqual([(await monthsOf(id))[0], one.leftovers.length, one.state], ['1 2027-01-15 2027-02-14 part', 0, 'part month']);
+  }
+});
+
+test('extra tasks never change the pace, but still show, count and carry over', async () => {
+  const { id } = await newClient('2027-01-15');
+  const { month: m } = await see('2027-02-09', id);
+  for (const task of m.tasks) await tick('2027-02-09', task);
+  assert.equal((await see('2027-02-09', id)).state, 'all done');
+  await (await on('2027-02-09')).addTasks(m.id, { names: ['A', 'B', 'C', 'D', 'E'] });
+  let one = await see('2027-02-13', id);
+  assert.deepEqual([one.state, one.month.owed, one.month.done, one.month.under, one.month.even_pace], ['on pace', 8, 3, 0, 2]);
+  for (const task of one.month.tasks.slice(3)) await tick('2027-02-13', task);
+  for (const task of (await see('2027-02-13', id)).month.tasks.slice(0, 3)) await tick('2027-02-13', task, { done: false });
+  one = await see('2027-02-13', id);
+  assert.deepEqual([one.state, one.month.done, one.month.under, one.month.even_pace], ['behind', 5, 2, 7], 'and extras don\'t stand in for the plan\'s own work');
+  await tick('2027-02-13', one.month.tasks[7], { done: false });
+  for (const task of one.month.tasks.slice(0, 3)) await tick('2027-02-13', task);
+  await open('2027-02-15');
+  one = await see('2027-02-15', id);
+  assert.deepEqual([one.state, one.leftovers.map((task) => task.name)], ['behind', ['E']]);
+});
+
+test('active again before they have a plan: the paused month fills in once they get one', async () => {
+  const { id, plan_id: planId } = await newClient('2027-01-15');
+  await save('2027-01-20', id, { status: 'Paused' });
+  await open('2027-02-16');
+  await save('2027-02-17', id, { plan_id: '' });
+  await save('2027-02-18', id, { status: 'Active' });
+  assert.equal((await monthsOf(id))[1], '2 2027-02-15 2027-03-14 paused');
+  await save('2027-02-19', id, { plan_id: planId });
+  const one = await see('2027-02-19', id);
+  assert.deepEqual([(await monthsOf(id))[1], one.month.owed, one.state], ['2 2027-02-15 2027-03-14 part', 3, 'part month']);
+});
+
+test('pausing where it is still yesterday: a month someone already ticked in, further east, is a part one too', async () => {
+  const { id } = await newClient('2027-01-15');
+  await open('2027-02-15');
+  await tick('2027-02-15', (await see('2027-02-15', id)).month.tasks[0]);
+  await save('2027-02-14', id, { status: 'Paused' });
+  assert.deepEqual(await monthsOf(id), ['1 2027-01-15 2027-02-14 part', '2 2027-02-15 2027-03-14 part']);
+  await save('2027-02-15', id, { status: 'Active' });
+  assert.equal((await see('2027-02-15', id)).month.done, 1);
 });
 
 test('delete forever takes the months, the tasks and their words in the history, and nobody else\'s', async () => {
