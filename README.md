@@ -7,7 +7,7 @@ A simple CRM for a small team. You get both parts: the screens people see, and t
 **This is an early version, for trying out with made-up clients.** The first full release will be a fresh copy to download, not an update to this one.
 What you change or add here won't move over by itself.
 
-**What works today:** the app on your own computer, and a practice copy online with real sign-ins and your own Supabase database.
+**What works today:** the app on your own computer, and a practice copy online with your own Supabase database. One owner has signed in there and saved a lead. A second person signing in hasn't been tried online yet.
 **Newer, so go slowly:** the real copy, with your clients. It uses the same steps, but nobody has run them on a real account yet. Start with five clients.
 
 - **You bring** your own accounts. You need none to try it. GitHub is only for making your own copy of the code there. Later you'll also need a place to run it and a database. They're yours, and so are any bills.
@@ -34,6 +34,7 @@ If the app can't use its usual address, it takes the next free one and says so.
 You need a Mac with macOS 13.5 or newer, or a PC with Windows 11.
 
 1. **Install Node first.** Get the version marked LTS from [nodejs.org](https://nodejs.org). The app needs 22.12 or newer.
+   Also install Git from [git-scm.com](https://git-scm.com), and Google Chrome if you don't have it. The checks need both.
 2. **Install GitHub Desktop** from [desktop.github.com](https://desktop.github.com), and sign in with your GitHub account. It's free.
 3. **Make your own copy.** On this page in GitHub, choose **Use this template**, then **Create a new repository**, and pick **Private**. If Claude Code or Codex already downloaded this one for you, ask it to put it in your own private GitHub repo, and skip step 4.
 4. **Bring it to your computer.** On your new copy's page, choose **Code**, then **Open with GitHub Desktop**, and follow what it says.

@@ -1,6 +1,6 @@
 # Stack CRM
-**Made-up people only, on this computer and on the practice copy.** Real clients go in the real copy and nowhere else, after every row in
-SETUP.md step 7 passes. The owner types the `real:` commands, never you.
+**Made-up people only, on this computer and on the practice copy.** Real clients go in the real copy and nowhere else, after
+START-HERE.md steps 2 to 5 are done and every row in SETUP.md step 7 passes. The owner types the `real:` commands, never you.
 Tell them: this is an early version, and newer versions don't add themselves to their copy.
 
 A small team's leads and clients. The owner is new to code: use plain words and make the
@@ -33,7 +33,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   No git here? Say so, and offer to set it up.
   Is `origin` still ThatVibeCoder/stack-crm-starter? That's the template, not the owner's repo: commit here, don't push or
   pull, and offer to put it in their own private repo. (Fixing the template itself? Push a branch and open a pull request.)
-- "Put it live" or "publish it": the practice copy only for now. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
+- "Put it live" or "publish it": practice first, always. The real copy only once START-HERE.md step 6 has begun. First time, SETUP.md steps 2 to 7. After that, the go-live skill.
 - "Undo that": ask if they mean the app or the client data. Undo the app with a new commit.
   Rolling back the database undoes everyone's work since then: say what is lost, wait for a yes.
 

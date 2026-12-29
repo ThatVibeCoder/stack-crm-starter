@@ -61,7 +61,7 @@ loosen a check to get past an error.
 6. **Is there something they already built,** like a tracker or a dashboard? Ask for its column names, with no real clients in it, and save them in `NOTES.md`. Steps 3 and 5 use them.
 7. **Make the task list.** Put steps 2 to 6 under "Next" in `NOTES.md`, split into small pieces.
 
-**Prove it:** `npm test` ends with `fail 0`. Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
+**Prove it:** `npm test` ends with `fail 0`, and skips nothing (Windows always skips one). Then have them open a new chat, in each folder they work in, and ask "How do you make a change to our CRM?" The answer must name the
 checking line and the merging line. If it doesn't, fix that before step 2.
 
 ## Step 2. Logins and your database

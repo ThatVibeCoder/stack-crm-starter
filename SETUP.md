@@ -62,7 +62,8 @@ npm run practice:db
 npm run practice:owner
 npm run practice:deploy
 ```
-Run the last one in your own Terminal window, not inside Claude Code or Codex. It refuses to run there, because practice and real share one Cloudflare account.
+You run all three yourself, in your own Terminal window (README, "Try it", step 5, shows how to open it in the app's folder). The last one
+refuses to run inside Claude Code or Codex, because practice and real share one Cloudflare account.
 Each asks you to paste the practice database's address. Nothing shows as you paste. The middle one also asks for the email
 you'll sign in with, your name and your business name. The last one opens your browser to sign in to Cloudflare, and stores the address there, where only the app can use it.
 **You should see:** an address ending in `workers.dev`, and "refusing everyone". That's right. With no login set up, the
@@ -81,13 +82,15 @@ paste it straight away.
    the policy choose **Cloudflare account** for now, then apply it.
    - Protect only this one. Don't use "Protect all Workers": it would put a login on your other sites.
    - Don't choose "Email domain" with gmail.com. That lets in everyone with a Gmail address.
-4. **Zero Trust > Access controls > Policies**, then **Configure** on the new one. Action **Allow**, include **Emails**, and list
-   each teammate's exact email. Save.
+4. **Zero Trust > Access controls > Policies**, then **Configure** on the new one. Action **Allow**, include **Emails**. List
+   your own email first, the one you gave `practice:owner`, or you lock yourself out. Then each teammate's exact email. Save.
 5. **Zero Trust > Access controls > Applications**, then open the new one. Under **Login methods**, add **One-time PIN**. Save.
 
 **You should see:** the address now shows a Cloudflare sign-in page that offers to email a code.
 
 ## 6. Tell the app about the login
+Copy the tag and the team name for Claude, and it puts them in `wrangler.jsonc` for you. You run the command in part 3 yourself.
+
 1. On that same application, under **Additional settings**, copy the **Application Audience (AUD) Tag**. In
    `wrangler.jsonc`, put it in place of `PASTE-PRACTICE-AUD`.
 2. Find your team name in **Zero Trust > Settings**. It's also in the address of the sign-in page. Put `https://your-team-name.cloudflareaccess.com` in place of
@@ -109,15 +112,15 @@ Use made-up people only.
 | Open the address in a private window | The sign-in page, never the board |
 | Try an email that isn't on the list | No code arrives (the page says one was sent either way) |
 | Add an email to the login list in Cloudflare but not on the Team screen, and sign in with it | "not on this team" |
-| Sign in as staff | No Import, Export or Team |
-| Drag a card, then refresh | It stays |
+| On the Team screen, add a second email of yours as staff. Add it to the login list in Cloudflare too. Sign in with it | No Import, Export or Team |
+| Add a made-up lead, drag its card, then refresh | It stays |
 | Turn off wifi, drag a card | A message, and the card goes back |
 | Trash a client with notes, then restore it | It's back, notes too |
 | Clients, Export, Full copy. Then `npm run restore-check -- path/to/the/file.json` | "Everything in this file can be restored", and client and lead counts that match the top of the Clients and Leads screens. Don't run the load command it prints: this file is practice |
 | Add a client called TEST ZEBRA | It's in practice. After step 8, check it is not in real |
 
 ## 8. The real one
-Only when every row in step 7 passed. These are the same commands you ran for practice, but nobody has run the real ones on a real account yet.
+Only when every row in step 7 passed and START-HERE.md steps 2 to 5 are done. These are the same commands you ran for practice, but nobody has run the real ones on a real account yet.
 **You type these yourself**, in your own Terminal window, not inside Claude Code or Codex: they refuse to run there. Each asks for
 the real database's address, and to type `yes, change the real one`. If `real:deploy` says this computer has another Cloudflare sign-in,
 run the command it shows you, then try again. You'll sign in again next time another project needs it. `real:db` also asks for the practice one, to check it had the changes first.
