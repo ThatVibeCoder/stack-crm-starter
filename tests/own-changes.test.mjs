@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { before, test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
 import { OWN_CHANGES } from '../src/own-changes.js';
-import { appCopy, changed, olderKind, restoreCheck } from './app-copy.mjs';
+import { appCopy, changed, olderKind, restoreCheck, runOwn } from './app-copy.mjs';
 import { openApp } from './helpers.mjs';
 
 const OWN = '9999_own_last_visit.sql';
@@ -52,5 +52,41 @@ test('only a newer field of the owner\'s own may be missing', async () => {
     assert.deepEqual([status, sql], [1, undefined], `${what}: ${output}`);
     assert.match(output, says, what);
     assert.doesNotMatch(output, /can be restored/, what);
+  }
+});
+
+test('a table of the owner\'s own: it comes back exactly, and an older full copy may miss it', async () => {
+  const own = { '9998_own_visits.sql': `CREATE TABLE own_visits (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts (id), client_id TEXT REFERENCES clients (id), at TIMESTAMPTZ, day DATE, more JSONB, places NUMERIC(24, 6));
+    ALTER TABLE own_visits ENABLE ROW LEVEL SECURITY` };
+  const theirs = appCopy(own, { tables: ['own_visits'] });
+  const older = restoreCheck(theirs, full);
+  assert.ok(older.status === 0 && older.sql, older.output);
+  assert.match(older.output, /own_visits: this copy is from before that table, so it starts out empty/);
+
+  // The export is made by the built app, which doesn't have the table. So this puts the rows in as the export reads them.
+  const app = await openApp();
+  let rows;
+  try {
+    await runOwn(app.db, own);
+    await app.db.query(`INSERT INTO own_visits VALUES ('visit-1', 'acct-demo', 'client-1', '2026-12-28 19:00:00.123456-05', '2026-12-28', '{"with": "O''Brien", "id": 120210000000000123}', 123456789012345.123456), ('visit-2', 'acct-demo', NULL, NULL, NULL, NULL, NULL)`);
+    ({ rows } = await app.db.query('SELECT * FROM own_visits ORDER BY id'));
+  } finally { await app.close(); }
+  const having = await changed(full, (copy) => { copy.changes.push('9998_own_visits.sql'); copy.tables.own_visits = rows; copy.counts.own_visits = 2; });
+  const good = restoreCheck(theirs, having);
+  assert.equal(good.status, 0, good.output);
+  assert.match(good.output, /own_visits: 2 in the file, 2 restored, every field the same/);
+  assert.match(good.sql, /INSERT INTO own_visits .*00\.123456.*120210000000000123.*123456789012345\.123456/);
+
+  const gone = (name) => (copy) => { delete copy.tables[name]; delete copy.counts[name]; };
+  for (const [what, copy, says] of [
+    ['it should have had it', await changed(having, gone('own_visits')), /Missing or damaged: own_visits/],
+    ['a table of the app\'s own', await changed(full, gone('leads')), /Missing or damaged: leads/],
+    ['only the count is left', await changed(full, (one) => { one.counts.own_visits = 2; }), /Missing or damaged: own_visits/],
+    ['rows its list says it can\'t have', await changed(having, (one) => { one.changes.pop(); }), /damaged\. It has rows in own_visits/],
+    ['too old to have a list', olderKind(full), /no own_visits\. It is too old to say/],
+  ]) {
+    const { status, output, sql } = restoreCheck(theirs, copy);
+    assert.deepEqual([status, sql], [1, undefined], `${what}: ${output}`);
+    assert.match(output, says, what);
   }
 });

@@ -6,20 +6,20 @@ import { join } from 'node:path';
 import { after } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
 import { seal } from '../src/full-copy.js';
-import { OWN_ALSO_ALLOWED, OWN_CHANGES } from '../src/own-changes.js';
+import { OWN_ALSO_ALLOWED, OWN_CHANGES, OWN_TABLES } from '../src/own-changes.js';
 
 const made = [];
 after(() => { for (const one of made) rmSync(one, { recursive: true, force: true }); });
 const temporary = () => { made.push(mkdtempSync(join(tmpdir(), 'client-board-copy-'))); return made.at(-1); };
 
-// `own`: file names and what is in them. `allowed`: the exceptions. They come on top of any this app already has.
-export function appCopy(own = {}, allowed = {}) {
+// `own`: file names and what is in them. `tables`: the ones they make. `allowed`: the exceptions. They come on top of any this app already has.
+export function appCopy(own = {}, { tables = [], allowed = {} } = {}) {
   const folder = temporary();
   for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
   mkdirSync(join(folder, 'node_modules'));
   for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => !one.startsWith('.'))) symlinkSync(`${ROOT}node_modules/${name}`, join(folder, 'node_modules', name), 'junction');
   for (const [name, sql] of Object.entries(own)) writeFileSync(join(folder, 'migrations', name), sql);
-  writeFileSync(join(folder, 'src', 'own-changes.js'), `export const OWN_CHANGES = ${JSON.stringify([...OWN_CHANGES, ...Object.keys(own)])};\nexport const OWN_ALSO_ALLOWED = ${JSON.stringify({ ...OWN_ALSO_ALLOWED, ...allowed })};\n`);
+  writeFileSync(join(folder, 'src', 'own-changes.js'), `export const OWN_CHANGES = ${JSON.stringify([...OWN_CHANGES, ...Object.keys(own)])};\nexport const OWN_TABLES = ${JSON.stringify([...OWN_TABLES, ...tables])};\nexport const OWN_ALSO_ALLOWED = ${JSON.stringify({ ...OWN_ALSO_ALLOWED, ...allowed })};\n`);
   return folder;
 }
 

@@ -8,11 +8,13 @@ import { Refusal } from './refusal.js';
 const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'];
 // Postgres sends big whole numbers and exact money amounts as text. Ours all fit in a normal number. An owner's own field can
 // hold one that doesn't, like an 18-digit ad number. That one stays text, because as a number its last digits would change.
-const { INT8, NUMERIC, FLOAT8 } = pg.types.builtins;
+const { INT8, NUMERIC, FLOAT8, DATE, TIMESTAMP, TIMESTAMPTZ, INTERVAL, JSON: JSON_TEXT, JSONB, BYTEA } = pg.types.builtins;
 const plain = (text) => (text.includes('.') ? text.replace(/\.?0+$/, '') : text); // 10.50 is 10.5
 const exactly = (text) => { const number = Number(text); return Number.isFinite(number) && String(number) === plain(text) ? number : text; };
 const unlessEndless = (text) => (Number.isFinite(Number(text)) ? Number(text) : text); // NaN and Infinity can't be in a file as numbers
 const PARSERS = { [INT8]: exactly, [NUMERIC]: exactly, [FLOAT8]: unlessEndless };
+// The app keeps dates as text. An owner's own table may not, so these stay in Postgres's own words, and a full copy has them exactly.
+for (const type of [DATE, TIMESTAMP, TIMESTAMPTZ, INTERVAL, JSON_TEXT, JSONB, BYTEA]) PARSERS[type] = (text) => text;
 const types = { getTypeParser: (id, format) => (format !== 'binary' && PARSERS[id]) || pg.types.getTypeParser(id, format) };
 
 export function connectionSettings(address) {

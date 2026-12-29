@@ -136,7 +136,7 @@ test('a table the full copy doesn\'t know stops the export and the backup, and i
   const was = await lines();
   const { status, body } = await owner.post('/export', {});
   assert.equal(status, 500);
-  assert.match(body.error, /would leave out "own_visits".*Nothing was saved.*TABLES in src\/fields\.js/);
+  assert.match(body.error, /would leave out "own_visits".*Nothing was saved.*OWN_TABLES in src\/own-changes\.js/);
   assert.equal(body.tables, undefined);
   assert.equal(await lines(), was, 'the history doesn\'t say it was exported');
   await assert.rejects(everyRow(sql), /own_visits/);

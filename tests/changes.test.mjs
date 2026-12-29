@@ -32,11 +32,12 @@ async function filled() {
 }
 async function everything(db) {
   const found = {};
-  for (const table of TABLES) found[table] = (await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+  const { rows } = await db.query('SELECT tablename FROM pg_tables WHERE schemaname = current_schema()'); // one that a later change makes isn't there yet
+  for (const table of TABLES.filter((name) => rows.some((row) => row.tablename === name))) found[table] = (await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
   return found;
 }
 // New columns are fine. Every old value has to still be there. A change that means to alter some needs its own check here.
-const lost = (was, now) => TABLES.flatMap((table) => differences(was[table], now[table].map((row) => {
+const lost = (was, now) => Object.keys(was).flatMap((table) => differences(was[table], now[table].map((row) => {
   const old = was[table].find(({ id }) => id === row.id);
   return old ? Object.fromEntries(Object.entries(row).filter(([key]) => key in old)) : row;
 })).map((line) => `${table} ${line}`));

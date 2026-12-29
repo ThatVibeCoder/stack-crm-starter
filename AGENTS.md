@@ -41,5 +41,5 @@ technical choices yourself. Explain any that cost money or are hard to undo.
   field names start with `own_`. The template's start at 0001 and are listed in `src/changes.js`. Use plain Postgres that any company runs. They add. They
   never remove, rename or alter, because the app from before the change has to keep working on it.
   The scripts allow only a few statements that add: a new table, a plain index, a new column. Anything else is refused, unless
-  `OWN_ALSO_ALLOWED` in `src/own-changes.js` names that exact statement and why it's safe. Even then, nothing may delete, drop or overwrite. Read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY.
+  `OWN_ALSO_ALLOWED` in `src/own-changes.js` names that exact statement and why it's safe. Even then, nothing may delete, drop or overwrite. Read each change yourself too. A new table gets ENABLE ROW LEVEL SECURITY, and yours goes in `OWN_TABLES` in that file too.
 - Say what changed, what you didn't check, and whether it is saved, on practice or live.

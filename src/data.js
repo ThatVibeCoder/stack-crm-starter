@@ -24,7 +24,7 @@ export async function checkTables(sql, coming = []) {
   const found = (await sql('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename')).map((row) => row.tablename);
   const names = (list) => list.map((name) => `"${name}"`).join(', ');
   const left = found.filter((name) => !TABLES.includes(name) && !NOT_COPIED.includes(name));
-  if (left.length) throw new Refusal(500, `A full copy would leave out ${names(left)}, so it stopped. Nothing was saved. Ask Claude to add it to TABLES in src/fields.js.`);
+  if (left.length) throw new Refusal(500, `A full copy would leave out ${names(left)}, so it stopped. Nothing was saved. Ask Claude to add it to OWN_TABLES in src/own-changes.js.`);
   const gone = TABLES.filter((name) => !found.includes(name) && !coming.includes(name));
   if (gone.length) throw new Refusal(500, `This database has no ${names(gone)} table any more, and it should. So a full copy would be missing it, and it stopped. Nothing was saved. Don't change anything else. Your database company may be able to go back to an earlier time.`);
   return found;

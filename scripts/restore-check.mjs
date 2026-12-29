@@ -8,6 +8,7 @@ import { CHANGES } from '../src/changes.js';
 import { checkTables } from '../src/data.js';
 import { TABLES, startingStages } from '../src/fields.js';
 import { FORMAT, isWhole } from '../src/full-copy.js';
+import { OWN_CHANGES } from '../src/own-changes.js';
 import { differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
 import { adds, checkStages, migrate } from './migrate.mjs';
@@ -29,6 +30,16 @@ if (!Array.isArray(had) || !had.includes(CHANGES[0])) stop('This file is damaged
 const newerApp = had.filter((name) => !CHANGES.includes(name));
 if (newerApp.length) stop(`This file has a database change that this version of the app doesn't know: ${newerApp.map((name) => String(name).slice(0, 60)).join(', ')}.`, 'Use the version of the app that made this file.');
 const isRow = (row) => row && typeof row === 'object' && !Array.isArray(row) && row.id !== undefined;
+// A table of the owner's own may be newer than this file. Only the file's list of database changes can tell that from a lost one.
+const ownTables = adds(OWN_CHANGES).tables;
+const laterTables = adds(CHANGES.filter((name) => !had.includes(name))).tables;
+const newTables = TABLES.filter((table) => ownTables.includes(table) && copy.tables && !(table in copy.tables) && !(table in (copy.counts ?? {})));
+if (newTables.length && !isListed) stop(`This file has no ${newTables.join(', ')}. It is too old to say which database changes it had, so there is no telling if that table is newer or was lost.`, 'Use the version of the app that made this file.');
+for (const table of newTables.filter((name) => laterTables.includes(name))) {
+  copy.tables[table] = [];
+  copy.counts[table] = 0;
+  console.log(`     ${table}: this copy is from before that table, so it starts out empty`);
+}
 const missing = TABLES.filter((table) => !(isOld && table === 'stages')).filter((table) => !Array.isArray(copy.tables?.[table]) || !copy.tables[table].every(isRow) || !Number.isInteger(copy.counts?.[table]));
 const unknown = Object.keys(copy.tables ?? {}).filter((table) => !TABLES.includes(table));
 if (unknown.length) stop(`This file has a table this version of the app doesn't know: ${unknown.map((name) => name.slice(0, 60)).join(', ')}.`, 'Use the version of the app that made this file.');
@@ -41,6 +52,8 @@ if (isOld) bringUpToDate();
 const later = adds(CHANGES.filter((name) => !had.includes(name))).fields.map((name) => name.split('.'));
 const laterIn = (table) => later.filter(([one]) => one === table).map(([, field]) => field);
 const inRows = (table, field) => copy.tables[table].some((row) => field in row);
+const early = isListed && laterTables.find((table) => copy.tables[table]?.length);
+if (early) stop(`This file is damaged. It has rows in ${early}, but its list of database changes says it can't.`);
 if (isListed) for (const [table, field] of later) if (inRows(table, field)) stop(`This file is damaged. It has ${field} in ${table}, but its list of database changes says it can't.`);
 if (!isListed) console.log("This copy is from before full copies had a fingerprint and a list of their database changes. So this can't tell if it was\nedited, or if a field that is missing from everyone was lost or is only newer. Each one it finds is named below.\n");
 
