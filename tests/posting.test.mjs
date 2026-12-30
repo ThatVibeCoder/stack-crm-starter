@@ -79,12 +79,13 @@ test('timeout, malformed reply, crash during send or after acceptance never disp
   const {data,draft,connect}=await fixture(t);
   const c=await connect();
   let sends=0;
+  const stuck=Promise.withResolvers();
   for (const [index,mode] of ['timeout','malformed','during','after','commit'].entries()) {
     const card=await draft();
     const args=approval(c,'14:0'+index);
     const runtime=unreliable({schedule:async (_,utc)=>{
       sends++;
-      if (mode==='timeout') await new Promise(resolve=>setTimeout(resolve,80));
+      if (mode==='timeout') await stuck.promise;
       if (mode==='malformed') return {};
       if (mode==='during') throw Error('connection dropped');
       return {submissionId:crypto.randomUUID(),utc};
@@ -93,12 +94,13 @@ test('timeout, malformed reply, crash during send or after acceptance never disp
     const caller={...data};
     if(mode==='after') caller.finishDelivery=lost;
     if(mode==='commit') caller.claimDelivery=async(...args)=>{await data.claimDelivery(...args);await lost();};
-    await assert.rejects(approve(caller,runtime,null,card.id,args,mode==='timeout'?20:8000),/Check this one/);
+    await assert.rejects(approve(caller,runtime,null,card.id,args,mode==='timeout'?1500:90_000),/Check this one/);
     await assert.rejects(approve(data,runtime,null,card.id,args),/Check this one/);
     await assert.rejects(checkDelivery(data,runtime,card.id),/Check this one/);
     assert.equal((await data.getContent(card.id)).delivery,'checking');
   }
-  await new Promise(resolve=>setTimeout(resolve,90));
+  stuck.resolve();
+  await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(sends,4);
 });
 

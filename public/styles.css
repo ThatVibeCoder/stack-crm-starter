@@ -39,7 +39,7 @@ button:hover { border-color: var(--edge); }
 button:disabled { opacity: .55; cursor: default; }
 button.main { background: var(--button); border-color: var(--button); color: var(--on-button); font-weight: 600; }
 button.main:hover { background: var(--button-dark); }
-:is(.actions, .form-end) > button, button.main { border-radius: 999px; }
+:is(.actions, .form-end, .meeting) > button, button.main { border-radius: 999px; }
 button.danger { background: var(--bad); border-color: var(--bad); color: var(--on-button); font-weight: 600; }
 button.danger-text { color: var(--bad); }
 button.plain { border-color: transparent; background: none; color: var(--quiet); }
@@ -388,7 +388,9 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .pieces { display: flex; flex: 1; gap: min(.8%, 2px); min-width: 0; max-width: 360px; }
 .pieces i { flex: 1; min-width: 0; height: 14px; border-radius: 3px; background: var(--press); }
 .pieces .done { background: var(--main); } .their-month.good .pieces .done { background: var(--green); }
-.pieces .by-now, .key .by-now::before { background: repeating-linear-gradient(-45deg, var(--amber) 0 1.5px, transparent 1.5px 4px) var(--warn-pale); }
+/* The key is gray because the stripes are amber or red, depending on the client. */
+.key .by-now::before { background: repeating-linear-gradient(-45deg, var(--quiet) 0 1.5px, transparent 1.5px 4px) var(--press); }
+.pieces .by-now { background: repeating-linear-gradient(-45deg, var(--amber) 0 1.5px, transparent 1.5px 4px) var(--warn-pale); }
 .pieces.late .by-now { background: repeating-linear-gradient(-45deg, var(--red) 0 1.5px, transparent 1.5px 4px) var(--bad-pale); }
 .their-month .day { color: var(--ink); font-size: 14px; white-space: nowrap; } .their-month .day.soon { color: var(--bad); font-weight: 550; }
 .last { font-weight: 400; color: var(--warn); white-space: nowrap; }
@@ -468,7 +470,7 @@ button.row { cursor: pointer; } button.row:hover { background: var(--soft); } bu
   border: 0; background: none; overflow: visible;
 }
 :is(.team, .trash, .settings-panel) .list .row.still {
-  flex-direction: column; align-items: start; gap: 18px; padding: 20px; min-width: 0;
+  flex-direction: column; align-items: start; justify-content: start; gap: 18px; padding: 20px; min-width: 0;
   border: 1px solid var(--line); background: var(--card); border-radius: 12px;
 }
 :is(.team, .trash, .settings-panel) .who { max-width: 100%; gap: 4px; }
