@@ -16,7 +16,7 @@ import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
 const STAFF_HISTORY = "record_type NOT IN ('teammate', 'setup', 'content-setting') AND action <> 'exported'";
-const ONE = { content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const ONE = { content_connections: 'content-setting', content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -57,6 +57,14 @@ export async function openData(db, email, copy, { needed = CHANGES, today = toda
      FROM team JOIN accounts ON accounts.id = team.account_id
      WHERE team.email = $1 AND team.active = 1`, [email]);
   return user ? dataFor(db, user, today, copy) : null;
+}
+
+// A backup can predate an accepted submission. Never treat its Review cards
+// as permission to send again. The restore transaction retires all old links.
+export async function afterRestore(tx) {
+  await tx.query(`UPDATE content_connections SET enabled=false, ready=false, links='{}', generation='',
+    revision=$1, challenge=NULL, expires=NULL, operator_id=NULL, site=NULL`, [crypto.randomUUID()]);
+  await tx.query("UPDATE content_posts SET restored=true WHERE state <> 'posted'");
 }
 
 // The first question on every request, before anyone's data is read: is this the right database, and does it have every
@@ -961,7 +969,9 @@ function dataFor(db, user, today, copy) {
     const brands = (await read('SELECT * FROM content_brands WHERE account_id = $1 ORDER BY archived, lower(name), id', account)).map(show);
     const profiles = (await read('SELECT * FROM content_profiles WHERE account_id = $1 ORDER BY archived, handle, id', account)).map(profileRow);
     const files = await read('SELECT id, brand_id, mime, bytes, checksum FROM content_files WHERE account_id = $1 ORDER BY created_at', account);
-    return { brands, profiles, files, now: new Date().toISOString(), bytes: files.reduce((n, f) => n + f.bytes, 0) };
+    const c = await connection(read);
+    const automation = { enabled:c.enabled, linked:Object.keys(c.links), revision:c.revision };
+    return { brands, profiles, files, automation, now: new Date().toISOString(), bytes: files.reduce((n, f) => n + f.bytes, 0) };
   }
 
   // Settings have no updated_at. Compare versions after acquiring the same lock as posts.
@@ -1111,10 +1121,146 @@ function dataFor(db, user, today, copy) {
     return saved.map(card);
   }, { member: intake });
 
+  // Only the server sees the destination IDs. A new key, Off or a changed link
+  // invalidates every open approval form, even if the owner turns it on again.
+  async function connection(sql) {
+    const [row] = await sql('SELECT * FROM content_connections WHERE account_id = $1', account);
+    return row ? { ...row, links:JSON.parse(row.links) } :
+      { account_id:account, service:'', revision:'', enabled:false, ready:false, links:{} };
+  }
+  const posting = () => write(async sql => {
+    const settings = await connection(sql);
+    const [{ count }] = await sql(`SELECT count(*) AS count FROM content_posts
+      WHERE account_id = $1 AND delivery <> '' AND state = 'scheduled'`, account);
+    return { settings, count };
+  }, { owner:true });
+
+  async function saveConnection(sql, now, old, fields) {
+    const next = { ...old, challenge:null, operator_id:null, expires:null, ...fields, revision:crypto.randomUUID() };
+    await sql(`INSERT INTO content_connections (id,account_id,service,generation,revision,enabled,links,challenge,operator_id,expires,site,ready)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      ON CONFLICT (account_id) DO UPDATE SET service=$3,generation=$4,revision=$5,enabled=$6,links=$7,
+      challenge=$8,operator_id=$9,expires=$10,site=$11,ready=$12`,
+      old.id || account, account, next.service, next.generation || '', next.revision, next.enabled,
+      JSON.stringify(next.links), next.challenge, next.operator_id, next.expires, next.site, next.ready);
+    await history(sql, now, 'changed', 'content_connections', [{id:account,name:'Posting service'}], null,
+      { enabled:next.enabled, linked:Object.keys(next.links).length });
+    return next;
+  }
+  function currentRevision(c, revision) {
+    if (revision !== c.revision) conflict('Posting settings changed. Open Connections and check again.');
+  }
+  const configurePosting = (revision, action, choice = {}) => write(async (sql, now) => {
+    const c = await connection(sql);
+    if (action !== 'off') currentRevision(c, revision);
+    if (action === 'off') return saveConnection(sql, now, c, { enabled:false });
+    if (action === 'disconnect') return saveConnection(sql, now, c, { enabled:false, links:{}, ready:false });
+    if (action === 'challenge' && copy === 'real') {
+      return saveConnection(sql, now, c, { challenge:crypto.randomUUID(), operator_id:user.id, site:choice.site,
+        expires:new Date(Date.parse(now)+600000).toISOString() });
+    }
+    if (action === 'connect' && ['local','practice'].includes(copy)) {
+      return saveConnection(sql, now, c, { service:'pretend', generation:crypto.randomUUID(), enabled:false, ready:true, links:{} });
+    }
+    if (!c.ready) conflict('Connect a service in Settings first.');
+    if (action === 'on') {
+      if (!Object.keys(c.links).length) invalid('Link an account in Connections first.');
+      return saveConnection(sql, now, c, { enabled:true });
+    }
+    if (action !== 'link' && action !== 'unlink') invalid('Choose a posting setting.');
+    const profile = await item(sql,'content_profiles',choice.profile,action === 'link');
+    const links = { ...c.links };
+    if (action === 'unlink') delete links[profile.id];
+    else {
+      await item(sql,'content_brands',profile.brand_id,true);
+      if (profile.version !== choice.version || profile.platform !== choice.platform || profile.handle !== choice.handle)
+        conflict('This account changed. Check its name and link it again.');
+      links[profile.id] = choice.destination;
+    }
+    return saveConnection(sql, now, c, { links, enabled:false });
+  }, { owner:true });
+
+  // Terminal only. The live owner starts this in Connections. Consume the code
+  // and turn posting off BEFORE the secret changes, even if the command stops.
+  const beginPostingKey = (code, service, worker) => write(async (sql, now) => {
+    const c = await connection(sql);
+    if (copy !== 'real' || !uuid(code) || code !== c.challenge || user.id !== c.operator_id ||
+        !(c.expires > now) || c.site?.split('.')[0] !== worker)
+      conflict('Open Connections on the real copy and get a fresh setup code for this owner and app.');
+    await sql('SELECT copy FROM this_copy FOR UPDATE');
+    if ((await sql("SELECT 1 FROM content_connections WHERE account_id <> $1 AND generation <> '' LIMIT 1", account)).length)
+      conflict('Another business uses this Worker. Keep a separate app for each service key.');
+    const generation = crypto.randomUUID();
+    await saveConnection(sql, now, c, { service, generation, ready:false, enabled:false, links:{} });
+    return { account, service, generation, site:c.site };
+  }, { owner:true });
+
+  const finishPostingKey = (generation, removed) => write(async (sql, now) => {
+    const c = await connection(sql);
+    if (copy !== 'real' || !generation || c.generation !== generation || c.ready) conflict('Setup changed. Check Connections.');
+    await saveConnection(sql, now, c, removed ? { generation:'', service:'', ready:false } : { ready:true });
+  }, { owner:true });
+
+  // The transaction returning successfully is the ONLY permission to submit.
+  // In particular a read of this row can never grant permission, even after a crash.
+  const claimDelivery = (id, body, destination) => write(async (sql, now) => {
+    only(body,['version','brandVersion','profileVersion','revision','when','confirmed','previewed']);
+    const c = await connection(sql);
+    currentRevision(c,body.revision);
+    const row = await item(sql,'content_posts',id);
+    if (row.restored || row.delivery || row.state !== 'review' || row.version !== body.version)
+      conflict('Check this one. Open the post and check the service before taking any action.');
+    const p = await item(sql,'content_profiles',row.profile_id,true);
+    const b = await item(sql,'content_brands',p.brand_id,true);
+    if (!c.enabled || !c.ready || !destination || c.links[p.id] !== destination ||
+        p.version !== body.profileVersion || b.version !== body.brandVersion)
+      conflict('Posting is off or the account changed. Check Connections and review the post again.');
+    const post = card(row);
+    if (body.confirmed !== true || (post.media.length && body.previewed !== true))
+      invalid('Check the preview and confirm automatic posting first.');
+    await draftFields(sql, p, { ...post, intent:'review' }, now);
+    const choice = await timing(sql,now,p,b,body.when,true,id);
+    if (Date.parse(choice.proposed_at) - Date.parse(now) < 120000) invalid('Choose a time at least two minutes ahead.');
+    await insert(sql,'content_receipts',[{ id, account_id:account, service:c.service, generation:c.generation, destination }]);
+    const saved = await change(sql,now,'content_posts',{ ...row,name:'@'+p.handle },
+      { ...choice, state:'scheduled', slot_at:choice.proposed_at, approver_id:user.id, approved_at:now, delivery:'checking' },
+      'approved',{ state:'scheduled', slot_at:choice.proposed_at, delivery:'checking' });
+    return card(saved);
+  }, { owner:true });
+
+  const checkReceipt = (id, revision) => write(async (sql, now) => {
+    const c = await connection(sql);
+    currentRevision(c,revision);
+    const row = await item(sql,'content_posts',id);
+    const [r] = await sql('SELECT * FROM content_receipts WHERE account_id=$1 AND id=$2',account,id);
+    if (!r?.submission || row.restored || row.state !== 'scheduled' || !c.ready || c.service !== r.service || c.generation !== r.generation)
+      conflict('Check this one in the original service. There is no matching receipt here. Do not post again.');
+    if (Date.parse(now)-Date.parse(r.last_check) < 12000) conflict('Wait 12 seconds before checking again.');
+    await sql('UPDATE content_receipts SET last_check=$3 WHERE account_id=$1 AND id=$2',account,id,now);
+    return { version:row.version, submissionId:r.submission, utc:row.slot_at };
+  }, { owner:true });
+
+  const finishDelivery = (id, version, { submissionId, state, url }) => write(async (sql, now) => {
+    const row = await item(sql,'content_posts',id);
+    if (!row.delivery || row.restored || row.version !== version || row.state !== 'scheduled')
+      conflict('Check this one in the service. Do not post again.');
+    if (submissionId) {
+      const saved = await sql(`UPDATE content_receipts SET submission=$3 WHERE account_id=$1 AND id=$2
+        AND submission IS NULL RETURNING id`, account,id,submissionId);
+      if (!saved.length) conflict('Check the original receipt in the service.');
+    }
+    const posted = state === 'posted';
+    const delivery = posted ? 'posted' : state === 'queued' && row.slot_at > now ? 'queued' : 'checking';
+    const fields = posted ? { delivery, state:'posted', slot_at:null, posted_at:now, live_url:url || null } : { delivery };
+    return card(await change(sql,now,'content_posts',{...row,name:'Automatic post'},fields,posted?'posted':'changed',
+      { delivery, state:posted?'posted':'scheduled' }));
+  }, { owner:true });
+
   const postAction = (id, action, body) => write(async (sql, now) => {
     const row = await findFresh(sql, 'content_posts', id, body.version);
     const p = await item(sql, 'content_profiles', row.profile_id, true);
     const b = await item(sql, 'content_brands', p.brand_id, true);
+    if (row.delivery || row.restored) conflict('Check this one in the service. This post is locked. Do not post again.');
     const scheduled = row.state === 'scheduled';
     const allowed = { edit: ['review','draft','rejected'], hand: ['review'], reject: ['review'], move: ['scheduled'], posted: ['scheduled'], release: ['scheduled'] };
     if (!Object.hasOwn(allowed, action) || !allowed[action].includes(row.state)) conflict('This post changed. Open it again before continuing.');
@@ -1290,6 +1436,7 @@ function dataFor(db, user, today, copy) {
 
   return {
     ...(copy === 'local' && account === 'acct-demo' && { seedPosts }),
+    posting, configurePosting, beginPostingKey, finishPostingKey, claimDelivery, checkReceipt, finishDelivery,
     saveBrand, saveProfile, saveTimes, contentSetup, getFile, prepareFile, registerFile,
     getContent, listContent, busyTimes, findBatch, createPosts, postAction,
     saveBusiness: ({ was, ...input }) => write(async (sql, now) => {

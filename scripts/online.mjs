@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
-import { changesHad, everyRow } from '../src/data.js';
+import { afterRestore, changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
 import { atSupabase, connectionSettings, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
@@ -230,6 +230,7 @@ if (job === 'load') {
     // Postgres can put a person's details in its error, and errors are kept in a file. So only the code is.
     await tx.query(sql).catch((error) => stop(`The database refused that file (${error.code ?? 'the connection dropped'}). Nothing was changed.`));
     await checkStages(tx);
+    await afterRestore(tx);
   });
   const { rows: [{ clients, leads }] } = await db.query('SELECT (SELECT count(*) FROM clients) AS clients, (SELECT count(*) FROM leads) AS leads');
   console.log(`Done. ${clients} clients and ${leads} leads, counting Trash.\nThe app uses this database after your next publish: npm run ${copy}:new-address\nThat file still has every client in it. Delete it once you don't need it: ${rest[0]}`);
