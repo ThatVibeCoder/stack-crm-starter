@@ -97,9 +97,7 @@ function row(item, short) {
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
       .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
-    el('time', { dateTime: item.created_at }, item.post_zone
-      ? dateLabel(item.created_at, item.post_zone, true) + ' ' + zoneLabel(item.post_zone)
-      : moment(item.created_at)));
+    el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
 export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
