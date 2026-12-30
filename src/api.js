@@ -62,6 +62,10 @@ const ROUTES = [
   ['POST', '/api/leads/:id/restore', ({ data, id, body }) => data.restore('leads', id, body)],
   ['POST', '/api/leads/:id/erase', ({ data, id, body }) => data.erase('leads', id, body)],
 
+  ['GET', '/api/executions', ({ data }) => data.listExecutions()],
+  ['POST', '/api/executions/start', ({ data, body }) => data.startExecution(body)],
+  ['POST', '/api/executions/finish', ({ data, body }) => data.finishExecution(body)],
+
   ['GET', '/api/history', ({ data, query }) => data.listHistory(query)],
 
   ['POST', '/api/import/preview', ({ data, body }) => data.previewImport(body)],

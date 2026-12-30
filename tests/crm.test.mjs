@@ -165,6 +165,23 @@ test('meeting uses one local record, names its agent and never prints the privat
   assert.doesNotMatch(JSON.stringify(history), /Private/);
 });
 
+test('a local job pipes reports to the running app without printing its notes', async () => {
+  const send = (step, body) => withInput(JSON.stringify(body), 'execution', step);
+  const first = { run_id: 'week-1', name: 'Monday lead report', team: 'Sales Team', automation: 'monday-report' };
+  const last = { run_id: first.run_id, result: 'Done', note: 'Private line one\nLine two' };
+  for (const [step, report] of [['start', first], ['start', first], ['finish', last], ['finish', last]]) {
+    assert.deepEqual(await send(step, report), { status: 0, said: 'Execution report saved.\n' });
+  }
+  const bad = await send('finish', { ...last, url: 'file:///private' });
+  assert.equal(bad.status, 1);
+  assert.doesNotMatch(bad.said, /Private/);
+  assert.equal((await send('start', { ...first, account_id: 'other' })).status, 1);
+  const rows = await asStaff('executions');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].note, last.note);
+  assert.equal(rows[0].result, last.result);
+});
+
 test('it only talks to the app npm start is running, never to another program at that address', async () => {
   const real = readFileSync(note, 'utf8');
   const asked = [];

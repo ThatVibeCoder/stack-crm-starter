@@ -29,6 +29,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - Content starts by hand. See docs/content.md and `npm run crm -- drafts`. Agents can file local drafts for Review only. Never connect, request a key, turn on, approve, publish or retry an unclear send.
 - Agent teams reads the vault's departments folder. Automations reads the CRM's `automations/index.json`. See docs/your-company-folder.md. Run `npm run teams` to refresh `public/agent-teams.json`. Git ignores the list and publishing leaves it out by default. Putting it online is the owner's choice, never yours.
+- For every scheduled job you make, list it in the CRM and add both execution reports, start and finish, as shown in docs/your-company-folder.md. Check which copy the job can reach first.
 - Three copies, three databases: this computer, practice (online, made-up people) and real.
 
 ## Words the owner uses

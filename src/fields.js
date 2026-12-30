@@ -14,7 +14,7 @@ export const startingStages = (account) => STARTING_STAGES.map(([name, kind, col
 // Everything a full copy holds, in the order the tables depend on each other. A new table goes here too (an owner's own: in
 // own-changes.js): until it does,
 // checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
-export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'meetings', 'to_dos', 'months', 'tasks', 'activity', 'content_brands', 'content_profiles', 'content_files', 'content_posts', 'content_connections', 'content_receipts', ...OWN_TABLES];
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'meetings', 'to_dos', 'months', 'tasks', 'activity', 'content_brands', 'content_profiles', 'content_files', 'content_posts', 'content_connections', 'content_receipts', 'executions', ...OWN_TABLES];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -58,7 +58,7 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos', 'meetings', 'content_brands', 'content_profiles', 'content_files', 'content_posts', 'content_connections', 'content_receipts'],
+  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos', 'meetings', 'content_brands', 'content_profiles', 'content_files', 'content_posts', 'content_connections', 'content_receipts', 'executions'],
   clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
 
@@ -102,6 +102,31 @@ export const TO_DO = {
   due_date: date('Due date'), person_id: text('Who has it', 64), client_id: text('Client', 64), lead_id: text('Lead', 64), staff_notes: text('Staff notes', 10_000),
 };
 export const AGENT_STEP = { step: oneOf('The step', ['take', 'note', 'finish', 'hand over']), agent: text("The agent's name", 40, true), note: text('The note', 2000), person_id: text('Who it goes to', 64) };
+
+const executionId = (value) => {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(value)) throw new Refusal(400, 'Give this run a unique ID of up to 128 letters, numbers or . _ : -');
+  return value;
+};
+export const EXECUTION_START = {
+  run_id: executionId,
+  automation(value) {
+    if (typeof value !== 'string' || !/^[a-z0-9-]{1,64}$/.test(value)) throw new Refusal(400, 'Use the ID from the automation list.');
+    return value;
+  },
+  name: text('Job name', 200, true), team: text('Team', 200, true),
+};
+export const EXECUTION_FINISH = {
+  run_id: executionId, result: oneOf('Result', ['Done', 'Needs a person', 'Failed']), note: text('Note', 2000),
+  url(value) {
+    const link = text('Log or result link', 2048)(value);
+    if (!link) return '';
+    const url = URL.parse(link);
+    if (!/^https?:\/\/[^/\s]/i.test(link) || /[\s\\]/.test(link) || !url || url.username || url.password) {
+      throw new Refusal(400, 'Use an http or https link without sign-in details.');
+    }
+    return link;
+  },
+};
 
 // What a plan owes each month, like [{ name: 'Blog', monthly: 5 }].
 function planItems(value) {

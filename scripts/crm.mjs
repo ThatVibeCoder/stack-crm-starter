@@ -25,6 +25,9 @@ Two with the same name? Use the code in front of it. A task is not the owner's y
 After a call, pipe in JSON with title, meeting_date (YYYY-MM-DD), attendees, staff_notes and promises (one per line):
   npm run crm -- meeting client "Ben Moss" --agent Claude
 Use lead in place of client for a lead. Only the title is required. The date starts at today.
+For a job or team on this computer, pipe in one JSON report per step (docs/your-company-folder.md):
+  npm run crm -- execution start                     run_id, name, team and optional automation ID
+  npm run crm -- execution finish                    same run_id, result (Done, Needs a person or Failed), optional note and url
 For made-up content on this computer:
   npm run crm -- content                              list accounts and get example JSON
   npm run crm -- drafts                               same content setup
@@ -74,7 +77,7 @@ async function ask(method, path, body, actor = 'owner') {
     const contentError = response.status === 409
       ? 'The draft or account changed. Check the same batch and try again.'
       : 'The local app refused the request. Check the draft and its account in Content.';
-    throw new Refusal(response.status, actor === 'staff' ? contentError : answer.error);
+    throw new Refusal(response.status, path.startsWith('/content/') ? contentError : answer.error);
   }
   return answer;
 }
@@ -214,21 +217,29 @@ async function contentSetup() {
   return lines.join('\n');
 }
 
-async function readDraft() {
-  if (process.stdin.isTTY) stop('Pipe one draft in as JSON.');
+async function readJson(what) {
+  if (process.stdin.isTTY) stop(`Pipe one ${what} in as JSON.`);
   const chunks = [];
   let size = 0;
   for await (const chunk of process.stdin) {
     size += chunk.length;
-    if (size > 64_000) stop('Send one draft under 64 KB.');
+    if (size > 64_000) stop(`Send one ${what} under 64 KB.`);
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { stop('Send one draft as JSON.'); }
+  catch { stop(`Send one ${what} as JSON.`); }
+}
+
+async function execution(step) {
+  const body = await readJson('report');
+  const fields = step === 'start' ? ['run_id', 'name', 'team', 'automation'] : ['run_id', 'result', 'note', 'url'];
+  if (!fieldsOnly(body, fields)) stop(`Only send ${fields.join(', ')}.`);
+  await ask('POST', '/executions/' + step, body, 'staff');
+  return 'Execution report saved.';
 }
 
 async function intake() {
-  const draft = await readDraft();
+  const draft = await readJson('draft');
   if (!fieldsOnly(draft, ['batch', 'brand', 'platform', 'choices', 'caption', 'media', 'options'])
     || !uuid(draft.batch) || !uuid(draft.brand) || typeof draft.platform !== 'string' || !Object.hasOwn(PLATFORMS, draft.platform)) {
     stop('Send a batch ID, brand ID, platform and draft fields. Use the example from npm run crm -- content.');
@@ -274,6 +285,7 @@ const { month: started, agent } = typed.values;
 const named = started === undefined && agent?.trim(); // the task list's own commands need the agent's name
 const contentAgent = named && named.length <= 60 && process.argv.slice(2).every(value => value === plain(value));
 const run = {
+  execution: () => ['start', 'finish'].includes(name) && !rest.length && !Object.keys(typed.values).length && (() => execution(name)),
   content: () => started === undefined && !rest.length && (name === undefined && agent === undefined ? contentSetup : name === 'review' && contentAgent && intake),
   drafts: () => started === undefined && name === undefined && (agent === undefined ? contentSetup : contentAgent && intake),
   meeting: () => named && ['client', 'lead'].includes(name) && rest.length === 1 && (() => meeting(name, rest[0])),

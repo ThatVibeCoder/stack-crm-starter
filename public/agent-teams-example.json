@@ -5,6 +5,13 @@
   { "id": "new-client", "name": "Client welcome tasks", "purpose": "Adds a checklist for a new client.", "type": "event", "when": "A lead moves to Won", "team": "Sales Team", "runner": "CRM", "check": "Task list, then New" },
   { "id": "drafts", "name": "Weekly content draft", "purpose": "Prepares next week’s posts for review.", "type": "schedule", "when": "Friday at 2 pm Eastern", "team": "Content Team", "runner": "Scheduled task on Mac", "check": "Drafts folder" }
  ],
+ "exampleRuns": [
+  { "id": "sample-1", "automation": "new-client", "name": "Client welcome tasks", "team": "Sales Team", "started_at": "2026-12-28T16:20:00Z", "finished_at": "2026-12-28T16:20:04Z", "result": "Done", "note": "Added four tasks to the welcome list.", "url": "https://example.org/log/1" },
+  { "id": "sample-2", "automation": "lead-report", "name": "Monday lead report", "team": "Sales Team", "started_at": "2026-12-28T14:00:00Z", "finished_at": "2026-12-28T14:01:12Z", "result": "Done", "note": "Three leads need a call.\nTwo asked for a quote. One needs a date for the first meeting.", "url": "https://example.org/log/2" },
+  { "id": "sample-3", "automation": "drafts", "name": "Weekly content draft", "team": "Content Team", "started_at": "2026-12-25T19:00:00Z", "finished_at": "2026-12-25T19:04:38Z", "result": "Needs a person", "note": "Check the Friday draft before it goes out.", "url": "https://example.org/log/3" },
+  { "id": "sample-4", "automation": "", "name": "Check the release", "team": "Build Team", "started_at": "2026-12-22T17:10:00Z", "finished_at": "2026-12-22T17:10:36Z", "result": "Failed", "note": "The test page did not open.", "url": "https://example.org/log/4" },
+  { "id": "sample-5", "automation": "lead-report", "name": "Monday lead report", "team": "Sales Team", "started_at": "2026-12-21T14:00:00Z", "finished_at": "2026-12-21T14:00:52Z", "result": "Done", "note": "All leads have a next step.", "url": "https://example.org/log/5" }
+ ],
  "exampleFiles": [
   { "names": ["Content Team", "Writer", "Reviewer"], "files": [
    [

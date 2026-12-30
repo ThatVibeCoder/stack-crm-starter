@@ -46,6 +46,10 @@ export function readAddress(screens) {
     const tab = /^(?:review|calendar|new|post\/[a-f0-9-]{36}(?:\/edit)?)$/.test(suffix) ? '/' + suffix : '';
     return { name, view:platform + tab + (params ? '?' + params : '') };
   }
+  if (name === 'agents' && view === '_executions') {
+    const job = location.hash.split('/')[2];
+    return { name, view: job && /^[a-z0-9-]{1,64}$/.test(job) ? view + '/' + job : view };
+  }
   if (name === 'settings') return { name, view: ['you', 'brands', 'profiles', 'times', 'automations', 'business', 'stages', 'setup', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
   if (!name) return { name: 'dashboard', view: '' };
   if (['client', 'agents', 'meetings'].includes(name)) return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' };

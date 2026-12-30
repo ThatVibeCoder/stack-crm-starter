@@ -15,7 +15,7 @@ See who needs a call, which clients are behind and what your team promised to do
 - **Task list** is for extra jobs. Open **My tasks** to see yours.
 - **Meetings** keeps notes with the lead or client. Turn a promise into a task with one click.
 - **[Content](docs/content.md)** lets you write, preview and review posts for six networks. Post by hand for free or [connect a posting service](docs/content.md#connect-a-posting-service).
-- **Agent teams** shows who does what and how a job moves through a team. **Automations** lists jobs and where to check them.
+- **Agent teams** shows who does what and how a job moves through a team. **Automations** links each job to its latest run. **Executions** shows [what jobs and teams report](docs/your-company-folder.md#report-each-run).
 - **Settings** opens from your name at the bottom of the menu. Owners can change the business name, lead stages and setup tasks.
 
 | Leads | This month | Agent teams |

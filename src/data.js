@@ -10,13 +10,14 @@
 import { PLATFORMS, validatePost, validateZone, validateWeekly, isOpening, instants, local } from '../public/content-rules.js';
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
+import { AGENT_STEP, BUSINESS, CLIENT, EXECUTION_FINISH, EXECUTION_START, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
 const STAFF_HISTORY = "record_type NOT IN ('teammate', 'setup', 'content-setting') AND action <> 'exported'";
-const ONE = { content_connections: 'content-setting', content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const UNFINISHED = "finished_at IS NULL AND created_at::timestamptz <= now() - interval '24 hours'";
+const ONE = { executions: 'execution', content_connections: 'content-setting', content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -922,6 +923,38 @@ function dataFor(db, user, today, copy) {
     return { erased, left };
   }, { owner: true });
 
+  // ---- Executions. The database sets both times. A late finish can still come in. ----
+  const listExecutions = () => read(
+    `SELECT id, automation, name, team, created_at AS started_at, finished_at, staff_notes AS note, url,
+      CASE WHEN ${UNFINISHED} THEN 'No finish reported' ELSE result END AS result
+     FROM executions WHERE account_id = $1 ORDER BY created_at DESC, id DESC`, account);
+
+  const execution = async (sql, run) => (await sql('SELECT * FROM executions WHERE account_id = $1 AND run_id = $2', account, run))[0];
+
+  const startExecution = input => write(async (sql, now) => {
+    const { run_id, automation = '', name, team } = clean(EXECUTION_START, input);
+    if (!run_id || !name || !team) throw new Refusal(400, 'Send a run ID, name and team.');
+    const old = await execution(sql, run_id);
+    if (old) {
+      if (different(old, { automation, name, team })) throw new Refusal(409, 'That run ID already belongs to another job.');
+      return { id: old.id }; // A repeated start must never reopen a finished run.
+    }
+    const row = await add(sql, now, 'executions', { run_id, automation, name, team }, { result: 'Running' }, 'started');
+    return { id: row.id };
+  });
+
+  const finishExecution = input => write(async (sql, now) => {
+    const { run_id, result, note, url } = clean(EXECUTION_FINISH, input);
+    if (!run_id || !result) throw new Refusal(400, 'Send the run ID and result.');
+    const row = await execution(sql, run_id);
+    if (!row) throw new Refusal(404, 'Report the start of this run first.');
+    const update = { result, staff_notes: note ?? row.staff_notes, url: url ?? row.url, finished_at: row.finished_at ?? now };
+    if (different(row, update)) {
+      await change(sql, now, 'executions', row, update, row.finished_at ? 'updated' : 'finished', { result });
+    }
+    return { id: row.id };
+  });
+
   // ---- history ----
 
   async function listHistory({ type = '', id = '', before = '' }) {
@@ -1393,6 +1426,8 @@ function dataFor(db, user, today, copy) {
     const staff = user.role !== 'owner';
     const marks = TABLES.filter((name) => !staff || name !== 'team').map((name) => {
       if (staff && name === 'accounts') return '(SELECT json_build_array(name, color)::text FROM accounts WHERE id = $1)';
+      // A run can become overdue without a save. Wake an open table when that happens.
+      if (name === 'executions') return `(SELECT concat_ws('-', count(*), sum(xmin::text::bigint), count(*) FILTER (WHERE ${UNFINISHED})) FROM executions WHERE account_id = $1)`;
       const visible = staff && name === 'activity' ? ` AND ${STAFF_HISTORY}` : '';
       return `(SELECT count(*) || '-' || coalesce(sum(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1${visible})`;
     });
@@ -1472,6 +1507,7 @@ function dataFor(db, user, today, copy) {
     listToDos, addToDo, saveToDo, agentStep, getSetup, saveSetup,
     listMeetings, addMeeting, saveMeeting, promiseTask,
     finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
+    listExecutions, startExecution, finishExecution,
     listHistory, previewImport, runImport, exportAll, lastFullCopy, latest,
     listTeam, addTeammate, saveTeammate,
   };
