@@ -9,7 +9,7 @@ Why our copy is the way it is, so nobody undoes it by accident.
 - [x] Set up brands, social accounts and posting times.
 - [x] Open a platform, review a post and mark it posted by hand.
 - [x] Write and preview posts for six platforms.
-- [ ] Plan and move posts on a calendar.
+- [x] Plan and move posts on a calendar.
 - [ ] Try the examples and add a draft from the guide.
 
 The task list. Claude or Codex: add your own here, one small piece each, and tick it off once it's in main.

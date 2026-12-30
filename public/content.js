@@ -1,4 +1,5 @@
 // One platform at a time. Keep the entire set of reservations when narrowing the visible list.
+import { calendar } from './content-calendar.js';
 import { editor } from './content-editor.js';
 import { PLATFORMS, local, openings } from './content-rules.js';
 import { button, el, handsOff, keepFocus, toast } from './ui.js';
@@ -41,7 +42,7 @@ function header(ctx) {
     !ctx.editing && el('div',{class:'cc-tools'},
       brands.length>1 && filter('Brand',brands.map(b=>[b.id,b.name]),'brand'),
       allProfiles.length>0 && filter('Account',[['','All accounts'],...allProfiles.map(p=>[p.id,'@'+p.handle])],'profile'),
-      allProfiles.length>0 && link(href('new'),'+ Create post','cc-primary')));
+      tab!=='calendar' && allProfiles.length>0 && link(href('new'),'+ Create post','cc-primary')));
   return el('header',{},heading,el('div',{class:'cc-tabs'},tabs.map(([key,name])=>
     el('a',{href:href(key),'aria-current':tab===key?'page':null},name,key==='review' && el('span',{},String(stats)))),
     owner && link('#settings/times','Posting times','cc-times')),
@@ -154,14 +155,14 @@ export async function contentScreen(box,me,view) {
     }
     ctx?.dispose?.();
     ctx={me,revision,person:personKey && btoa(String.fromCharCode(...new Uint8Array(personKey))),owner:me.role==='owner',brand,brands,platform,tab,query,profiles,allProfiles,now,posts,files,storage,href,matches,
-      thumb:p=>thumb(p,files),refresh:()=>draw(true),openMove:p=>moveForm(ctx,p),move:(p,when)=>movePost(ctx,p,when)};
+      thumb:p=>thumb(p,files),refresh:()=>draw(true),openMove:p=>moveForm(ctx,p),move:(p,when,undo)=>movePost(ctx,p,when,undo)};
     ctx.editing=Boolean((tab==='new' || (edit && post && ['draft','review','rejected'].includes(post.state))) && brand && allProfiles.length && !brand.archived && !target?.archived);
     ctx.allPosts=all.filter(p=>allProfiles.some(s=>s.id===p.profile_id));
     const content = id && !post ? el('p',{class:'empty'},'Post unavailable') :
       !brand || !allProfiles.length ? setup(ctx) :
       ctx.editing ? editor(ctx,post || null) :
       tab==='post' ? detail(ctx,post,all.filter(p=>p.batch===post.batch)) :
-      tab==='calendar' ? el('section',{class:'cc-panel'},el('h2',{},'Calendar'),posts.filter(p=>matches(p,query.get('filter')||'scheduled')).sort((a,b)=>a.slot_at.localeCompare(b.slot_at)).map(p=>link(href('post/'+p.id),date(p.slot_at,brand.zone)+' · '+titleOf(p)))) :
+      tab==='calendar' ? calendar(ctx) :
       tab==='review' ? review(ctx) : overview(ctx);
     if(ctx.editing) ctx.dispose=()=>content.dispose();
     keepFocus(box,()=>box.replaceChildren(header(ctx),content));

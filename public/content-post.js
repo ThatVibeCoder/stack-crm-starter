@@ -10,7 +10,7 @@ const identity = (ctx,p) => ctx.brand.name+' · '+PLATFORMS[ctx.platform].name+'
 const action = (p,key,body={}) => post('/content/posts/'+p.id+'/'+key,{version:p.version,...body});
 const saved = ctx => async()=>{toast('Saved.');await ctx.refresh();};
 const timing = (ctx,p,when) => ({when,brandVersion:ctx.brand.version,profileVersion:account(ctx,p).version});
-export const movePost = (ctx,p,when) => action(p,'move',timing(ctx,p,when));
+export const movePost = (ctx,p,when,undo=false) => action(p,'move',{...timing(ctx,p,when),undo});
 
 export function moveForm(ctx,p,approve=false) {
   const {brand:{zone},now}=ctx;

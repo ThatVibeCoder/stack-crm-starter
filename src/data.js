@@ -1048,14 +1048,21 @@ function dataFor(db, user, today, copy) {
   }
 
   // Even an explicit choice must round-trip: no silent move across a clock change.
-  async function timing(sql, now, p, brand, when, reserve = false, except = '') {
+  async function timing(sql, now, p, brand, when, reserve = false, except = '', undo = false) {
     if (when == null && !reserve) return { proposed_at: null, time_source: null, rule_version: null };
     only(when, ['day','time','offset','utc','source','ruleVersion']);
     const { day, time, offset, utc, source, ruleVersion } = when;
     const possible = rule(() => instants(day, time, brand.zone));
     if (!possible.includes(utc) || local(utc, brand.zone).offset !== offset || !['custom','weekly'].includes(source))
       invalid('Choose an exact time in this brand’s time zone. Check the UTC offset.');
-    if (utc <= now) conflict('That time has passed. Choose a future time.');
+    if (utc <= now) {
+      // Undo can put a missed post back exactly where this owner just moved it from.
+      if (!undo) conflict('That time has passed. Choose a future time.');
+      const [last] = await sql(`SELECT actor_id, action, before FROM activity
+        WHERE account_id = $1 AND record_type = 'content-post' AND record_id = $2 ORDER BY id DESC LIMIT 1`, account, except);
+      if (last?.actor_id !== user.id || last.action !== 'moved' || JSON.parse(last.before)?.slot_at !== utc)
+        conflict('This move can no longer be undone. Check the calendar.');
+    }
     if (source === 'weekly' && (ruleVersion !== p.rule_version || !openings(JSON.parse(p.weekly), brand.zone, now, [], day, 1).includes(utc)))
       conflict('Posting times changed. Choose an opening again.');
     if ((await sql('SELECT 1 FROM content_posts WHERE account_id = $1 AND profile_id = $2 AND slot_at = $3 AND id <> $4', account, p.id, utc, except)).length)
@@ -1118,14 +1125,14 @@ function dataFor(db, user, today, copy) {
         invalid('Use a public https link or leave it blank.');
       fields = { state: 'posted', posted_at: now, live_url: link };
     } else {
-      only(body, ['version','when','brandVersion','profileVersion','previewed']);
+      only(body, ['version','when','brandVersion','profileVersion',scheduled?'undo':'previewed']);
       if (p.version !== body.profileVersion || b.version !== body.brandVersion) conflict('The brand or account changed. Check the preview again.');
       if (!scheduled) {
         const post = card(row);
         await draftFields(sql, p, { ...post, intent: 'review' }, now);
         if (post.media.length && body.previewed !== true) invalid('Check every photo and play the video before approving.');
       }
-      const choice = await timing(sql, now, p, b, body.when, true, id);
+      const choice = await timing(sql, now, p, b, body.when, true, id, scheduled && body.undo === true);
       fields = { ...choice, state: 'scheduled', slot_at: choice.proposed_at, ...(!scheduled && { approver_id: user.id, approved_at: now }) };
     }
     const { state, slot_at, reason, proposed_at } = { ...row, ...fields };

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {after,before,test} from 'node:test';
+import {api,open,skip,startApp,stopApp} from './browser.mjs';
+before(startApp);
+after(stopApp);
+
+test('all future posts, month drag, Undo and a phone move', {skip}, async()=>{
+  const page=await open('owner');
+  const b=await api(page,'POST','/content/brands',{name:'Paper Cranes',zone:'UTC'});
+  const p=await api(page,'POST','/content/profiles',{brand_id:b.id,platform:'x',handle:'papertests'});
+  const [card]=await api(page,'POST','/content/posts',{batch:crypto.randomUUID(),brand:b.id,platform:'x',caption:'First flight',intent:'review',choices:[{profile:p.id}]});
+  const when={source:'custom',day:'2090-02-02',time:'11:30',offset:'UTC+00:00',utc:'2090-02-02T11:30:00.000Z'};
+  await api(page,'POST','/content/posts/'+card.id+'/hand',{version:1,profileVersion:1,brandVersion:1,when});
+  await page.evaluate(()=>{location.hash='#content/x';});
+  await page.locator('.cc-metric.scheduled').click();
+  await page.getByText('First flight').waitFor();
+  await page.evaluate(()=>{location.hash='#content/x/calendar?month=2090-02';});
+  const day=i=>page.locator('.cc-calendar-day:not(.cc-calendar-outside)').nth(i-1);
+  await day(2).locator('.cc-calendar-post').dragTo(day(4),{targetPosition:{x:10,y:10}});
+  await day(4).getByText('First flight').waitFor();
+  await page.getByText('Undo',{exact:true}).click();
+  await day(2).getByText('First flight').waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByText('List',{exact:true}).click();
+  await page.getByText('Move',{exact:true}).click();
+  await page.locator('dialog[open] input[type=date]').fill('2090-02-10');
+  await page.locator('dialog[open] button[type=submit]').click();
+  await page.locator('.cc-calendar-group time[datetime="2090-02-10T11:30:00.000Z"]').waitFor();
+  assert.equal((await api(page,'GET','/content/posts/'+card.id)).version,5);
+  assert.deepEqual(page.errors,[]);
+});
