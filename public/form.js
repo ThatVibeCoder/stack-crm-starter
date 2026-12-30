@@ -1,6 +1,7 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
 import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, keepFocus, keepKeyboard, leaveDialog, money, openDialog, toast, today } from './ui.js';
 import { get, getFresh, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
+import { guardPage } from './business-form.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
 import { address, pageOn, savedMessage } from './views.js';
@@ -271,7 +272,7 @@ function openForm(table, record, { request: addRequest, stages, onSaved, just, t
     } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   };
 
-  if (addRequest) form.dataset.here = location.hash;
+  if (addRequest) form.leavePage = guardPage(leaveDialog);
   openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past),
     () => Object.keys(changes()).length > 0, () => removeEventListener('stages', followStages));
   if (inputs.stage_id) {

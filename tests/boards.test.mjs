@@ -286,3 +286,20 @@ test('a retry of a completed task after midnight keeps its original date', { ski
   assert.ok(first.id);
   assert.deepEqual(retry, first);
 });
+
+test('canceling Back in More details keeps the previous page in browser history', { skip }, async () => {
+  const page = await open('owner', 'month');
+  await go(page, 'clients');
+  await page.locator('.screen.clients h1').waitFor();
+  await go(page, 'leads');
+  await (await quick(page)).fill('Keep the previous page');
+  await page.getByRole('button', { name: 'More details' }).click();
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.goBack();
+  await page.waitForURL('**/#leads');
+  assert.equal(await page.locator('dialog[open] #field-name').inputValue(), 'Keep the previous page');
+  page.once('dialog', dialog => dialog.accept());
+  await page.goBack();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(new URL(page.url()).hash, '#clients');
+});
