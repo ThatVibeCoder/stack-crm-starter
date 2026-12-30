@@ -41,7 +41,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     onclick: (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return; // opening another tab leaves this one alone
       const already = address(name, view) === location.hash;
-      if (already) again?.();
+      if (already && again && !phone.matches) { event.preventDefault(); again(); return; } // only the links open or close
       onSame(name, already);
       closeMenu(main);
     },
@@ -60,6 +60,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       const here = place.getAttribute('aria-current');
       if (here !== 'page') shut = false;
       const open = phone.matches || (Boolean(here) && !shut); // the phone's menu closes on each tap, so there everything shows
+      if (!open && links.contains(document.activeElement)) place.focus({ preventScroll: true });
       links.classList.toggle('open', open);
       place.setAttribute('aria-expanded', String(open));
     }
@@ -84,8 +85,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   unfold.replaceChildren(icon('fold'));
   unfold.onclick = () => showMenu(true);
   function showMenu(open) {
-    clearTimeout(soon);
-    peek(false);
+    hide();
     document.body.classList.add('smooth'); // only now, so the page doesn't slide as it first opens
     document.body.classList.toggle('no-menu', !open);
     remember(key('width'), open ? 'open' : 'folded');
@@ -94,10 +94,19 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   // Closed, it slides out over the page for a mouse at the left edge or on the button, and back when the mouse leaves.
   let soon, going = false;
+  const near = [document.getElementById('menu-edge'), unfold, side];
   function peek(open) {
-    going = open;
-    if (!open && choices.matches(':popover-open')) choices.hidePopover();
-    document.body.classList.toggle('peek', open);
+    // Someone using it keeps it: an open list, or the keyboard inside.
+    if (!open && (choices.matches(':popover-open') || side.querySelector(':focus-visible'))) open = document.body.classList.contains('peek');
+    going = open && !phone.matches && document.body.classList.contains('no-menu');
+    document.body.classList.toggle('peek', going);
+  }
+  function hide() {
+    clearTimeout(soon);
+    if (choices.matches(':popover-open')) choices.hidePopover();
+    if (document.body.classList.contains('peek') && side.contains(document.activeElement)) unfold.focus({ preventScroll: true });
+    document.body.classList.remove('peek');
+    going = false;
   }
   const later = (open, wait) => {
     if (open === going) return;
@@ -105,15 +114,13 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     clearTimeout(soon);
     soon = setTimeout(peek, wait, open);
   };
-  for (const spot of [document.getElementById('menu-edge'), unfold, side]) {
+  for (const spot of near) {
     // A real move, so closing the menu with the mouse resting here doesn't bring it straight back.
-    spot.addEventListener('pointermove', (event) => {
-      if (event.pointerType !== 'touch' && !event.buttons && document.body.classList.contains('no-menu')) later(true, 80);
-    });
-    // Past the window's own edge is still reaching for the menu.
-    spot.addEventListener('pointerleave', (event) => { if (event.clientX > 0) later(false, 250); });
+    spot.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' && !event.buttons && !phone.matches && document.body.classList.contains('no-menu')) later(true, 80); });
+    // From one of these to another is still the menu. Out of the window gets longer, as it's easy to overshoot the edge.
+    spot.addEventListener('pointerleave', (event) => { if (!near.some((one) => one.contains(event.relatedTarget))) later(false, event.relatedTarget ? 250 : 800); });
   }
-  main.addEventListener('pointerenter', () => later(false, 250));
+  main.addEventListener('pointermove', () => later(false, 250));
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
@@ -142,10 +149,12 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   document.body.classList.toggle('no-menu', (remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
   markPlace(...location.hash.slice(1).split('/'));
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(null); groups.forEach((update) => update()); });
+  phone.addEventListener('change', () => { closeMenu(null); hide(); groups.forEach((update) => update()); });
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
-  addEventListener('keydown', (event) => { if (event.key === 'Escape') { clearTimeout(soon); peek(false); } });
-  addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || choices.matches(':popover-open') || document.querySelector('dialog[open]')) return; // that closes first
+    if (document.body.classList.contains('menu-open')) closeMenu(); else if (document.body.classList.contains('peek')) hide();
+  });
   addEventListener('keydown', (event) => {
     if (event.key !== '[' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
     if (document.querySelector('dialog[open], .settings-menu') || event.target.closest?.('input, textarea, select')) return;

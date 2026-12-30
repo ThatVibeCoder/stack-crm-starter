@@ -7,7 +7,7 @@ folder and say: "Bring change 1 into my copy, keep anything we changed ourselves
 - Click a place and its links open under it, while the last ones close. Click it again to close them. There's no separate arrow.
 - The numbers beside each place are gone. Dashboard and each screen still show theirs.
 
-`public/sidebar.js`, `public/index.html`, `public/styles.css`, `public/dashboard.js`, `public/app.js`, `public/server.js` and `public/views.js` changed, and a comment in `src/data.js`. The database didn't.
+`public/sidebar.js`, `public/index.html`, `public/styles.css`, `public/dashboard.js`, `public/app.js`, `public/server.js`, `public/board.js` and `public/views.js` changed, and a comment in `src/data.js`. The database didn't.
 
 ## 15. A menu that closes (December 29, 2026)
 - The button at the top of the menu now closes it all the way, and the page fills the space. The button in the corner brings it back. So does the `[` key.

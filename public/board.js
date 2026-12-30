@@ -72,7 +72,7 @@ function card(lead) {
   return node;
 }
 
-const menuEdge = () => document.getElementById('side').getBoundingClientRect().right;
+const menuEdge = () => (document.body.classList.contains('no-menu') ? 0 : document.getElementById('side').getBoundingClientRect().right);
 const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (saved) => {
   // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
   if (saved && leads.some((other) => other.id === saved.id)) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, render); }

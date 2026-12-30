@@ -250,6 +250,19 @@ test('closed, the menu slides out for the mouse and goes back, and a pick inside
   await page.keyboard.press('Escape');
   await side.waitFor({ state: 'hidden' });
   await page.mouse.move(700, 500);
+  await page.mouse.move(11, 400); // the panel slides in under a mouse that stays still
+  await side.waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await side.isVisible(), true);
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.mouse.move(700, 500);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#add-menu').isVisible(), true, 'an open list keeps it');
+  await page.keyboard.press('Escape');
+  assert.equal(await side.isVisible(), true, 'the list closes first');
+  await page.keyboard.press('Escape');
+  await side.waitFor({ state: 'hidden' });
+  assert.equal(await focused(page), 'show-menu');
   await page.mouse.move(3, 400);
   await side.waitFor();
   await page.reload();
@@ -340,7 +353,8 @@ test('the ten CRM screens fit phones and use the space next to the menu on wide 
     await page.locator('.screen.' + name.split('/')[0] + ' ' + ready).first().waitFor();
     for (const width of [390, 1440, 1900, 2560]) {
       await page.setViewportSize({ width, height: 900 });
-      const result = await page.evaluate(() => {
+      const result = await page.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().map((one) => one.finished)); // the menu slides in as the window grows
         const box = document.querySelector('.settings-panel .list, .screen:not(.settings)').getBoundingClientRect();
         const side = document.querySelector('.settings-menu') ?? document.querySelector('#side');
         return [document.documentElement.scrollWidth <= innerWidth, box.left - side.getBoundingClientRect().right, innerWidth - box.right];
