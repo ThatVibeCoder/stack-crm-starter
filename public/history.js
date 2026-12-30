@@ -95,7 +95,7 @@ function row(item, short) {
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
-export function sentence({ action, record_type: type, record_name: name, after }, short) {
+export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
   if (type === 'content-post') {
     const subject = short ? 'this post' : name;
     if (action === 'returned') return 'returned '+subject+' to Review';
@@ -103,6 +103,7 @@ export function sentence({ action, record_type: type, record_name: name, after }
     if (action === 'posted') return 'marked '+subject+' as posted';
     if (action === 'approved') return 'approved '+subject+' for manual posting';
     if (action === 'moved') return 'moved '+subject;
+    if (before?.state === 'review' && after?.state === 'review') return 'edited '+subject+' in Review';
     if (after?.state === 'review') return 'sent '+subject+' to Review';
     if (after?.state === 'draft') return 'saved '+subject+' as a draft';
     if (after?.state === 'scheduled') return 'scheduled '+subject;

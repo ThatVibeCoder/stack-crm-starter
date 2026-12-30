@@ -44,6 +44,7 @@ export function moveForm(ctx,p,approve=false) {
     el('span',{class:'quiet'},'This only sets a time. You publish it yourself.')],()=>{
       const utc=offset.value;
       if(!utc) throw Error('Pick a time and UTC offset.');
+      if(!approve && utc===p.slot_at) throw Error('Choose a different date or time to move this post.');
       const when={...local(utc,zone),utc,source:free.includes(utc)?'weekly':'custom',ruleVersion:profile.rule_version};
       return approve?action(p,'hand',{...timing(ctx,p,when),previewed:attested.checked}):movePost(ctx,p,when);
     },saved(ctx),submit);
@@ -96,7 +97,7 @@ export function detail(ctx,p,siblings) {
   const ready=()=>checked;
   const info=el('div',{class:'cc-side'},el('section',{class:'cc-panel'},
     el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},missed?'Missed':p.state)),
-    el('p',{},when?[dateLabel(at,zone,true),'·',zone,when.offset].join(' · '):'No time yet'),
+    el('p',{},when?[dateLabel(at,zone,true),zone,when.offset].join(' · '):'No time yet'),
     p.caption && el('p',{class:'cc-caption'},p.caption),
     Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{
       const name=key.replace(/([A-Z])/g,' $1').toLowerCase();

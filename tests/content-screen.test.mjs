@@ -7,7 +7,8 @@ test('open Content, reject with a reason, and return from Settings on a phone',{
   const p=await open('owner','leads',PHONE);
   const b=await api(p,'POST','/content/brands',{name:'Sea Glass',zone:'UTC'});
   const s=await api(p,'POST','/content/profiles',{brand_id:b.id,platform:'x',handle:'seaglass'});
-  await api(p,'POST','/content/posts',{brand:b.id,platform:'x',choices:[{profile:s.id}],batch:crypto.randomUUID(),intent:'review',caption:'Glass and light'});
+  const when={day:'2090-01-05',time:'13:00',utc:'2090-01-05T13:00:00.000Z',offset:'UTC+00:00',source:'custom'};
+  await api(p,'POST','/content/posts',{brand:b.id,platform:'x',choices:[{profile:s.id,when}],batch:crypto.randomUUID(),intent:'review',caption:'Glass and light'});
   await p.locator('#open-menu').click();
   const toggle = p.getByRole('button',{name:'Content',exact:true});
   await toggle.click();
@@ -17,6 +18,12 @@ test('open Content, reject with a reason, and return from Settings on a phone',{
   await p.locator('.cc-metric.review').click();
   await p.getByText('Glass and light').click();
   await p.getByText('sent this post to Review').waitFor();
+  await p.getByText(/at 1:00 PM · UTC · UTC\+00:00/).waitFor();
+  await p.getByText('Edit',{exact:true}).click();
+  await p.getByLabel('Caption').fill('Blue glass and light');
+  await p.getByRole('button',{name:'Send to Review'}).click();
+  await p.getByText('edited this post in Review').waitFor();
+  assert.equal(await p.getByText('sent this post to Review').count(),1);
   await p.getByRole('button',{name:'Approve',exact:true}).waitFor();
   await p.getByRole('button',{name:'Reject'}).click();
   await p.getByLabel('Reason').fill('Change the opening.');

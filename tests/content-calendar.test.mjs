@@ -26,6 +26,10 @@ test('all future posts, month drag, Undo and a phone move', {skip}, async()=>{
   await page.locator('dialog[open] input[type=date]').fill('2090-02-10');
   await page.locator('dialog[open] button[type=submit]').click();
   await page.locator('.cc-calendar-group time[datetime="2090-02-10T11:30:00.000Z"]').waitFor();
+  await page.getByText('Move',{exact:true}).click();
+  await page.locator('dialog[open] button[type=submit]').click();
+  await page.getByText('Choose a different date or time to move this post.').waitFor();
+  await page.keyboard.press('Escape');
   assert.equal((await api(page,'GET','/content/posts/'+card.id)).version,5);
   await page.getByRole('button',{name:'Undo'}).press('Enter');
   await page.locator('.cc-calendar-group time[datetime="2090-02-02T11:30:00.000Z"]').waitFor();
