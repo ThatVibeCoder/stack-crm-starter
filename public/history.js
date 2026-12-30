@@ -1,4 +1,5 @@
 import { button, day, el, handsOff, heading, keepFocus, moment } from './ui.js';
+import { dateLabel, local, zoneLabel } from './content-rules.js';
 import { get } from './server.js';
 
 const LABELS = {
@@ -78,6 +79,10 @@ export function historyList(only, size = 50) {
   return box;
 }
 
+function booking(utc, zone) {
+  return dateLabel(utc, zone, true) + ' ' + zoneLabel(zone) + ' (' + local(utc, zone).offset + ')';
+}
+
 function row(item, short) {
   const fields = item.action === 'changed' || item.action === 'moved'
     ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
@@ -87,12 +92,14 @@ function row(item, short) {
     el('div', {}, el('strong', {}, item.actor_name), ' ', el('span', {}, sentence(item, short))),
     item.record_type === 'content-post' && el('div',{class:'diff'},
       [item.after?.agent && 'Filed by '+item.after.agent, item.action === 'rejected' && item.after?.reason,
-        item.before?.slot_at && item.before.slot_at !== item.after?.slot_at && 'Was '+moment(item.before.slot_at),
-        item.after?.slot_at && moment(item.after.slot_at)].filter(Boolean).join(' · ')),
+        item.before?.slot_at && item.before.slot_at !== item.after?.slot_at && 'Was '+booking(item.before.slot_at, item.post_zone || 'UTC'),
+        item.after?.slot_at && booking(item.after.slot_at, item.post_zone || 'UTC')].filter(Boolean).join(' · ')),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
       .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
-    el('time', { dateTime: item.created_at }, moment(item.created_at)));
+    el('time', { dateTime: item.created_at }, item.post_zone
+      ? dateLabel(item.created_at, item.post_zone, true) + ' ' + zoneLabel(item.post_zone)
+      : moment(item.created_at)));
 }
 
 export function sentence({ action, record_type: type, record_name: name, before, after }, short) {

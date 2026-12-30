@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApp, OTHER_BUSINESS } from './helpers.mjs';
+import { openData } from '../src/data.js';
+import { newDatabase, openApp, OTHER_BUSINESS } from './helpers.mjs';
 import { restoreCheck } from './app-copy.mjs';
 import { ROOT } from '../scripts/lib.mjs';
 
@@ -43,9 +44,18 @@ test('separate cards, one save, review cycles, moves, ownership and restore', as
   const second = (await staff.post('/content/posts',{...body,batch:crypto.randomUUID()})).body;
   assert.equal((await owner.post('/content/posts/'+second[0].id+'/hand',{...decision,version:1})).status,409);
   assert.equal((await owner.patch('/content/brands/'+b.id,{version:1,archived:true})).status,409);
+  assert.equal((await owner.patch('/content/profiles/'+profiles[0].id,{version:1,archived:true})).status,409);
+  assert.equal((await owner.post(path+'/trash',{version:6})).status,404);
+  assert.equal((await owner.post(path+'/reject',{version:6,reason:'Wait'})).status,409);
   assert.equal((await owner.post(path+'/move',{...decision,version:6,when:when('12:00')})).body.slot_at,when('12:00').utc);
+  assert.deepEqual((await owner.get('/content/busy')).body,[{profile_id:profiles[0].id,slot_at:when('12:00').utc}]);
+  const another = '/content/posts/'+second[0].id;
+  assert.equal((await owner.post(another+'/hand',{...decision,version:1})).body.state,'scheduled');
+  assert.equal((await owner.post(another+'/release',{version:2})).body.slot_at,null);
+  assert.equal((await owner.post(another+'/reject',{version:3,reason:'Wait'})).body.slot_at,null);
   assert.equal((await owner.post(path+'/posted',{version:7,live_url:'javascript:alert(1)'})).status,400);
   assert.equal((await owner.post(path+'/posted',{version:7})).body.state,'posted');
+  assert.deepEqual((await owner.get('/content/busy')).body,[]);
   assert.equal((await owner.post(path+'/release',{version:8})).status,409);
   assert.equal((await staff.get('/content/posts?platform=x')).body.length,4);
   assert.deepEqual((await other.get('/content/busy')).body,[]);
@@ -53,4 +63,25 @@ test('separate cards, one save, review cycles, moves, ownership and restore', as
   assert.equal(copy.tables.content_posts.length,4);
   const check = restoreCheck(ROOT,copy);
   assert.equal(check.status,0,check.output);
+});
+
+test('only scheduled examples reserve a time, and removing the account or brand removes its bookings', async t => {
+  const local = await newDatabase('local', true);
+  t.after(local.close);
+  const data = await openData(local.db, 'olive@example.com', 'local');
+  const brand = await data.saveBrand(null, { name:'Shapes', zone:'UTC' });
+  const profile = await data.saveProfile(null, { brand_id:brand.id, platform:'x', handle:'shapes' });
+  const sample = { profile_id:profile.id, caption:'Test', media:[], options:{}, proposed_at:'2026-01-01T09:00:00.000Z' };
+  await data.seedPosts([{ ...sample, batch:crypto.randomUUID(), state:'posted', posted_at:sample.proposed_at }]);
+  assert.deepEqual(await data.busyTimes(), []);
+  for (const table of ['content_posts', 'content_profiles', 'content_brands']) {
+    await data.seedPosts([{ ...sample, batch:crypto.randomUUID(), state:'scheduled', posted_at:null }]);
+    assert.equal((await data.busyTimes()).length, 1);
+    await local.db.query("DELETE FROM " + table + " WHERE account_id = 'acct-demo'");
+    assert.deepEqual(await data.busyTimes(), []);
+    if (table === 'content_profiles') {
+      const next = await data.saveProfile(null, { brand_id:brand.id, platform:'x', handle:'newshapes' });
+      sample.profile_id = next.id;
+    }
+  }
 });

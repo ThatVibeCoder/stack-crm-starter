@@ -1,6 +1,6 @@
 import { button, closeDialog, el, handsOff, keepFocus, openDialog, toast } from './ui.js';
 import { getFresh, patch, post } from './server.js';
-import { PLATFORMS, dateLabel, clockLabel, local, openings, validateZone } from './content-rules.js';
+import { PLATFORMS, dateLabel, zoneLabel, clockLabel, local, openings, validateZone } from './content-rules.js';
 import { icon } from './icons.js';
 
 const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -98,7 +98,7 @@ export async function contentSettings(panel, key, back) {
     const nodes=[];
     if (key==='brands') {
       nodes.push(el('div',{class:'actions'},button('Add brand',()=>editBrand(),'main'),brand && next('profiles','Next, add an account →')));
-      for(const b of brands) nodes.push(row(b.name,b.zone+(b.archived?' · Archived':''),
+      for(const b of brands) nodes.push(row(b.name,zoneLabel(b.zone)+(b.archived?' · Archived':''),
         !b.archived && el('a',{href:'#settings/profiles',onclick:()=>remember({brand:b.id,profile:null})},'Accounts'),
         button('Edit',()=>editBrand(b)),archive('brands',b)));
     } else if (!brand) nodes.push(next('brands','Add your first brand →'));
@@ -119,7 +119,7 @@ export async function contentSettings(panel, key, back) {
         const add = ()=>{
           const checks = weekdays.map(()=>el('input',{type:'checkbox'}));
           const time = el('input',{type:'time',required:true,value:'09:00'});
-          contentForm('Add posting time',[el('strong',{},brand.zone),el('div',{class:'cc-days'},checks.map((c,i)=>label(weekdays[i],c))),label('Time',time)],()=>{
+          contentForm('Add posting time',[el('strong',{},zoneLabel(brand.zone)),el('div',{class:'cc-days'},checks.map((c,i)=>label(weekdays[i],c))),label('Time',time)],()=>{
             const more = checks.flatMap((c,i)=>c.checked?[[i+1,time.value]]:[]);
             if (!more.length) throw Error('Pick at least one day.');
             return save([...p.weekly,...more]);
@@ -137,7 +137,7 @@ export async function contentSettings(panel, key, back) {
             el('time',{dateTime:t},dateLabel(t,brand.zone)),
             el('a',{href:'#content/'+p.platform+'/new?'+new URLSearchParams({brand:brand.id,profile:p.id,at:t})},'Create post')))
           : hint('No openings yet. You can still pick a date when you write a post.'));
-        nodes.push(hint(brand.zone+' · '+local(now,brand.zone).offset+' now'),
+        nodes.push(hint(zoneLabel(brand.zone)+' · '+local(now,brand.zone).offset+' now'),
           el('div',{class:'cc-time-panels'},weekly,future));
       }
     }

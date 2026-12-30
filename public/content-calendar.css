@@ -74,6 +74,9 @@
 .cc-calendar-card-text { display: grid; min-width: 0; gap: .1rem; font-size: .75rem; }
 .cc-calendar-card-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-calendar-move { margin-top: .2rem; padding: .15rem .4rem; font-size: .75rem; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .cc-calendar-post:not(:hover,:focus-within) .cc-calendar-move { opacity:0; }
+}
 .cc-calendar-opening {
   display: block;
   color: inherit;

@@ -1,7 +1,7 @@
 import { preview } from './content-preview.js';
 import { button, el, toast } from './ui.js';
 import { post } from './server.js';
-import { dateLabel, local, instants, openings, PLATFORMS } from './content-rules.js';
+import { dateLabel, zoneLabel, local, instants, openings, PLATFORMS } from './content-rules.js';
 import { contentForm } from './content-settings.js';
 import { historyList } from './history.js';
 
@@ -24,11 +24,16 @@ export function moveForm(ctx,p,approve=false) {
   const first=local(initial || now,zone);
   const day=el('input',{type:'date',required:true,value:first.day,min:local(now,zone).day});
   const time=el('input',{type:'time',required:true,value:initial?first.time:''});
-  const offset=el('select',{'aria-label':'UTC offset',required:true});
+  const offset=el('select',{'aria-label':'UTC offset'});
   const note=el('div',{class:'cc-error',role:'status'});
   function check() {
-    const times=day.value && time.value ? instants(day.value,time.value,zone) : [];
-    note.textContent=times.length===2?'This hour repeats. Choose the first or second time.':times.length?'':'Choose a time that exists on this day.';
+    const complete=day.value && time.value;
+    const times=complete ? instants(day.value,time.value,zone) : [];
+    offset.hidden=times.length<2;
+    offset.required=!offset.hidden;
+    const skipped=complete && !times.length?'Choose a time that exists on this day.':'';
+    time.setCustomValidity(skipped);
+    note.textContent=times.length===2?'This hour repeats. Choose the first or second time.':skipped;
     offset.replaceChildren(...times.map((utc,i)=>el('option',{value:utc},(times.length===2?(i?'Second · ':'First · '):'')+local(utc,zone).offset)));
     if(times.length>1) offset.selectedIndex=-1;
   }
@@ -37,7 +42,7 @@ export function moveForm(ctx,p,approve=false) {
   const attested=el('input',{type:'checkbox',required:true});
   const media=approve && p.media.length>0;
   const submit=approve?'Approve':'Move post';
-  contentForm(submit,[el('strong',{},identity(ctx,p)),el('span',{},zone),
+  contentForm(submit,[el('strong',{},identity(ctx,p)),el('span',{},zoneLabel(zone)),
     free[0] && button('Next open time',()=>{const next=local(free[0],zone);day.value=next.day;time.value=next.time;check();}),
     el('label',{},'Date',day),el('label',{},'Time',time),offset,note,
     media && el('label',{class:'cc-attest'},attested,'I checked all the media in this version.'),
@@ -96,8 +101,8 @@ export function detail(ctx,p,siblings) {
   const missed=p.state==='scheduled' && at<=ctx.now;
   const ready=()=>checked;
   const info=el('div',{class:'cc-side'},el('section',{class:'cc-panel'},
-    el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},missed?'Missed':p.state)),
-    el('p',{},when?[dateLabel(at,zone,true),zone,when.offset].join(' · '):'No time yet'),
+    el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},missed?'Missed':p.state==='review'?'Needs review':p.state)),
+    el('p',{},when?[dateLabel(at,zone,true),zoneLabel(zone),when.offset].join(' · '):'No time yet'),
     p.caption && el('p',{class:'cc-caption'},p.caption),
     Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{
       const name=key.replace(/([A-Z])/g,' $1').toLowerCase();

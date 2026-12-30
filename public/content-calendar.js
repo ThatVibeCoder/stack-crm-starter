@@ -1,10 +1,11 @@
-import { addDays, clockLabel, instants, local, openings } from './content-rules.js';
+import { addDays, clockLabel, instants, local, openings, zoneLabel } from './content-rules.js';
 import { button, el, toast } from './ui.js';
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', weekday: 'long', month: 'short', day: 'numeric' });
 const monthLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const date = (day) => new Date(day + 'T00:00:00.000Z');
+const monday = day => addDays(day, -((date(day).getUTCDay() + 6) % 7));
 const monthStep = (month, step) => {
   const next = date(month + '-01');
   next.setUTCMonth(next.getUTCMonth() + step);
@@ -33,6 +34,9 @@ export function calendar(ctx) {
   const mode = list ? 'list' : 'month';
   const first = month + '-01';
   const next = monthStep(month, 1) + '-01';
+  // An explicit month (arrows or Show earlier) always gives the whole month.
+  const fromToday = !selectedDay && !filter && !validMonth(requestedMonth);
+  const startDay = fromToday ? today : first;
   const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
   const rulesFor = (profile) => typeof profile.weekly === 'string' ? JSON.parse(profile.weekly) : profile.weekly ?? [];
   const scope = brand.id + ':' + ctx.platform;
@@ -196,14 +200,16 @@ export function calendar(ctx) {
       link('‹', calendarLink({ month: monthStep(month, -1), mode }), 'cc-calendar-arrow', { 'aria-label': 'Previous month' }),
       el('strong', {}, monthLabel.format(date(first))),
       link('›', calendarLink({ month: monthStep(month, 1), mode }), 'cc-calendar-arrow', { 'aria-label': 'Next month' }),
-      link('Today', calendarLink({ month: today.slice(0, 7), mode }), 'cc-calendar-button')),
+      link('Today', calendarLink({ mode }), 'cc-calendar-button'),
+      fromToday && (list ? today > first : monday(today) > monday(first)) &&
+        link('Show earlier', calendarLink({ month, mode }), 'cc-calendar-button')),
     el('div', { class: 'cc-calendar-nav' },
-      link('Month', calendarLink({ month, mode: 'month' }), 'cc-calendar-button', { 'aria-current': !list ? 'page' : null }),
-      link('List', calendarLink({ month, mode: 'list' }), 'cc-calendar-button', { 'aria-current': list ? 'page' : null }),
+      link('Month', calendarLink({ month: fromToday ? '' : month, mode: 'month' }), 'cc-calendar-button', { 'aria-current': !list ? 'page' : null }),
+      link('List', calendarLink({ month: fromToday ? '' : month, mode: 'list' }), 'cc-calendar-button', { 'aria-current': list ? 'page' : null }),
       profiles.length > 0 && link('+ Create', create(selectedDay), 'cc-calendar-button cc-calendar-create')));
 
   function monthGrid() {
-    const start = addDays(first, -((date(first).getUTCDay() + 6) % 7));
+    const start = monday(startDay);
     const end = addDays(next, (7 - (date(next).getUTCDay() + 6) % 7) % 7);
     const days = [];
     for (let day = start; day < end; day = addDays(day, 1)) {
@@ -224,12 +230,14 @@ export function calendar(ctx) {
 
   const listTitle = { scheduled: 'Scheduled', posted: 'Posted', attention: 'Needs attention' }[filter] ||
     (selectedDay && dayLabel.format(date(selectedDay)));
-  const groups = [...slots].sort(([left], [right]) => left.localeCompare(right));
+  if (list && fromToday && !slots.has(today)) slots.set(today, []);
+  const groups = [...slots].filter(([day]) => !fromToday || day >= today).sort(([left], [right]) => left.localeCompare(right));
   const showUnplaced = !selectedDay && unplaced.length > 0 && (!filter || filter === 'attention');
   const listView = () => el('div', { class: 'cc-calendar-list' },
     listTitle && el('h2', {}, listTitle),
     groups.map(([day, entries]) => el('section', { class: 'cc-calendar-group', ...dropOn(day) },
-      el('h3', {}, dayLabel.format(date(day))),
+      el('h3', {}, day === today && 'Today · ', dayLabel.format(date(day))),
+      !entries.length && link('Create on this day', create(day)),
       entries.map((entry) => entryRow(day, entry)))),
     showUnplaced && el('section', { class: 'cc-calendar-group' },
       el('h3', {}, 'No date chosen'), unplaced.map((post) => postItem(post))),
@@ -238,7 +246,7 @@ export function calendar(ctx) {
   const times = ctx.owner && !filter && profiles.length > 0 && profiles.every((profile) => !rulesFor(profile).length) &&
     link('Add posting times', '#settings/times', 'cc-calendar-times');
   if (inMonth && selectedDay) requestAnimationFrame(()=>toolbar.parentElement?.querySelector('.cc-calendar-mobile')?.scrollIntoView({block:'nearest'}));
-  return el('div', { class: 'cc-calendar' }, toolbar, el('p', { class: 'cc-calendar-zone quiet' }, zone, times), undoBar,
+  return el('div', { class: 'cc-calendar' }, toolbar, el('p', { class: 'cc-calendar-zone quiet' }, zoneLabel(zone), times), undoBar,
     list ? listView() : monthGrid(),
     !list && el('div',{class:'cc-calendar-mobile'},
       el('section',{class:'cc-calendar-group'},el('h3',{},dayLabel.format(date(focusDay))),

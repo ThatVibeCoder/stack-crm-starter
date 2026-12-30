@@ -66,6 +66,7 @@ CREATE TABLE content_posts (
   version INTEGER NOT NULL DEFAULT 1,
   UNIQUE (account_id, request_id),
   UNIQUE (account_id, batch, profile_id),
+  CHECK ((state = 'scheduled') = (slot_at IS NOT NULL)),
   UNIQUE (account_id, profile_id, slot_at),
   FOREIGN KEY (profile_id, account_id) REFERENCES content_profiles (id, account_id) ON DELETE CASCADE
 );

@@ -145,6 +145,12 @@ export function clockLabel(time) {
   return (hour % 12 || 12) + time.slice(2) + (hour < 12 ? ' AM' : ' PM')
 }
 
+export function zoneLabel(zone) {
+  if (zone === 'UTC') return zone
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' })
+  return format.formatToParts().find(part => part.type === 'timeZoneName').value
+}
+
 export function dateLabel(utc, zone, year = false) {
   const { day, time } = local(utc, zone)
   const date = new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', {

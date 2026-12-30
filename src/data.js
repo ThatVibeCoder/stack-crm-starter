@@ -918,7 +918,14 @@ function dataFor(db, user, today, copy) {
   async function listHistory({ type = '', id = '', before = '' }) {
     const start = Number.parseInt(before, 10);
     const rows = await read(
-      `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at FROM activity
+      `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at,
+         CASE WHEN record_type = 'content-post' THEN (
+           SELECT b.zone FROM content_posts p
+           JOIN content_profiles s ON s.id = p.profile_id
+           JOIN content_brands b ON b.id = s.brand_id
+           WHERE p.account_id = $1 AND p.id = activity.record_id
+         ) END AS post_zone
+       FROM activity
        WHERE account_id = $1 AND ($2 = '' OR (record_type = $2 AND record_id = $3)) AND (CAST($4 AS BIGINT) = 0 OR id < CAST($4 AS BIGINT))
          AND ($5 = 'owner' OR (${STAFF_HISTORY}))
        ORDER BY id DESC LIMIT 51`, account, type.replaceAll('\0', ''), id.replaceAll('\0', ''), Number.isSafeInteger(start) ? start : 0, user.role);
@@ -1123,7 +1130,7 @@ function dataFor(db, user, today, copy) {
       const link = body.live_url || '';
       if (link && (typeof link !== 'string' || link.length > 2000 || !/^https:\/\/[^\s]+$/i.test(link) || !URL.canParse(link) || new URL(link).username || new URL(link).password))
         invalid('Use a public https link or leave it blank.');
-      fields = { state: 'posted', posted_at: now, live_url: link };
+      fields = { state: 'posted', slot_at: null, posted_at: now, live_url: link };
     } else {
       only(body, ['version','when','brandVersion','profileVersion',scheduled?'undo':'previewed']);
       if (p.version !== body.profileVersion || b.version !== body.brandVersion) conflict('The brand or account changed. Check the preview again.');
@@ -1154,7 +1161,7 @@ function dataFor(db, user, today, copy) {
         author_id:user.id,caption:r.caption,media:JSON.stringify(r.media),options:JSON.stringify(r.options),
         proposed_at:r.proposed_at,time_source:r.proposed_at?'custom':null,submitted_at:r.state==='draft'?null:made,
         state:r.state,reason:r.reason || '',approver_id:approved?user.id:null,approved_at:approved?made:null,
-        slot_at:approved?r.proposed_at:null,posted_at:r.posted_at,created_at:made,updated_at:r.posted_at || made };
+        slot_at:r.state==='scheduled'?r.proposed_at:null,posted_at:r.posted_at,created_at:made,updated_at:r.posted_at || made };
     });
     if (!rows.length) return;
     const saved = await insert(sql,'content_posts',rows);

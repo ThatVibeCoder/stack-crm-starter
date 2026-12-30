@@ -1,10 +1,11 @@
 .settings-menu .cc-group { color:var(--side-quiet); font-size:12px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; margin:12px 10px 2px; }
 .settings-menu .settings-name { margin-bottom:8px; }
 .cc-settings,.cc-form { display:grid; gap:16px; min-width:0; }
+.cc-form { overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr); }
 .cc-settings { max-width:940px; }
 .cc-settings label,.cc-form label { display:grid; gap:5px; font-weight:600; min-width:0; }
 .cc-settings select,.cc-form :is(input,select) { font-weight:400; max-width:100%; min-width:0; }
-.cc-settings select { max-width:440px; }
+.cc-settings select { max-width:min(440px,100%); }
 .cc-form :is(input,select),.cc-settings select { border-color:#8290a6; }
 .cc-error { color:var(--bad); overflow-wrap:anywhere; }
 .cc-error:empty { display:none; }

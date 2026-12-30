@@ -1,7 +1,7 @@
 import { getFresh, patch, post as savePost } from './server.js'
 import { el, toast } from './ui.js'
 import {
-  addDays, clockLabel, dateLabel, captionLength, COVER_BYTES, instants, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
+  addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, instants, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
 } from './content-rules.js'
 import { inspectMedia, preview } from './content-preview.js'
 
@@ -10,6 +10,24 @@ const label = (title, field, className) => el('label', { class: className }, el(
 const action = (title, run, props) => el('button', { type: 'button', onclick: run, ...props }, title)
 const handle = (profile) => '@' + (profile?.handle ?? '').replace(/^@/, '')
 const ruleSet = (profile) => Array.isArray(profile.weekly) ? profile.weekly : JSON.parse(profile.weekly || '[]')
+// Picking and dropping share the same validation and preview.
+function dropArea(picker, title) {
+  const box = el('label', { class: 'editor-drop' }, picker, el('span', {}, title))
+  box.ondragover = event => {
+    event.preventDefault()
+    if (!picker.matches(':disabled')) box.classList.add('ready')
+  }
+  box.ondragleave = () => box.classList.remove('ready')
+  box.ondrop = event => {
+    event.preventDefault()
+    box.classList.remove('ready')
+    if (picker.matches(':disabled') || !event.dataTransfer.files.length) return
+    picker.files = event.dataTransfer.files
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  return box
+}
+
 function requestedTime(value) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/.test(value ?? '')) return ''
   const parsed = new Date(value)
@@ -163,7 +181,7 @@ export function editor(ctx, prior = null) {
   const posts = ctx.allPosts ?? ctx.posts
   const rules = PLATFORMS[platform]
   const profileList = profiles.filter(row => row.brand_id === brand?.id && row.platform === platform && !row.archived)
-  const picked = prior?.profile_id ?? query.get('profile')
+  const picked = prior?.profile_id ?? query.get('profile') ?? (profileList.length === 1 ? profileList[0].id : null)
   const byId = new Map(profileList.map(profile => [profile.id, profile]))
   const zone = brand?.zone
   const base = performance.now()
@@ -343,7 +361,9 @@ export function editor(ctx, prior = null) {
     accept: [rules.photos && 'image/jpeg', rules.png && 'image/png', 'video/mp4'].filter(Boolean).join(','),
     disabled: !storage,
   })
+  const fileArea = dropArea(filePick, rules.photos ? 'Drop photos or a video here, or choose files' : 'Drop a video here, or choose a file')
   const coverPick = el('input', { type: 'file', accept: 'image/jpeg', disabled: !storage })
+  const coverArea = dropArea(coverPick, platform === 'youtube' ? 'Drop or choose a JPEG thumbnail (optional)' : 'Drop or choose a JPEG cover (optional)')
   const coverChoice = el('select')
   const coverOptions = el('div', { class: 'editor-cover' })
   const newFile = (file) => {
@@ -371,9 +391,14 @@ export function editor(ctx, prior = null) {
     else findButton(id, direction < 0 ? 'later' : 'earlier')?.focus()
   }
 
+  function thumbnail(row) {
+    const src = row.url || '/api/content/files/' + row.id
+    if (row.mime === 'video/mp4') return el('video', { class:'editor-mini', muted:true, playsInline:true, preload:'metadata', src:src+'#t=0.001' })
+    if (row.mime?.startsWith('image/')) return el('img', { class:'editor-mini', alt:'', src })
+  }
   function showMedia() {
     fileList.replaceChildren(...attachments.map((row, index) => el('li', {},
-      row.mime?.startsWith('image/') && el('img',{class:'editor-mini',alt:'',src:row.url || '/api/content/files/'+row.id}),
+      thumbnail(row),
       el('span', { class: 'editor-file-name' }, row.name),
       el('div', { class: 'editor-file-actions' },
         action('Earlier', () => reorder(index, -1), {
@@ -401,8 +426,8 @@ export function editor(ctx, prior = null) {
     coverOptions.replaceChildren()
     if (attachments[0]?.mime === 'video/mp4') {
       if (rules.cover === 'jpeg') coverOptions.append(
-        label(platform === 'youtube' ? 'Thumbnail (optional JPEG)' : 'Cover (optional JPEG)', coverPick),
-        ...(cover ? [el('div', { class: 'editor-file-actions' }, el('span', {}, cover.name),
+        coverArea,
+        ...(cover ? [el('div', { class: 'editor-file-actions' }, thumbnail(cover), el('span', {}, cover.name),
           action('Remove cover', () => { revoke(cover); cover = null; changedMedia(); coverPick.focus() }))] : []),
       )
       if (rules.cover === 'tiktok') coverOptions.append(label('Cover frame in seconds (optional)', frame))
@@ -425,10 +450,10 @@ export function editor(ctx, prior = null) {
     showPreview()
   })
   coverPick.addEventListener('change', () => {
-    const [file] = coverPick.files
+    const [file, extra] = coverPick.files
     coverPick.value = ''
     if (!file) return
-    if (file.type !== 'image/jpeg' || !file.size || file.size > COVER_BYTES) {
+    if (extra || file.type !== 'image/jpeg' || !file.size || file.size > COVER_BYTES) {
       error('Choose a JPEG cover up to 2 MB.')
       return
     }
@@ -475,14 +500,14 @@ export function editor(ctx, prior = null) {
     prior ? el('p', {}, el('strong', {}, brand.name)) : label('Brand', brandChoice),
     accounts, accountHint, label(platform === 'youtube' ? 'Description' : 'Caption', caption), counter, extras.node,
     el('fieldset', { class: 'editor-media-options' }, el('legend', {}, rules.photos ? 'Photos or video' : 'Video'),
-      storage ? filePick : el('p', { class: 'quiet' }, 'File storage is unavailable on this copy.'),
+      storage ? fileArea : el('p', { class: 'quiet' }, 'File storage is unavailable on this copy.'),
       storage && el('p', { class: 'quiet' }, rules.photos
         ? `Up to ${rules.photos} ${rules.png ? 'JPEG or PNG' : 'JPEG'} photos (5 MB each), or one MP4 (50 MB, 3–60 seconds).`
         : 'One MP4 up to 50 MB, 3–60 seconds.'),
       fileList, coverOptions,
     ),
     el('fieldset', { class: 'editor-posting-time' }, el('legend', {}, 'Posting time'),
-      el('p', { class: 'quiet' }, zone), timeGroup),
+      el('p', { class: 'quiet' }, zoneLabel(zone)), timeGroup),
   )
 
   function busy(value) {

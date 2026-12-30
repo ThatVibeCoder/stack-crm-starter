@@ -1,7 +1,7 @@
 // One platform at a time. Keep the entire set of reservations when narrowing the visible list.
 import { calendar } from './content-calendar.js';
 import { editor } from './content-editor.js';
-import { PLATFORMS, clockLabel, dateLabel, openings } from './content-rules.js';
+import { PLATFORMS, clockLabel, dateLabel, zoneLabel, openings } from './content-rules.js';
 import { button, el, handsOff, keepFocus, toast } from './ui.js';
 import { getFresh } from './server.js';
 import { icon } from './icons.js';
@@ -37,7 +37,7 @@ function header(ctx) {
   const stats = count(ctx,'review');
   const tabs = [['','Overview'],['review','Review'],['calendar','Calendar']];
   const heading = el('div',{class:'cc-heading'},el('div',{class:'cc-identity'},icon(platform),el('div',{},
-    el('h1',{},PLATFORMS[platform].name),quiet(brand?brand.name+' · '+brand.zone:'Content'))),
+    el('h1',{},PLATFORMS[platform].name),quiet(brand?brand.name+' · '+zoneLabel(brand.zone):'Content'))),
     !ctx.editing && el('div',{class:'cc-tools'},
       brands.length>1 && filter('Brand',brands.map(b=>[b.id,b.name]),'brand'),
       allProfiles.length>0 && filter('Account',[['','All accounts'],...allProfiles.map(p=>[p.id,'@'+p.handle])],'profile'),
