@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writ
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../scripts/lib.mjs';
-import { folder, start } from './start-app.mjs';
+import { folder, freePort, start } from './start-app.mjs';
 
 test('several ports in a row turn out to be taken: it keeps trying, and stops in plain words only after 20', async () => {
   // Every port here looks free, and is taken by the time the engine asks for it. So the engine is a stand-in that says what
@@ -22,7 +22,7 @@ test('several ports in a row turn out to be taken: it keeps trying, and stops in
     if (process.env.BROKEN) { console.error('[ERROR] Something else is wrong.'); process.exit(3); }
     if (port !== process.env.OPENS_ON) { console.error('[ERROR] Address already in use (127.0.0.1:' + port + '). Please check that you are not already running a server on this address.'); process.exit(1); }
     require('node:http').createServer((_, response) => response.setHeader('x-started-as', word).end()).listen(port, '127.0.0.1');`);
-  const first = 20_000 + ((process.pid * 41) % 12_000);
+  const first = await freePort();
   const log = join(folder, 'tried.txt');
   const run = async (env) => {
     rmSync(log, { force: true });
