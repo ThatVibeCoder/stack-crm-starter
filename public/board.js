@@ -1,5 +1,6 @@
 // The leads board. A dragged card moves at once, then saves. If the save fails it goes back.
-import { ask, button, catchUpAfterSave, current, day, daysTo, el, guardDraft, handsOff, heading, keepFocus, money, monthDay, shortMoney, toast, today } from './ui.js';
+import { ask, button, catchUpAfterSave, current, day, daysTo, el, guardDraft, handsOff, heading, keepFocus, mayDiscard, money, monthDay, toast, today } from './ui.js';
+import { guardPage } from './business-form.js';
 import { icon } from './icons.js';
 import { getFresh, isSaving, newestOf, patch, post } from './server.js';
 import { openRecord, sayIfInTrash } from './form.js';
@@ -19,7 +20,6 @@ let drawn = '';        // what is on screen now, to tell whether anything change
 const state = () => today() + JSON.stringify([me.stages, leads]);
 
 export async function boardScreen(container, person, shortcut) {
-  stopAdding();
   main = container; me = person; view = VIEWS.leads[shortcut];
   await reload();
 }
@@ -50,7 +50,11 @@ function render() {
   const board = viewOf(me, 'leads', 'board') === 'table' ? table(shown) : el('div', { class: 'board' }, me.stages.map(column));
   main.replaceChildren(
     heading(view?.label ?? 'Leads', view ? `${view.about}. ${people}, worth ${worth}` : `${people}, ${open.length} in play, worth ${worth}`,
-      view && el('a', { class: 'show-all', href: '#leads' }, 'Show all leads'), viewSwitch(me, 'leads', [['board', 'Board', 'columns'], ['table', 'Table', 'table']], () => keepFocus(main, render)), button('Add lead', () => edit({}), 'main')), board);
+      view && el('a', { class: 'show-all', href: '#leads' }, 'Show all leads'), viewSwitch(me, 'leads', [['board', 'Board', 'columns'], ['table', 'Table', 'table']], () => keepFocus(main, render), stopAdding), button('Add lead', () => edit({}), 'main')), board);
+  // A teammate can remove an empty stage while its first name is being typed.
+  if (adding && !board.contains(adding.box)) {
+    board.before(el('p', {}, 'That stage was removed. Choose another in More details.'), adding.box);
+  }
   board.scrollLeft = scroll;
 }
 
@@ -80,14 +84,14 @@ function column(stage) {
   const worth = cards.reduce((sum, lead) => sum + lead.value, 0);
   const open = me.stages.filter((one) => one.kind === 'open');
   const title = el('h2', { class: stage.kind }, el('strong', {}, stage.name), el('span', { class: 'many' }, String(cards.length)),
-    worth > 0 && el('span', { class: 'worth', title: `${money(worth)} in ${stage.name}` }, shortMoney(worth)));
+    worth > 0 && el('span', { class: 'worth', title: `${money(worth)} in ${stage.name}` }, money(worth)));
   // The mark fills up a little more with each stage on the way to won.
   title.style.setProperty('--part', `${Math.round((100 * (open.indexOf(stage) + 1)) / (open.length + 1))}%`);
   return el('section', { class: `column ${stage.color}`, 'data-stage': stage.id, 'aria-label': stage.name }, title,
     el('div', { class: 'cards' }, cards.map(card), !cards.length && el('p', { class: 'empty' }, stage.kind === 'won' ? 'Drop a lead here and it becomes a client.' : 'Nobody here.')),
     // In a shortcut, a new lead may not fit and would vanish as it's added.
     stage.kind === 'open' && !view && (adding?.stage === stage.id ? adding.box
-      : el('button', { type: 'button', class: 'add-here', 'aria-label': `Add a lead to ${stage.name}`, onclick: () => addTo(stage) }, icon('add'), 'Add a lead')));
+      : el('button', { type: 'button', class: 'add-here', 'data-id': `add-${stage.id}`, 'aria-label': `Add a lead to ${stage.name}`, onclick: () => addTo(stage) }, icon('add'), 'Add a lead')));
 }
 
 // Name first, then source and money, then what's next and when. Each keeps its own place, so a column can be scanned.
@@ -127,16 +131,26 @@ const sourceIcon = (source) => SOURCES.find(([words]) => words.test(source))?.[1
 // Type a name and press Enter. The box stays for the next one, and through a refresh.
 
 function addTo(stage) {
-  stopAdding();
+  if (!stopAdding()) return;
+  let request = crypto.randomUUID();
   const name = el('input', { maxLength: 120, placeholder: 'Their name', autocomplete: 'off', 'aria-label': `Name of the new lead in ${stage.name}` });
-  const close = () => { stopAdding(); render(); main.querySelector(`[data-stage="${stage.id}"] .add-here`)?.focus({ preventScroll: true }); };
+  const close = () => { if (!stopAdding()) return; render(); main.querySelector(`[data-stage="${stage.id}"] .add-here`)?.focus({ preventScroll: true }); };
+  function details() {
+    if (name.readOnly) return;
+    const typed = name.value.trim();
+    name.value = ''; // hand the draft and its request number to the full form
+    close();
+    edit({ name: typed, stage_id: stage.id }, request);
+  }
   const box = el('form', { class: 'new-card', onkeydown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }, onsubmit: async (event) => {
     event.preventDefault();
     const typed = name.value.trim();
     if (!typed || name.readOnly) return;
+    if (!me.stages.some(one => one.id === stage.id)) return details();
     name.readOnly = true;
     try {
-      const saved = await post('/leads', { name: typed, stage_id: stage.id });
+      const saved = await post('/leads', { name: typed, stage_id: stage.id, request });
+      request = crypto.randomUUID();
       name.value = '';
       if (!leads.some((other) => other.id === saved.id)) leads = [...leads, saved];
       light(saved.id);
@@ -145,17 +159,28 @@ function addTo(stage) {
       await catchUpAfterSave(current.refresh);
     } catch (error) { toast(error.message, true); } finally { name.readOnly = false; }
   } }, name, el('div', {}, el('button', { type: 'submit' }, 'Add'),
-    el('button', { type: 'button', class: 'plain', onclick: () => { const typed = name.value.trim(); if (name.readOnly) return; close(); edit({ name: typed, stage_id: stage.id }); } }, 'More details'),
+    el('button', { type: 'button', class: 'plain', onclick: details }, 'More details'),
     el('button', { type: 'button', class: 'plain shut', 'aria-label': 'Close', onclick: close }, icon('close'))));
-  adding = { stage: stage.id, box, letGo: guardDraft(() => box.isConnected && name.value.trim() !== '') };
+  const dirty = () => name.value.trim() !== '';
+  adding = { stage: stage.id, box, name, dirty, letGo: guardDraft(dirty), leave: guardPage(stopAdding) };
   render();
   name.focus({ preventScroll: true });
   box.scrollIntoView({ block: 'nearest' });
 }
-function stopAdding() { adding?.letGo(); adding = null; }
+export const leaveBoard = () => adding?.leave() ?? true;
+export function stopAdding() {
+  if (!adding) return true;
+  if (adding.name.readOnly || (adding.dirty() && !mayDiscard())) {
+    adding.name.focus();
+    return false;
+  }
+  adding.letGo();
+  adding = null;
+  return true;
+}
 
 const menuEdge = () => Math.max(0, document.getElementById('side').getBoundingClientRect().right);
-const edit = (lead) => openRecord('leads', lead, { stages: me.stages, onSaved: (saved) => {
+const edit = (lead, request) => openRecord('leads', lead, { request, stages: me.stages, onSaved: (saved) => {
   // Show what was just saved right away. Waiting for the refresh would leave the old details one click away.
   if (saved && leads.some((other) => other.id === saved.id)) { leads = leads.map((other) => (other.id === saved.id ? saved : other)); keepFocus(main, render); }
   return current.refresh();

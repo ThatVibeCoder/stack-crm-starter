@@ -343,3 +343,25 @@ test('a lead can have a phone, and winning them carries it to the client, never 
   assert.equal((await staff.patch(`/leads/${gone.id}`, { version: reopened.version, changes: { stage_id: 'stage-won' } })).body.client_in_trash.id, trashed.id);
   assert.equal((await owner.get('/trash')).body.items.find((one) => one.id === trashed.id).phone, '');
 });
+
+test('one add per request, even with a lost reply, and a separate add for the same name', async () => {
+  const request = crypto.randomUUID();
+  for (const path of ['/leads', '/clients', '/to_dos']) {
+    const input = { name: 'Repeat', request };
+    const first = await staff.post(path, input);
+    assert.equal(first.status, 200, path);
+    assert.deepEqual(await staff.post(path, input), first);
+    assert.equal((await staff.post(path, { ...input, name: 'Changed' })).status, 409);
+    assert.equal((await staff.post(path, { ...input, request: 'bad' })).status, 400);
+    assert.equal((await staff.post(path, { ...input, id: 'chosen' })).status, 400);
+    assert.equal((await owner.post(path, input)).status, 200);
+    assert.equal((await staff.post(path, { ...input, request: crypto.randomUUID() })).status, 200);
+    const { body } = await staff.get(path);
+    assert.equal((body.items ?? body).filter(row => row.name === input.name).length, 3);
+    const trashed = await staff.post(`${path}/${first.body.id}/trash`, { version: 1 });
+    assert.equal(trashed.status, 200);
+    assert.equal((await staff.post(path, input)).status, 409);
+    assert.equal((await owner.post(`${path}/${first.body.id}/erase`, { version: trashed.body.version })).status, 200);
+    assert.equal((await staff.post(path, input)).status, 409);
+  }
+});

@@ -3,7 +3,7 @@ import { contentScreen, reload as reloadContent } from './content.js';
 import { current, leaveDialog, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
 import { dashboardScreen, reload as reloadDashboard } from './dashboard.js';
-import { boardScreen, reload as reloadBoard } from './board.js';
+import { boardScreen, leaveBoard, reload as reloadBoard, stopAdding } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { clientScreen, reload as reloadClient } from './client.js';
 import { monthScreen, reload as reloadMonth } from './month.js';
@@ -117,7 +117,7 @@ async function start() {
   await buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),
-    onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
+    onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already && stopAdding()) show(); },
   });
   addEventListener('hashchange', async () => {
     if (document.querySelector('.signed-out')) return;
@@ -125,7 +125,7 @@ async function start() {
       history.replaceState(history.state, '', document.querySelector('dialog[open] .cc-form').dataset.here);
       return;
     }
-    if (leaveSettings && !leaveSettings()) return;
+    if (!leaveBoard() || (leaveSettings && !leaveSettings())) return;
     leaveSettings = null;
     closeMenu(null);
     const showing = show();

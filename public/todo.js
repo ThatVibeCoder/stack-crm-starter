@@ -74,6 +74,7 @@ export function taskRows(tasks, run) {
 export async function openTask(start, onSaved) {
   const [people, clients, leads] = await getFresh('/people', '/clients', '/leads');
   const isNew = !start.id;
+  const request = crypto.randomUUID();
   let base = start; // what this form started from
   const boxes = {
     name: el('input', { required: true, autocomplete: 'off' }),
@@ -119,7 +120,7 @@ export async function openTask(start, onSaved) {
     warning.hidden = true;
     // They may have typed notes after the message that someone else changed this.
     if (!isNew && replaces(base, seen)) { showConflict('Someone else changed the notes too. Nothing was overwritten.', base); return; }
-    try { await (isNew ? post('/to_dos', changes()) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
+    try { await (isNew ? post('/to_dos', { request, ...changes() }) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
       if (!error.current || !form.isConnected) throw error;
       showConflict(error.message, error.current);
       return;

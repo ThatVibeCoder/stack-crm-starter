@@ -167,7 +167,7 @@ main { padding: 8px 28px 28px; }
 .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 12px; align-items: stretch; min-height: calc(100vh - 114px - var(--top)); }
 .column { --wash: color-mix(in srgb, var(--dot) 9%, var(--page)); display: flex; flex-direction: column; min-width: 0; padding: 8px; border-radius: 14px; background: linear-gradient(var(--wash) 44px, transparent 300px); container-type: inline-size; }
 .column.over { --wash: color-mix(in srgb, var(--dot) 18%, var(--page)); background: linear-gradient(var(--wash), color-mix(in srgb, var(--dot) 8%, var(--page))); }
-.column h2 { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px 8px 4px; font-size: 14px; }
+.column h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; min-height: 28px; padding: 0 6px 8px 4px; font-size: 14px; }
 .column h2 strong { min-width: 0; overflow-wrap: anywhere; }
 /* How far along a stage is: a ring that fills. Won has a check in it, lost has a cross. */
 .column h2::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; padding: 2px; border: 1.5px solid var(--dot); border-radius: 50%; background: conic-gradient(var(--dot) var(--part), var(--wash) 0) content-box, linear-gradient(var(--wash), var(--wash)) padding-box, var(--dot); }
@@ -189,16 +189,17 @@ main { padding: 8px 28px 28px; }
 .card :is(strong, .then) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .card .then { color: var(--quiet); }
 .card .none::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border: 1.5px solid var(--amber); border-radius: 50%; }
-.facts { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 22px; margin-top: 4px; white-space: nowrap; }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; min-height: 22px; margin-top: 4px; white-space: nowrap; }
 .facts .icon { width: 14px; height: 14px; }
 .amount { font-weight: 600; font-variant-numeric: tabular-nums; }
-.source { display: flex; align-items: center; gap: 5px; min-width: 14px; color: var(--quiet); }
+.source { display: flex; container-type: inline-size; flex: 1 1 14px; align-items: center; gap: 5px; min-width: 14px; color: var(--quiet); }
 .source span { overflow: hidden; text-overflow: ellipsis; }
 .due { display: flex; align-items: center; gap: 5px; flex: none; margin-left: auto; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .due.late, .due.now { font-weight: 550; } .due.late { color: var(--bad); } .due.now { color: var(--warn); }
 .card.lost strong, .card.lost .amount { color: var(--quiet); font-weight: 500; }
-/* A narrow column keeps the source's icon and drops the word. It is still there for a screen reader. */
-@container (max-width: 270px) { .facts { gap: 8px; } .due:is(.late, .now) .icon { display: none; } .facts .source:not(:last-child) span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+/* Keep just the icon when the source word has no room. A screen reader still gets the word. */
+@container (max-width: 270px) { .facts { column-gap: 8px; } .due:is(.late, .now) .icon { display: none; } }
+@container (max-width: 48px) { .source span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
 .landed { animation: landed .9s ease-out; }
 @keyframes landed { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 55%, transparent); border-color: var(--dot); } }
 .add-here { display: flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; padding: 0 8px; border: 0; background: none; color: var(--quiet); font-size: 13px; text-align: left; }
@@ -206,7 +207,7 @@ main { padding: 8px 28px 28px; }
 .add-here:hover { background: color-mix(in srgb, var(--dot) 14%, transparent); color: var(--ink); }
 .new-card { margin-top: 8px; padding: 4px; border: 1px solid var(--dot); border-radius: 10px; background: var(--card); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 18%, transparent); }
 .new-card input { min-height: 36px; padding: 4px 8px; border: 0; background: none; font-size: 14px; font-weight: 600; }
-.new-card input:focus-visible { outline: none; } .new-card input::placeholder { color: var(--dim); font-weight: 400; }
+.new-card input:focus-visible { outline: none; } .new-card input::placeholder { color: var(--quiet); opacity: 1; font-weight: 400; }
 .new-card > div { display: flex; align-items: center; gap: 4px; }
 .new-card button { min-height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; }
 .new-card button[type=submit] { background: var(--ink); border-color: var(--ink); color: var(--card); font-weight: 550; }
@@ -382,8 +383,8 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .work { display: flex; align-items: center; gap: 12px; }
 .count { flex: none; min-width: 92px; font-size: 13px; font-variant-numeric: tabular-nums; } .count strong { color: var(--ink); }
 /* One piece for each task. */
-.pieces { display: flex; flex: 1; gap: 2px; min-width: 0; max-width: 360px; }
-.pieces i { flex: 1; min-width: 1px; height: 14px; border-radius: 3px; background: var(--press); }
+.pieces { display: flex; flex: 1; gap: min(.8%, 2px); min-width: 0; max-width: 360px; }
+.pieces i { flex: 1; min-width: 0; height: 14px; border-radius: 3px; background: var(--press); }
 .pieces .done { background: var(--main); } .their-month.good .pieces .done { background: var(--green); }
 .pieces .by-now, .key .by-now::before { background: repeating-linear-gradient(-45deg, var(--amber) 0 1.5px, transparent 1.5px 4px) var(--warn-pale); }
 .pieces.late .by-now { background: repeating-linear-gradient(-45deg, var(--red) 0 1.5px, transparent 1.5px 4px) var(--bad-pale); }
@@ -430,8 +431,8 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 input[type=checkbox] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--main); }
 .tasks li button { min-height: 30px; padding: 4px 8px; font-size: 13px; } .tasks li .icon { display: block; width: 14px; height: 14px; }
 .tasks li button:hover { background: var(--press); color: var(--ink); }
-.kinds li { position: relative; font-size: 13px; } .kinds label { gap: 8px; } .kinds li .quiet { font-size: 12px; white-space: nowrap; }
-@media (hover: hover) { .kinds li:not(.gone) button { position: absolute; right: 0; background: var(--card); } .kinds li:not(.gone) button:hover { background: var(--press); } .tasks li:not(.gone) button { opacity: 0; } .tasks li:is(:hover, :focus-within) button { opacity: 1; } }
+.kinds li { font-size: 13px; } .kinds label { gap: 8px; } .kinds li .quiet { font-size: 12px; }
+@media (hover: hover) { .tasks li:not(.gone) button { opacity: 0; } .tasks li:is(:hover, :focus-within) button { opacity: 1; } }
 .gone { color: var(--quiet); }
 .tasks .actions { flex-wrap: wrap; gap: 8px 14px; }
 .start p { margin-bottom: 12px; }

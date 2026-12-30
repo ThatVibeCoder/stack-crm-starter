@@ -9,8 +9,7 @@ import { icon } from './icons.js';
 
 let main, me;
 let clients = [], plans = [];
-let order = [];            // stays the same while the page is open, so a row doesn't jump away from someone ticking things off
-let placed = new Map();    // which group each client is in. Kept like the order, for the same reason
+let order = [];            // hold rows still while someone ticks things off
 let opened = new Set();    // whose tasks are showing
 let removed = new Map();   // tasks just taken off, by id, so they can be put back
 let ticking = new Map();   // boxes just changed, by id, so a refresh that lands before the save can't flip them back
@@ -18,7 +17,7 @@ let drawn = '';
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
 export async function monthScreen(container, person) {
-  main = container; me = person; order = []; placed = new Map(); opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
+  main = container; me = person; order = []; opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
   await reload();
 }
 
@@ -36,8 +35,6 @@ export async function reload() {
   for (const id of ticking.keys()) if (!isSaving(id)) ticking.delete(id);
   // Back on the list, whoever put it there, so there is nothing left to undo.
   for (const { month, leftovers } of clients) for (const { id } of [...month?.tasks ?? [], ...leftovers]) removed.delete(id);
-  order = [...order, ...clients.map((client) => client.id).filter((id) => !order.includes(id))];
-  for (const client of clients) if (!placed.has(client.id)) placed.set(client.id, GROUPS.find(([, states]) => states.includes(client.state)) ?? GROUPS.at(-1));
   await handsOff();
   if (box !== main || !main.isConnected || drawn === state()) return;
   const on = document.activeElement;
@@ -49,6 +46,18 @@ export async function reload() {
 // What needs someone comes first. The server's order (src/months.js) already follows this.
 const GROUPS = [['Needs help', ['behind']], ['On the way', ['under pace', 'on pace', 'part month', 'not opened']], ['All done', ['all done']], ['Not active now', ['paused', 'not started', 'not set up', 'ended']]];
 
+// Keep the row order while tasks are open. If a status changes, start a new heading
+// right there. Closing the last row puts everyone back in the server's order.
+function groups(rows) {
+  const sections = [];
+  for (const client of rows) {
+    const group = GROUPS.find(([, states]) => states.includes(client.state)) ?? GROUPS.at(-1);
+    if (sections.at(-1)?.group !== group) sections.push({ group, theirs: [] });
+    sections.at(-1).theirs.push(client);
+  }
+  return sections;
+}
+
 // The date counts too: overnight, everyone is a day further on.
 const state = () => today() + JSON.stringify([clients, plans]);
 const show = () => { const on = document.activeElement?.id; draw(); if (on) document.getElementById(on)?.focus({ preventScroll: true }); };
@@ -58,14 +67,14 @@ function draw() {
   const isOwner = me.role === 'owner';
   const behind = clients.filter((client) => client.state === 'behind').length;
   const about = !clients.length || !plans.length ? '' : !behind ? 'Nobody is behind' : behind === 1 ? '1 client is behind' : `${behind} clients are behind`;
+  const ids = clients.map(client => client.id);
+  order = opened.size ? [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))] : ids;
   const inOrder = [...clients].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const mine = isOwner ? [] : inOrder.filter((client) => client.is_mine);
   const rest = inOrder.filter((client) => !mine.includes(client));
   const list = (some) => el('div', { class: 'list' },
     el('div', { class: 'columns', 'aria-hidden': 'true' }, ['Client', 'Left to do', 'Done', 'Time left', 'Looked after by', 'Status'].map((title) => el('span', {}, title))),
-    GROUPS.flatMap((group) => {
-      const theirs = some.filter((client) => placed.get(client.id) === group);
-      if (!theirs.length) return [];
+    groups(some).flatMap(({ group, theirs }) => {
       const left = theirs.reduce((sum, client) => sum + leftFor(client), 0);
       return [el('h3', { class: `group-name ${group[1][0].replace(' ', '-')}` }, group[0], left > 0 && el('span', {}, `${plural(left, 'task')} left`)),
         ...theirs.flatMap((client) => [row(client), opened.has(client.id) && inside(client)])];
@@ -80,7 +89,7 @@ function draw() {
       : !clients.length ? [el('p', { class: 'empty' }, 'No clients yet. Add one, and put them on a plan.')]
         : [mine.length > 0 && el('h2', { class: 'whose' }, 'Your clients'), mine.length > 0 && list(mine), mine.length > 0 && rest.length > 0 && el('h2', { class: 'whose' }, "Everyone else's"), rest.length > 0 && list(rest),
           el('div', { class: 'key' }, el('span', { class: 'done' }, 'Done'), el('span', { class: 'by-now' }, 'Would be done by now at an even pace'), el('span', {}, 'Still to come'),
-            el('p', {}, "Behind means work is left from an earlier month, or the last week is here and they're under pace.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never behind.'))].filter(Boolean));
+            el('p', {}, 'Behind means work is overdue from an earlier full month, or planned work is under pace in the last seven days of a full month. A part month has no pace target, but earlier overdue work still counts.'))].filter(Boolean));
 }
 
 const again = () => reload();

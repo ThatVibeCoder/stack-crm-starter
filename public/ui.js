@@ -40,8 +40,6 @@ export const daysTo = (date) => Math.round((Date.parse(`${date.slice(0, 10)}T00:
 export const monthDay = (date) => new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...Math.abs(daysTo(date)) > 300 && { year: 'numeric' } });
 export const moment = (value) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const money = (value) => `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, trailingZeroDisplay: 'stripIfInteger' })}`;
-// Rounded once it is long: $128K.
-export const shortMoney = (value) => (value < 100_000 ? money(Math.round(value)) : `$${Number(value).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })}`);
 // For searching: "renee" finds "Ren\u00e9e".
 export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const today = () => new Date().toLocaleDateString('en-CA');

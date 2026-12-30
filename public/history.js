@@ -1,4 +1,4 @@
-import { button, day, el, handsOff, heading, keepFocus, moment } from './ui.js';
+import { button, day, el, handsOff, heading, keepFocus, moment, money } from './ui.js';
 import { dateLabel, local, zoneLabel } from './content-rules.js';
 import { get } from './server.js';
 
@@ -9,7 +9,7 @@ const LABELS = {
   person: 'Who has it', priority: 'Priority', due_date: 'Due', linked_to: 'For',
   next_step: 'Next step', next_step_date: 'Next step date', role: 'Role', active: 'Can sign in',
 };
-const say = (key, value) => (value === null || value === undefined || value === '' ? 'empty' : key.endsWith('_date') ? day(value) : String(value));
+const say = (key, value) => (value === null || value === undefined || value === '' ? 'empty' : key === 'value' ? money(value) : key.endsWith('_date') ? day(value) : String(value));
 
 export async function historyScreen(main) {
   main.replaceChildren(heading('History', 'Who changed what, newest first.'), historyList());
