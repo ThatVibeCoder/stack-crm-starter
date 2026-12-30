@@ -203,6 +203,6 @@ test('no screen paints itself white, which would glare in the dark look', () => 
 test('a status or date is a colored word, with no tinted box behind it', () => {
   const css = readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
   const boxed = [...css.matchAll(/([^{}]*\.(?:state|due|overdue)\b[^{}:]*)\{([^}]*)\}/g)]
-    .filter(([, , rule]) => /background(-color)?:\s*(?!none)/.test(rule)).map(([, name]) => name.trim());
+    .filter(([, , rule]) => /background(-color)?:(?!\s*none)/.test(rule)).map(([, name]) => name.trim());
   assert.deepEqual(boxed, []);
 });
