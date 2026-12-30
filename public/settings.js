@@ -1,5 +1,6 @@
 // Settings: who you are, and for the owner, business details, lead stages, setup steps and connections.
 // Staff don't get the owner's part from the server either: see lastFullCopy() in src/data.js.
+import { servicePanel } from './content-service.js';
 import { backups, contentSettings } from './content-settings.js';
 import { button, el, moment, toast } from './ui.js';
 import { get, patch } from './server.js';
@@ -54,7 +55,7 @@ const sections = {
   you: ['You', 'user', 'Your sign-in and access to this business.'],
   business: ['Business', 'team', 'Choose the name and color your team sees on this copy.'],
   brands: ['Workspace and brands', 'team', 'Each brand has its own social accounts and time zone.'],
-  profiles: ['Connected accounts', 'user', 'Choose where you post by hand. No password needed.'],
+  profiles: ['Connected accounts', 'user', 'Save a handle, then link it in Connections if you want automatic posting.'],
   times: ['Posting times', 'clock', 'Pick weekly openings. Changing these leaves scheduled posts in place.'],
   automations: ['Automations', 'agents', 'What happens after approval.'],
   stages: ['Lead stages', 'leads'],
@@ -191,10 +192,11 @@ export async function settingsScreen(main, me, view, back) {
     const setup = ['connections','backups'].includes(key) && await get('/content/setup');
     if (mine !== checks) return;
     list.replaceChildren(...rows(found, key));
-    if (key === 'connections') list.append(
-      row('Posting service', 'Not connected. You post by hand.', { note:'Posting through a service is planned for a later version.', missing:guide('docs/content.md','How to plan a post') }),
+    const service = el('div',{class:'cc-settings'});
+    if (key === 'connections') list.append(service,
       row('File storage', setup.storage ? (found.copy === 'local' ? 'On this computer' : 'Private bucket') : 'Choose storage to save media. Text posts still work.',
         {note:(setup.bytes/1000000).toFixed(2)+' MB of 4 GB used on this business.', missing:!setup.storage && guide('docs/content.md#optional-online-storage','Set up private storage')}));
+    if (key === 'connections') await servicePanel(service,false,guide('docs/content.md#connect-a-posting-service','Posting guide'));
     if (key === 'backups') list.append(backups(setup));
   };
   if (key === 'backups') panel.refresh = refresh;

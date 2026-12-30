@@ -5,6 +5,7 @@ import { openRecord, sayIfInTrash } from './form.js';
 import { sayWhatHappened } from './won.js';
 import { VIEWS, inPlay } from './views.js';
 import { stageOf } from './stages.js';
+import { sheet, viewOf, viewSwitch } from './sheet.js';
 
 let leads = [];
 let main, me, view;    // view is the shortcut from the menu, or nothing for everyone
@@ -30,23 +31,41 @@ export async function reload() {
   leads = latest.map((lead) => mineStill.get(lead.id) ?? lead); // kept at once: a drop that happens while we wait must build on it, not be undone by it
   await handsOff();
   if (here !== main) return;
-  if (main.querySelector('.board') && drawn === state()) return;
+  if (main.querySelector('.board, .sheet, .empty') && drawn === state()) return;
   keepFocus(main, render);
 }
 
 function render() {
   if (drag || !main.isConnected || location.hash.slice(1).split('/')[0] !== 'leads') return;
   drawn = state();
-  const scroll = main.querySelector('.board')?.scrollLeft ?? 0;
+  const scroll = main.querySelector('.board, .sheet')?.scrollLeft ?? 0;
   const shown = view ? leads.filter(view.has) : leads;
   const open = shown.filter(inPlay);
   const worth = money(open.reduce((sum, lead) => sum + lead.value, 0));
   const people = `${shown.length} ${shown.length === 1 ? 'lead' : 'leads'}`;
-  const board = el('div', { class: 'board' }, me.stages.map(column));
+  const board = viewOf(me, 'leads', 'board') === 'table' ? table(shown) : el('div', { class: 'board' }, me.stages.map(column));
   main.replaceChildren(
     heading(view?.label ?? 'Leads', view ? `${view.about}. ${people}, worth ${worth}` : `${people}, ${open.length} in play, worth ${worth}`,
-      view && el('a', { class: 'show-all', href: '#leads' }, 'Show all leads'), button('Add lead', () => edit({}), 'main')), board);
+      view && el('a', { class: 'show-all', href: '#leads' }, 'Show all leads'), viewSwitch(me, 'leads', [['board', 'Board', 'columns'], ['table', 'Table', 'table']], () => keepFocus(main, render)), button('Add lead', () => edit({}), 'main')), board);
   board.scrollLeft = scroll;
+}
+
+// The same leads as rows. Moving one to another stage is in its form, or on the board.
+function table(shown) {
+  if (!shown.length) return el('p', { class: 'empty' }, leads.length ? 'Nobody here right now.' : 'No leads yet. Add the first one.');
+  const place = (lead) => me.stages.findIndex((stage) => stage.id === lead.stage_id);
+  const late = (lead) => lead.next_step_date && lead.next_step_date < today() && inPlay(lead);
+  const rows = [...shown].sort((a, b) => place(a) - place(b) || a.position - b.position);
+  return sheet('leads', [
+    { key: 'name', label: 'Name', value: (lead) => lead.name },
+    { key: 'stage', label: 'Stage', value: place, show: (lead) => el('span', { class: `stage ${stageOf(lead).color}` }, stageOf(lead).name) },
+    { key: 'value', label: 'Value', number: true, value: (lead) => lead.value || '', show: (lead) => lead.value > 0 && money(lead.value) },
+    { key: 'source', label: 'Source', value: (lead) => lead.source },
+    { key: 'email', label: 'Email', value: (lead) => lead.email },
+    { key: 'phone', label: 'Phone', value: (lead) => lead.phone },
+    { key: 'next_step', label: 'Next step', value: (lead) => lead.next_step },
+    { key: 'by', label: 'By', value: (lead) => lead.next_step_date, show: (lead) => lead.next_step_date && el('span', { class: late(lead) ? 'when late' : 'when' }, `${late(lead) ? 'Was due ' : ''}${day(lead.next_step_date)}`) },
+  ], rows, (lead) => el('button', { type: 'button', 'data-id': lead.id, onclick: () => edit(leads.find((other) => other.id === lead.id) ?? lead) }, lead.name), () => keepFocus(main, render));
 }
 
 const visible = (stageId) => inStage(stageId).filter((lead) => !view || view.has(lead));

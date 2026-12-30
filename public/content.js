@@ -1,4 +1,5 @@
 // One platform at a time. Keep the entire set of reservations when narrowing the visible list.
+import { deliveryLabel } from './content-service.js';
 import { calendar } from './content-calendar.js';
 import { editor } from './content-editor.js';
 import { PLATFORMS, clockLabel, dateLabel, zoneLabel, openings } from './content-rules.js';
@@ -35,6 +36,10 @@ function header(ctx) {
     location.hash=href(['calendar','review'].includes(tab)?tab:'',{[key]:e.target.value,...(key==='brand' && {profile:''})});
   }},options.map(([value,text])=>el('option',{value,selected:value===(key==='brand'?brand?.id:query.get(key))},text)));
   const stats = count(ctx,'review');
+  const locked = ctx.currentPost?.delivery || ctx.currentPost?.restored;
+  const method = locked ? 'Do not post again' : ctx.currentPost?.hand_only?'Post by hand':ctx.automation.enabled?'Automatic posting available':'Post by hand';
+  const note = locked ? 'Check this post at the service.' : ctx.automation.enabled?'Check the method on each post.':
+    ctx.posts.some(p=>p.delivery)?'Check earlier bookings at the service.':'You publish each post yourself.';
   const tabs = [['','Overview'],['review','Review'],['calendar','Calendar']];
   const heading = el('div',{class:'cc-heading'},el('div',{class:'cc-identity'},icon(platform),el('div',{},
     el('h1',{},PLATFORMS[platform].name),quiet(brand?brand.name+' · '+zoneLabel(brand.zone):'Content'))),
@@ -45,7 +50,9 @@ function header(ctx) {
   return el('header',{},heading,el('div',{class:'cc-tabs'},tabs.map(([key,name])=>
     el('a',{href:href(key),'aria-current':tab===key?'page':null},name,key==='review' && el('span',{},String(stats)))),
     owner && link('#settings/times','Posting times','cc-times')),
-  el('div',{class:'cc-method'},el('strong',{},'Post by hand'),me.copy!=='real' ? 'Pretend only. Nothing will be sent.' : 'You publish each post yourself.'));
+  el('div',{class:'cc-method'},el('strong',{},method),
+    me.copy!=='real' ? 'Pretend only. Nothing will be sent.' : note,
+    owner && link('#settings/connections','Connections')));
 }
 
 function overview(ctx) {
@@ -64,11 +71,11 @@ function overview(ctx) {
     upcoming.append(el('a',{class:'cc-upcoming'+(post?'':' cc-open'), href:post?href('post/'+post.id):href('new',{profile:profile.id,at:utc})},
       el('time',{dateTime:utc},dateLabel(utc,brand.zone)),post ? ctx.thumb(post) : el('span',{class:'cc-thumb'},icon('add')),
       el('div',{},el('strong',{},post?titleOf(post):'Open time'),quiet('@'+profile.handle)),
-      el('span',{class:'cc-tag'},post?'By hand':'Create')));
+      el('span',{class:'cc-tag'},post?(deliveryLabel(post,now)||'By hand'):'Create')));
   }
   if (!entries.length) upcoming.append(el('p',{class:'empty'},'Nothing planned yet. ',link(href('new'),'Create a post'),owner && ' or ',owner && link('#settings/times','add times'),'.'));
   // Show different covers when there are several posts about the same piece.
-  const pending = posts.filter(p=>p.state==='review');
+  const pending = posts.filter(p=>ctx.matches(p,'review'));
   const picks = [];
   for (const p of pending) {
     if (cover(p) && !picks.some(other=>cover(other)===cover(p))) picks.push(p);
@@ -100,9 +107,10 @@ function review(ctx) {
       group.append(el('article',{class:'cc-panel','data-id':p.id},
         el('a',{class:'cc-tile',href:path},(style!=='feed'||p.media.length>0) && ctx.thumb(p),
           el('strong',{},'@'+profile.handle),el('span',{class:'cc-copy'},style==='feed'?p.caption:titleOf(p))),
-        quiet((p.slot_at||p.proposed_at?dateLabel(p.slot_at||p.proposed_at,brand.zone):'No time yet')+' · By hand'),
+        quiet((p.slot_at||p.proposed_at?dateLabel(p.slot_at||p.proposed_at,brand.zone):'No time yet')+' · '+
+          (deliveryLabel(p,ctx.now)||(p.state==='review' && !p.hand_only && ctx.automation.enabled && ctx.automation.linked.includes(p.profile_id)?'Automatic available':'By hand'))),
         p.reason && el('div',{class:'cc-error'},p.reason),
-        p.state==='scheduled' && p.slot_at<=ctx.now && el('div',{class:'cc-error'},'Missed'),
+        !p.delivery && !p.restored && p.state==='scheduled' && p.slot_at<=ctx.now && el('div',{class:'cc-error'},'Missed'),
         postControls(ctx,p)));
     }
     index+=30;
@@ -141,7 +149,7 @@ export async function contentScreen(box,me,view) {
     if (!force && (ctx?.dragging || document.querySelector('dialog[open]'))) return refreshTime(Date.now());
     const {now,files,storage}=data;
     const post=id && all.find(p=>p.id===id);
-    const revision = id && JSON.stringify([post,post?.slot_at<=now,data.profiles,data.brands]);
+    const revision = id && JSON.stringify([post,post?.slot_at<=now,data.profiles,data.brands,data.automation]);
     if (id && !force && revision===ctx?.revision) return refreshTime(Date.parse(now));
     const target=post && data.profiles.find(p=>p.id===post.profile_id);
     if(target && query.get('profile') && target.id!==query.get('profile')) query.set('profile',target.id);
@@ -161,15 +169,16 @@ export async function contentScreen(box,me,view) {
       return '#content/'+platform+(page?'/'+page:'')+(q.size?'?'+q:'');
     };
     function matches(p,filter) {
+      if (p.restored || p.delivery==='checking') return filter==='attention';
       if(filter==='scheduled') return p.state==='scheduled' && p.slot_at>now;
       if(filter==='posted') return p.state==='posted' && Date.parse(p.posted_at)>Date.parse(now)-7*86400000;
       if(filter==='attention') return p.state==='rejected' || (p.state==='scheduled' && p.slot_at<=now);
       return p.state===filter;
     }
     ctx?.dispose?.();
-    ctx={me,revision,person:personKey && btoa(String.fromCharCode(...new Uint8Array(personKey))),owner:me.role==='owner',brand,brands,platform,tab,query,profiles,allProfiles,now,posts,files,storage,href,matches,
+    ctx={me,revision,currentPost:post,automation:data.automation,service:data.service,person:personKey && btoa(String.fromCharCode(...new Uint8Array(personKey))),owner:me.role==='owner',brand,brands,platform,tab,query,profiles,allProfiles,now,posts,files,storage,href,matches,
       thumb:p=>thumb(p,files),refresh:()=>draw(true),openMove:p=>moveForm(ctx,p),move:(p,when,undo)=>movePost(ctx,p,when,undo)};
-    ctx.editing=Boolean((tab==='new' || (edit && post && ['draft','review','rejected'].includes(post.state))) && brand && allProfiles.length && !brand.archived && !target?.archived);
+    ctx.editing=Boolean((tab==='new' || (edit && post && !post.restored && ['draft','review','rejected'].includes(post.state))) && brand && allProfiles.length && !brand.archived && !target?.archived);
     ctx.allPosts=all.filter(p=>allProfiles.some(s=>s.id===p.profile_id));
     const content = id && !post ? el('p',{class:'empty'},'Post unavailable') :
       !brand || !allProfiles.length ? setup(ctx) :
@@ -178,7 +187,7 @@ export async function contentScreen(box,me,view) {
       tab==='calendar' ? calendar(ctx) :
       tab==='review' ? review(ctx) : overview(ctx);
     if(ctx.editing) ctx.dispose=()=>content.dispose();
-    keepFocus(box,()=>box.replaceChildren(header(ctx),content));
+    keepFocus(box,()=>box.replaceChildren(...(content.matches('.editor-page')?[]:[header(ctx)]),content));
     if (brand && (query.get('brand')!==brand.id || search!==query.toString())) {
       query.set('brand',brand.id);
       history.replaceState({...history.state},'', '#content/'+path+'?'+query);

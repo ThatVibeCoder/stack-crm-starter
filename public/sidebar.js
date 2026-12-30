@@ -26,7 +26,7 @@ export function showBusiness(me) {
   const badge = side.querySelector('.brand .letter');
   showBadge(badge, me.account);
   badge.title = COPIES[me.copy] ? name + '. ' + COPIES[me.copy] : name;
-  for (const label of document.querySelectorAll('#account, #top strong, .settings-name')) label.textContent = name;
+  for (const label of document.querySelectorAll('#account, #top strong, .business-name, .settings-name')) label.textContent = name;
   if (!document.querySelector('.signed-out')) document.title = document.title.split(' - ')[0] + ' - ' + name;
 }
 
@@ -34,6 +34,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   // Use the signed-in person without writing an email address in the browser's preferences.
   const digest = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(me.email));
   const person = digest && btoa(String.fromCharCode(...new Uint8Array(digest)));
+  me.key = person; // other screens remember a person's choices the same way
   const key = (part) => person && `menu:${person}:${part}`;
   const copy = COPIES[me.copy];
   // In the strip opened by hovering, a place's links open only when it's clicked, so no icon moves from under the mouse.
@@ -210,9 +211,19 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', {}, me.name), el('span', {}, me.role === 'owner' ? 'Owner' : 'Staff'))),
       el('a', { class: 'out', href: me.sign_out, 'aria-label': signOutLabel(me), title: signOutLabel(me) }, icon('out'))));
 
+  const look = el('button', { type: 'button', id: 'look', onclick: () => globalThis.changeLook() });
+  const showLook = () => {
+    const dark = document.documentElement.dataset.look === 'dark';
+    look.replaceChildren(icon(dark ? 'sun' : 'moon'));
+    look.title = dark ? 'Light mode' : 'Dark mode';
+    look.setAttribute('aria-label', look.title);
+  };
+  addEventListener('look', showLook);
   topBar.replaceChildren(
     el('button', { type: 'button', id: 'open-menu', 'aria-label': 'Open the menu', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: openMenu }, icon('menu')),
-    el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)));
+    el('span', { class: 'names' }, el('strong', {}, me.account.name), copy && el('span', { class: 'copy' }, copy)),
+    el('span', { class: 'where' }, el('span', { class: 'business-name' }, me.account.name), el('span', { 'aria-hidden': 'true' }, '/'), el('b', {})), look);
+  showLook();
   showBusiness(me);
   bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
@@ -253,6 +264,8 @@ export function closeMenu(focusOn = document.getElementById('open-menu')) {
 
 export function markPlace(name, view = '', parent = name) {
   const here = address(name, view);
+  const spot = topBar.querySelector('.where b');
+  if (spot) spot.textContent = side.querySelector(`nav [href="#${parent}"]`)?.textContent ?? (name === 'content' ? 'Content' : '');
   for (const link of [...side.querySelectorAll('nav a, .you'), ...bar.querySelectorAll('a')]) {
     const href = link.getAttribute('href');
     // Inside a shortcut, its parent is marked too.

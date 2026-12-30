@@ -65,7 +65,7 @@ function draw() {
       isOwner ? button('Make a plan', () => plansDialog([], again, true), 'main') : el('p', { class: 'quiet' }, 'The owner makes the plans.'))]
       : !clients.length ? [el('p', { class: 'empty' }, 'No clients yet. Add one, and put them on a plan.')]
         : [mine.length > 0 && el('h2', { class: 'whose' }, 'Your clients'), mine.length > 0 && list(mine), mine.length > 0 && rest.length > 0 && el('h2', { class: 'whose' }, "Everyone else's"), rest.length > 0 && list(rest),
-          el('p', { class: 'quiet key' }, "The dark line is where an even pace through their plan would be today. Red means work is left from an earlier month, or the month is almost over and it's under that line.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never red.')].filter(Boolean));
+          el('p', { class: 'quiet key' }, "The upright line is where an even pace through their plan would be today. Red means work is left from an earlier month, or the month is almost over and it's under that line.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never red.')].filter(Boolean));
 }
 
 const again = () => reload();

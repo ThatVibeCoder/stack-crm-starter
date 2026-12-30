@@ -77,7 +77,21 @@ test('every save takes the lock before anything else', async () => {
     const { id: profile } = await data.saveProfile(null, { brand_id: brand, platform: 'x', handle: 'circles' });
     const review = () => ({ brand, platform: 'x', batch: crypto.randomUUID(), choices: [{ profile }], caption: 'Test', intent: 'review' });
     const [post] = await data.createPosts(review());
+    const [automatic] = await data.createPosts(review());
+    const demo = await data.configurePosting('', 'connect');
+    const linked = await data.configurePosting(demo.revision, 'link', {
+      profile, version:1, platform:'x', handle:'circles', destination:'example',
+    });
+    const {revision} = await data.configurePosting(linked.revision, 'on');
+    const when = { day:'2090-01-05', time:'13:00', utc:'2090-01-05T13:00:00.000Z', offset:'UTC+00:00', source:'custom' };
     const saves = {
+      posting: [],
+      claimDelivery: [automatic.id, {version:1,brandVersion:1,profileVersion:1,revision,when,confirmed:true}, 'example'],
+      finishDelivery: [automatic.id, 2, {submissionId:'example',state:'queued'}],
+      checkReceipt: [automatic.id, revision],
+      configurePosting: [revision,'off'],
+      beginPostingKey: ['', 'example', 'board'],
+      finishPostingKey: [{generation:'',revision}, false],
       saveBrand: [brand, { version: 1, name: 'Squares' }],
       saveProfile: [profile, { version: 1, display_name: 'Squares' }],
       saveTimes: [profile, { version: 2, weekly: [] }],
@@ -116,7 +130,9 @@ test('every save takes the lock before anything else', async () => {
     for (const [name, args] of Object.entries(saves)) {
       if (name === 'openMonths') await local.db.query("UPDATE clients SET plan_id = 'plan-1' WHERE id = 'client-1'"); // so there is one to open
       asked = [];
-      await data[name](...args);
+      // Terminal setup is real-only. Even its refusal must follow the lock.
+      if (['beginPostingKey','finishPostingKey'].includes(name)) await assert.rejects(data[name](...args), {status:409});
+      else await data[name](...args);
       assert.match(asked[0] ?? '', /FROM accounts WHERE id = \$1 FOR UPDATE/, name);
     }
   } finally { await local.close(); }

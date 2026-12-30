@@ -3,4 +3,4 @@
 import { createApp } from './app.js';
 import { accessLogin } from './login.js';
 
-export default createApp(accessLogin);
+export default createApp(accessLogin, (url, init) => fetch(url, init));

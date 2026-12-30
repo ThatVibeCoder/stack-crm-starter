@@ -5,7 +5,7 @@
 // empty database online. That file has every client in it, so it goes in the private folder.
 import { readFileSync } from 'node:fs';
 import { CHANGES } from '../src/changes.js';
-import { checkTables } from '../src/data.js';
+import { checkTables, RETIRE_POSTING } from '../src/data.js';
 import { SAME_WORDS } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
 import { FORMAT, isWhole, mediaManifest } from '../src/full-copy.js';
@@ -121,13 +121,14 @@ try {
 if (failed) { console.error('The restore does not match the file.'); process.exit(1); }
 
 let out;
-try { out = keepPrivate(`restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sql`, sql); } catch (error) { stop(error.message); }
+try { out = keepPrivate(`restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sql`, sql + RETIRE_POSTING + '\n'); } catch (error) { stop(error.message); }
 const count = (table) => {
   const trashed = copy.tables[table].filter((row) => row.deleted_at).length;
   return `${copy.tables[table].length - trashed}, plus ${trashed} in Trash`;
 };
 console.log(`
 Everything in this file can be restored. That doesn't prove the file has everyone in it.
+Loading turns automatic posting off and locks unfinished posts. Check earlier bookings at the service.
 Database only. Save media separately.${media.files.length ? ` Check the ${media.files.length} originals with npm run check-media.` : ''}
 Compare these with what the app shows:
   Made:    ${new Date(copy.exported_at).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}

@@ -1,9 +1,9 @@
 // `npm run teams -- ../my-company/departments`: reads your agent teams from their folder and writes what the Agent teams page shows.
 // It shows names and descriptions, and a team's flow.json if it has one: the picture of how that team works. A member with no
-// description gets the first plain sentence on its page. It never shows the rest of a file, and changes nothing in that folder.
+// description gets the first plain sentence on its page. Only the local owner gets the separate file reader. The folder stays untouched.
 // The folder is remembered on this computer, so later it's only `npm run teams`, and `npm start` does it by itself.
 // The list stays on this computer until the owner chooses `npm run teams -- online their@email`. `offline` takes that back.
-import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, renameSync, cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, stopPlainly } from './lib.mjs';
@@ -13,6 +13,22 @@ const REMEMBERED = `${ROOT}.teams-folder`;
 // Git leaves this one out, so npm start can refresh it and a publish still finds nothing unsaved.
 const SHOWN = `${ROOT}public/agent-teams.json`;
 const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to put the list online
+
+// Keep the words outside public/ and the database. Only the local server imports this file.
+const FILE_LIMIT = 128 * 1024;
+const LIBRARY_LIMIT = 4 * 1024 * 1024;
+const sensitive = (value) => /(?:password|passwd|passphrase|api[ _-]?key|private[ _-]?key|access[ _-]?key|client[ _-]?secret|(?:auth|access|refresh)[ _-]?token|(?:key|pwd|secret|token|authorization|credential)["'\x60* ]*[:=]|bearer\s+\S+|:\/\/[^/\s]+:[^/\s]+@)/i.test(value)
+  || /(?:\b(?:sk[-_]|pk_live_|rk_live_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ|glpat-|npm_|whsec_)[\w.-]{6,}|[A-Za-z0-9_+-]{40,})/.test(value);
+
+// Replace atomically, including when the last readable file went away.
+function writeLibrary(path, library) {
+  const text = JSON.stringify(library);
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile() && readFileSync(path, 'utf8') === text) return;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = path + '.' + crypto.randomUUID() + '.tmp';
+  writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 });
+  renameSync(temporary, path);
+}
 
 // Keep the original line numbers for warnings, even across a whole commented-out workflow.
 const uncomment = (text, keepLines = false) => text.replace(/<!--[\s\S]*?(?:-->|$)/g, (note) => keepLines ? note.replace(/[^\n]/g, '') : '');
@@ -88,10 +104,10 @@ export function about(text, clean = wordsOnly) {
 }
 
 // Reads the folder the owner chose and nothing outside it, also through links. What can't be read is named, and the rest carries on.
-function reader(root, say, clean = wordsOnly) {
+function reader(root, say, clean = wordsOnly, checkSecrets = true) {
   const top = realpathSync(root);
   const named = (path) => relative(root, path).replaceAll('\\', '/');
-  const skip = (path, why) => say(`Not shown: ${named(path)}. ${why}`);
+  const skip = (path, why) => say(`Not shown: ${named(path).split('/').some(sensitive) ? 'a private file' : named(path)}. ${why}`);
   const within = (folder, path) => { const way = relative(folder, path); return !way || (way.split(sep)[0] !== '..' && !isAbsolute(way)); };
   const WHY = { EISDIR: "It's a folder, not a file.", EACCES: "This computer doesn't allow reading it.", EPERM: "This computer doesn't allow reading it.", ENOENT: "It's a link to something that isn't there.", ELOOP: "It's a link that goes in a circle." };
   const attempt = (path, run) => { try { return run(); } catch (error) { skip(path, WHY[error.code] ?? `It couldn't be read (${error.code ?? 'unknown reason'}).`); return null; } };
@@ -102,9 +118,54 @@ function reader(root, say, clean = wordsOnly) {
     return null;
   });
   const has = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-  const text = (path) => (real(path) ? attempt(path, () => readFileSync(path, 'utf8')) : null);
-  const folders = (path) => (attempt(path, () => readdirSync(path, { withFileTypes: true })) ?? []).filter((one) => {
-    if (/^[._]/.test(one.name) || one.name === 'node_modules') return false;
+  const text = (path, save) => {
+    const file = real(path);
+    if (!file) return null;
+    return attempt(path, () => {
+      if (!statSync(file).isFile()) { skip(path, 'Only regular files can be read.'); return null; }
+      const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+      try {
+        const info = fstatSync(fd);
+        if (!info.isFile() || info.nlink !== 1 || info.size > FILE_LIMIT) {
+          skip(path, 'Use a regular file up to 128 KB with no hard links.');
+          return null;
+        }
+        const buffer = Buffer.alloc(info.size + 1);
+        const size = readSync(fd, buffer);
+        if (size !== info.size) { skip(path, 'It changed while being read.'); return null; }
+        const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size));
+        if (value.includes('\0') || (checkSecrets && (sensitive(value) || named(path).split('/').some(sensitive)))) {
+          skip(path, 'It may contain a key, password or binary data.');
+          return null;
+        }
+        save?.({ path: basename(root) + '/' + named(path), updated: info.mtimeMs, text: value });
+        return value;
+      } finally { closeSync(fd); }
+    });
+  };
+  let remaining = LIBRARY_LIMIT;
+  const filesIn = (path, skills) => {
+    if (!real(path)) return [];
+    const files = [];
+    const add = (file, skill) => {
+      if (remaining <= 0 || files.length >= 64) { skip(file, 'The Files tab is full.'); return; }
+      text(file, (item) => {
+        if (skill) item.skill = skill;
+        const bytes = Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (bytes > remaining) { skip(file, 'The Files tab is full.'); return; }
+        remaining -= bytes;
+        files.push(item);
+      });
+    };
+    const names = readdirSync(path).filter((name) => !/^[._]/.test(name) && /\.md$/i.test(name));
+    const priority = ['skill.md', 'team.md', basename(path).toLowerCase() + '.md', 'readme.md'];
+    const rank = (name) => priority.includes(name.toLowerCase()) ? priority.indexOf(name.toLowerCase()) : priority.length;
+    for (const name of names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))) add(join(path, name));
+    for (const skill of skills) add(skillPaths.get(skill), skill.name);
+    return files;
+  };
+  const folders = (path) => (real(path) && attempt(path, () => readdirSync(path, { withFileTypes: true })) || []).filter((one) => {
+    if (/^[._]/.test(one.name) || one.name === 'node_modules' || sensitive(one.name)) return false;
     if (!one.isSymbolicLink()) return one.isDirectory();
     const link = join(path, one.name);
     const to = real(link);
@@ -121,11 +182,15 @@ function reader(root, say, clean = wordsOnly) {
     }
     return null;
   };
+  const skillPaths = new WeakMap();
   const skillsIn = (path) => (has(join(path, 'skills')) ? folders(join(path, 'skills')) : []).flatMap((name) => {
     const read = page(join(path, 'skills', name), ['SKILL.md']);
-    return read ? [{ name: read.name || clean(name), about: read.description }] : [];
+    if (!read) return [];
+    const skill = { name: read.name || clean(name), about: read.description };
+    skillPaths.set(skill, join(path, 'skills', name, 'SKILL.md'));
+    return [skill];
   });
-  return { clean, skip, has, text, folders, page, skillsIn, named, attempt };
+  return { filesIn, clean, skip, has, text, folders, page, skillsIn, named, attempt };
 }
 
 // A team's flow.json: phases (the boxes), nodes (the steps inside them) and edges (the arrows). docs/your-company-folder.md has an example.
@@ -217,15 +282,18 @@ function workflowsIn(path, from) {
   return valid.length ? { workflows: valid } : {};
 }
 
-export function readTeams(folder, say = console.log, clean = vaultWords(folder)) {
+export function readTeams(folder, say = console.log, clean = vaultWords(folder), library) {
   const from = reader(folder, say, clean);
+  const memberPaths = new WeakMap();
   const membersOf = (path) => from.folders(path).filter((name) => name !== 'skills').flatMap((name) => {
     const one = join(path, name);
     const read = from.page(one);
     const skills = from.skillsIn(one);
     if (skills.length || (read && read.file !== 'README.md')) {
       const status = from.has(join(one, 'NOT-READY.md')) ? 'Not ready yet. ' : '';
-      return [{ name: titled(name, read), about: (status + (read?.description || read?.first || '')).trim(), skills }];
+      const member = { name: titled(name, read), about: (status + (read?.description || read?.first || '')).trim(), skills };
+      memberPaths.set(member, one);
+      return [member];
     }
     if (read) from.skip(one, `It only has a README. If it's a member, give it a page called ${name}.md.`);
     return [];
@@ -240,8 +308,13 @@ export function readTeams(folder, say = console.log, clean = vaultWords(folder))
         if (!front && !skills.length && !members.length && !flow.flow) { from.skip(path, 'It has no SKILL.md, team.md, README.md, members or skills.'); return []; }
         const template = front?.file === 'team.md';
         const command = front?.file === 'SKILL.md' ? `/${front.name || team}` : template && front.command;
-        return [{ name: titled(team, front), command: /^\/[a-zA-Z0-9_-]+$/.test(command) ? command : '',
-          about: (template && front.purpose) || front?.description || '', skills, members, ...(from.has(join(path, 'flow.json')) ? flow : workflowsIn(path, from)) }];
+        const result = { name: titled(team, front), command: /^\/[a-zA-Z0-9_-]+$/.test(command) ? command : '',
+          about: (template && front.purpose) || front?.description || '', skills, members, ...(from.has(join(path, 'flow.json')) ? flow : workflowsIn(path, from)) };
+        if (library) {
+          const files = [result, ...members].map((one) => from.attempt(path, () => from.filesIn(memberPaths.get(one) ?? path, one.skills)) ?? []);
+          library.push({ names: [result, ...members].map((one) => one.name), files });
+        }
+        return [result];
       }) ?? [];
     }),
   })).filter((department) => department.teams.length);
@@ -250,7 +323,7 @@ export function readTeams(folder, say = console.log, clean = vaultWords(folder))
 // A deliberate, display-only list. No scripts, credentials, file locations or job output.
 function automationList(folder, say, clean) {
   const file = join(folder, 'automations', 'index.json');
-  const from = reader(folder, say);
+  const from = reader(folder, say, clean, false);
   if (!from.has(file)) return {};
   try {
     const data = JSON.parse(from.text(file));
@@ -258,7 +331,7 @@ function automationList(folder, say, clean) {
     if (!Array.isArray(data.jobs)) throw new Error();
     const fields = ['id', 'name', 'purpose', 'type', 'when', 'runner', 'team', 'check'];
     const plain = (value) => typeof value === 'string' && value.trim() && value.length <= 200 &&
-      !/[\r\n\\]|:\/\/|www\.|@|\b(?:password|token|secret|api[_ -]?key)\s*[:=]/i.test(value) && clean(uncomment(value)) === spacing(value);
+      !/[\r\n\\]|:\/\/|www\.|@|\b(?:password|token|secret|api[_ -]?key)\s*[:=]/i.test(value) && !sensitive(value) && clean(uncomment(value)) === spacing(value);
     const automations = data.jobs.flatMap((job, i) => {
       const id = typeof job?.id === 'string' && /^[a-z0-9-]{1,64}$/.test(job.id) ? job.id : '';
       if (!id || ids.has(id) || !['schedule', 'event'].includes(job.type) ||
@@ -285,34 +358,38 @@ const count = (departments) => {
 };
 
 const EXAMPLE = 'npm run teams -- "../My Company/departments"';
-function teamsAt(folder, say, clean) {
+function teamsAt(folder, say, clean, library) {
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Refusal(400, `There's no folder at ${folder}. Give the one your teams are in, like: ${EXAMPLE}`);
   const deeper = readdirSync(folder).find((name) => name.toLowerCase() === 'departments' && statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory());
   if (deeper) throw new Refusal(400, `There's a departments folder inside that one. Use it instead: npm run teams -- "${join(folder, deeper)}"`);
-  const departments = readTeams(folder, say, clean);
+  const departments = readTeams(folder, say, clean, library);
   if (!departments.length) throw new Refusal(400, `No agent teams found in ${folder}. It looks for department/team/member/skills/skill/SKILL.md, so give the folder that holds the departments.`);
   return departments;
 }
 
 // Without a vault, the CRM's own jobs can still go alongside the example teams.
 // If the remembered one has no teams any more, the old list goes, so the page never shows teams that aren't there.
-export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, app = ROOT, say = console.log } = {}) {
+export function updateTeams(given, { remembered = REMEMBERED, shown = SHOWN, app = ROOT, files = join(dirname(remembered), '.local-database', 'agent-files.json'), say = console.log } = {}) {
   const folder = given ? resolve(given) : existsSync(remembered) ? readFileSync(remembered, 'utf8').trim() : '';
+  const library = [];
   const clean = vaultWords(folder);
   const jobs = automationList(app, say, clean);
+  if (!folder && existsSync(files)) writeLibrary(files, []);
   if (!folder && !jobs.automations && !jobs.automationError) {
     if (existsSync(shown) && JSON.parse(readFileSync(shown, 'utf8')).example) rmSync(shown);
     return null;
   }
   let departments;
   if (!folder) departments = JSON.parse(readFileSync(`${ROOT}public/agent-teams-example.json`, 'utf8')).departments;
-  else try { departments = teamsAt(folder, say, clean); } catch (error) {
+  else try { departments = teamsAt(folder, say, clean, library); } catch (error) {
+    if (!given) writeLibrary(files, []);
     if (given || !(error instanceof Refusal)) throw error;
     rmSync(shown, { force: true });
     throw new Refusal(400, `${error.message}\nSo your old list was cleared, and the page shows the examples until that folder has teams again.`);
   }
   const text = `${JSON.stringify({ example: !folder || undefined, departments, ...jobs }, null, 1)}\n`;
   if (!existsSync(shown) || readFileSync(shown, 'utf8') !== text) writeFileSync(shown, text);
+  if (folder) writeLibrary(files, library);
   if (given) writeFileSync(remembered, `${folder}\n`);
   return (folder ? count(departments) : 'example teams') + (jobs.automations ? `, ${jobs.automations.length} automation(s) (${jobs.shareAutomations ? 'included with teams' : 'local only'})` : '');
 }

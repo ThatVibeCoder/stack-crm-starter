@@ -147,7 +147,7 @@ test('an empty copy offers first actions, and a quiet day still links to each fu
   await page.locator('.dashboard .totals').waitFor();
   assert.deepEqual(await totals(page), ['0', '0', '0', '0']);
   assert.equal(await page.locator('.dashboard .empty').count(), 5);
-  assert.deepEqual(await page.locator('.dashboard header a').evaluateAll((links) => links.map((link) => link.hash)), ['#todo', '#month', '#leads/due', '#leads', '#clients/renewing', '#history']);
+  assert.deepEqual(await page.locator('.dashboard header a').evaluateAll((links) => links.map((link) => link.hash)), ['#leads', '#clients', '#todo', '#month', '#leads/due', '#clients/renewing', '#history']);
   assert.deepEqual(page.errors, []);
 });
 

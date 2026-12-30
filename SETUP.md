@@ -140,6 +140,10 @@ the practice policy from the menu: then anyone you add to practice later gets pa
 
 **Only when all of that passed, add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
 
+## Optional automatic posting
+
+Use [the posting guide](docs/content.md#connect-a-posting-service). Practice runs a pretend service. Try a booking there before the owner connects anything real. The checks above cover the CRM. They do not verify live posting or the service bill.
+
 ## Photos and videos
 
 [Optional private storage and its cost](docs/content.md#optional-online-storage) are separate for practice and real. Without it you can still plan text posts.
@@ -164,15 +168,14 @@ the practice policy from the menu: then anyone you add to practice later gets pa
   read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.
 
 ## Getting data back
-Before restoring a database, pause posting. Check the accounts for posts made since that copy. An old calendar can show published posts as still due. Check the [original files](docs/content.md#keep-the-originals) too.
+Before a database restore, stop team access and turn off posting. Remove or revoke the service key and retire the old app before switching over. Check the service and each account for bookings and posts since the backup. They can still go out. Check the [original files](docs/content.md#keep-the-originals) too.
 
 1. **One client or lead:** the Trash screen.
-2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan. This throws away
-   everyone's work since then, so export a full copy first. Look up that company's current steps first.
-   If the app then says it is newer than its database, run the command it shows you.
+2. **Going back in time** loses everyone's later work. Export a full copy first. A rewind can also bring back old posting permissions. Keep a rewound database isolated. Use it only to recover a full copy for step 3. Never point the app back at it.
 3. **From a Friday copy, or a backup, into a new empty database:** run `npm run restore-check -- path/to/the/file.json`. It checks that
    everything in the file can be restored, and writes a `.sql` file in `client-board-backups` in your home folder. It can't tell if someone was missing from the
    file to begin with, so compare the date and the counts it prints with what you expect. Then run `npm run real:db` on the new
    database, and the `real:load` command that restore-check printed. It never goes into one that already has a business in it.
    Last, run `npm run real:new-address` and paste the NEW database's address. Until then the app still uses the old one.
+   Posting is off. Unfinished posts from the backup are locked. Check the service before linking accounts and turning posting on again.
    Then delete the `.sql` file: it has every client in it.

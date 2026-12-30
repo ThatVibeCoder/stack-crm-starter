@@ -1,5 +1,6 @@
 // Every request comes through here: check the login, then hand over a page or some data.
 // `login` is described in login.js.
+import { postingFor } from './posting.js';
 import { handleApi } from './api.js';
 import { connections } from './connections.js';
 import { openData } from './data.js';
@@ -25,7 +26,7 @@ const OWN_FILE = /^\/(?:[\w-]+\.(?:js|css)|icon\.svg)$/;
 const TEAMS_LIST = /agent-teams\.json/i;
 const plainly = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
 
-export function createApp(login) {
+export function createApp(login, transport) {
   return {
     async fetch(request, env, ctx) {
       const { pathname } = new URL(request.url);
@@ -43,7 +44,17 @@ export function createApp(login) {
           const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
           if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
           if (TEAMS_LIST.test(plainly(pathname)) && !(await data.ownedBy(env.TEAMS_FOR))) throw new Refusal(404, 'There is nothing at that address.');
-          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address }), env.CONTENT_FILES) : await env.ASSETS.fetch(request);
+          if (pathname === '/api/agent-files') {
+            if (request.method !== 'GET' || env.COPY !== 'local' || !login.teamFiles || email !== env.TEAMS_FOR || !(await data.ownedBy(email))) {
+              throw new Refusal(404, 'There is nothing at that address.');
+            }
+            response = Response.json(login.teamFiles);
+          } else {
+            const result = isApi ? handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address }), env.CONTENT_FILES,
+              postingFor(env, request, transport)) : env.ASSETS.fetch(request);
+            if (pathname.endsWith('/approve')) ctx.waitUntil(result.catch(() => {}));
+            response = await result;
+          }
         }
       } catch (error) {
         const wantsPage = request.method === 'GET' && request.headers.get('accept')?.includes('text/html');
