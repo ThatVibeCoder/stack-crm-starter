@@ -22,13 +22,13 @@ On this computer and practice, try the steps without publishing. Use only made-u
 3. Refresh **Connections**. Choose **Check accounts**. In **Connected accounts**, add the same handle and platform under the right brand if missing. Back in **Connections**, choose **Link account**. A missing or duplicate match stops setup. Check spelling and reconnect the correct account at the service.
 4. Open **Automations**. Choose **Turn on automatic posting**. Existing posts keep their plan. Changing links turns posting off again.
 5. Open one post in **Review**. Check the account, preview and time zone. Choose **Approve automatic post** and a time at least two minutes ahead. Read the file warning before you confirm. Media can become public and stay public, even if booking fails. Use **Post by hand** if you prefer.
-6. Look for **Booked**. The service has confirmed the time and can publish with your computer off. After the time passes, open the post and choose **Check status**. **Posted** means the service confirmed publication. The date shown for verification is when you checked.
+6. Look for **Booked**. If you see **Check this one**, use **Check status** right away. Never submit again. The service has confirmed the time and can publish with your computer off. After the time passes, open the post and choose **Check status**. **Posted** means the service confirmed publication. The date shown for verification is when you checked.
 
 **Check this one** means it may already be on the way. Never send it again. Use **Check status** to read the original receipt. If the app cannot confirm it, check the service's scheduled, published and failed lists, then the social account. A missing receipt stays locked. The CRM cannot prevent a service or a person posting twice elsewhere.
 
 **To change or cancel a booking**, use the service. The CRM keeps the original time and locks the card. **Turn off** stops new bookings. **Disconnect** also clears the links. Neither takes back a request already sent. Check old bookings there before replacing a key. To remove the secret, get a fresh setup code and run `npm run real:posting-off` yourself. If removal fails, revoke the key at the service and check which other apps use it.
 
-After a [restore](../SETUP.md#getting-data-back), old unfinished cards stay locked. Check work since the backup before reconnecting. Only new approvals can book.
+After a [restore](../SETUP.md#getting-data-back), all unfinished cards start locked, even drafts and posts planned by hand. Check work since the backup before reconnecting. Open **Needs attention** and check the social account and service. Only if it was never sent or booked, choose **Reopen for hand posting**. A recorded send attempt stays locked. Only new cards can book automatically.
 
 ## File a draft from an agent
 

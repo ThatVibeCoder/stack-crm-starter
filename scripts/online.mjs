@@ -203,7 +203,7 @@ if (posting) {
   const {count} = await data.posting();
   const code = await ask('Setup code from Settings → Connections: ');
   const remove = job === 'posting-off';
-  console.log(whose);
+  console.log('Business: '+(await data.me()).account.name);
   console.log('Posts already handed over can still go out. Check the service first. Pending here: '+count);
   await ownerSaysYes((remove ? 'remove the posting key from ' : 'set the posting key for ')+app.name+'. This updates the Worker immediately and turns automatic posting off.');
   try {

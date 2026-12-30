@@ -66,7 +66,7 @@ export async function serviceSettings(data,runtime,body) {
 export async function approve(data,runtime,bucket,id,body,timeout=8000) {
   const {settings:c}=await data.posting();
   const post=await data.getContent(id);
-  if (post.delivery || post.restored) throw uncertain();
+  if (post.delivery || post.restored || post.hand_only) throw uncertain();
   const {profiles}=await data.contentSetup();
   const p=profiles.find(x=>x.id===post.profile_id);
   if (!p || !runtime.available(c) || !c.enabled || !c.links[p.id] || c.revision!==body.revision ||

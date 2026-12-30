@@ -129,9 +129,12 @@ function connect(key, request) {
       if (typeof row?.platform !== 'string') throw unavailable();
       const platform = row.platform === 'twitter' ? 'x' : row.platform;
       if (!Object.hasOwn(NETWORKS, platform) || NETWORKS[platform] !== row.platform) continue;
-      const handle = [row.username, row.fullname].find(value => withoutKey(value) && value.trim()
-        && value.length <= 200 && !/[\p{Cc}\p{Cf}\p{Cs}<>]/u.test(value));
-      if (!safeId(row.id) || !handle || ids.has(row.id)) throw unavailable();
+      // A display name can belong to a different profile with the same handle.
+      // Skip a destination with no username instead of guessing its identity.
+      const handle = row.username;
+      if (handle == null || handle === '') continue;
+      if (!safeId(row.id) || ids.has(row.id) || !withoutKey(handle) || !handle.trim()
+        || handle.length > 200 || /[\p{Cc}\p{Cf}\p{Cs}<>]/u.test(handle)) throw unavailable();
       ids.add(row.id);
       profiles.push({ id: row.id, platform, handle: handle.trim() });
     }

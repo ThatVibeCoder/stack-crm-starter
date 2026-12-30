@@ -41,11 +41,11 @@ test('discovery maps six networks, preserves distinct account identity and allow
   assert.throws(() => service.connect(PLACEHOLDER), Refusal);
   const remote = ['instagram', 'tiktok', 'twitter', 'threads', 'youtube', 'linkedin', 'facebook'];
   const items = remote.map((platform, index) => ({ id: String(index), platform, username: `fixture-${index}` }));
-  items[0] = { ...items[0], username: '', fullname: 'Fixture Studio' };
+  items.push({ id:'9', platform:'instagram', username:'', fullname:'fixture-0' });
   items.push({ ...items[1], id: '8' });
   const { connection, calls } = fixture([200, { items }], [200, { items: [] }]);
   assert.deepEqual(await connection.profiles(), [
-    { id: '0', platform: 'instagram', handle: 'Fixture Studio' },
+    { id: '0', platform: 'instagram', handle: 'fixture-0' },
     { id: '1', platform: 'tiktok', handle: 'fixture-1' },
     { id: '2', platform: 'x', handle: 'fixture-2' },
     { id: '3', platform: 'threads', handle: 'fixture-3' },

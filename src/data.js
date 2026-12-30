@@ -1210,7 +1210,7 @@ function dataFor(db, user, today, copy) {
     const c = await connection(sql);
     currentRevision(c,body.revision);
     const row = await item(sql,'content_posts',id);
-    if (row.restored || row.delivery || row.state !== 'review' || row.version !== body.version)
+    if (row.restored || row.hand_only || row.delivery || row.state !== 'review' || row.version !== body.version)
       conflict('Check this one. Open the post and check the service before taking any action.');
     const p = await item(sql,'content_profiles',row.profile_id,true);
     const b = await item(sql,'content_brands',p.brand_id,true);
@@ -1262,6 +1262,14 @@ function dataFor(db, user, today, copy) {
     const row = await findFresh(sql, 'content_posts', id, body.version);
     const p = await item(sql, 'content_profiles', row.profile_id, true);
     const b = await item(sql, 'content_brands', p.brand_id, true);
+    if (action === 'recover' && row.restored && !row.delivery) {
+      only(body,['version','checked']);
+      if (body.checked !== true) invalid('Check the social account and any service bookings first.');
+      if ((await sql('SELECT 1 FROM content_receipts WHERE account_id=$1 AND id=$2',account,id)).length)
+        conflict('This post has an earlier send attempt. Check the service. Do not post again.');
+      return card(await change(sql,now,'content_posts',{...row,name:'@'+p.handle},
+        {restored:false,hand_only:true},'recovered'));
+    }
     if (row.delivery || row.restored) conflict('Check this one in the service. This post is locked. Do not post again.');
     const scheduled = row.state === 'scheduled';
     const allowed = { edit: ['review','draft','rejected'], hand: ['review'], reject: ['review'], move: ['scheduled'], posted: ['scheduled'], release: ['scheduled'] };

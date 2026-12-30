@@ -48,7 +48,7 @@ export async function contentApi(request, url, data, bucket, readBody, posting) 
     }
   }
   if (method === 'PATCH' && kind === 'profiles' && action === 'times') return json(data.saveTimes(id, body));
-  if (method === 'POST' && kind === 'posts' && ['hand','release','posted','reject','move'].includes(action)) {
+  if (method === 'POST' && kind === 'posts' && ['hand','release','posted','reject','move','recover'].includes(action)) {
     if (action === 'hand') await originals(bucket, data, await data.getContent(id));
     return json(data.postAction(id, action, body));
   }

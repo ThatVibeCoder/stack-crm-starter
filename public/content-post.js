@@ -84,6 +84,11 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
   const add=(title,run,cls)=>controls.append(button(title,run,cls));
   if(!full && !(ctx.owner && p.state==='review' && p.media.length)) controls.append(el('a',{href:ctx.href('post/'+p.id)},'Open'));
   if(p.restored || p.delivery) {
+    if(full && ctx.owner && p.restored && !p.delivery) add('Reopen for hand posting',async()=>{
+      if (!confirm('Have you checked the social account and all service bookings? Only reopen if this post was never sent or booked. It will stay manual.')) return;
+      await action(p,'recover',{checked:true});
+      await saved(ctx)();
+    });
     if(full && ctx.owner && !p.restored && p.state==='scheduled') add('Check status',async()=>{
       const result=await post('/content/posts/'+p.id+'/check');
       toast(result.delivery==='checking'?'Check this one at the service. Do not post again.':'Status checked.');
@@ -98,7 +103,7 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
       const reason=el('input',{required:true,maxLength:500});
       contentForm('Reject post',[identity(ctx,p),el('label',{},'Reason',reason)],()=>action(p,'reject',{reason:reason.value}),saved(ctx),'Reject');
     });
-    const automatic=ctx.automation.enabled && ctx.automation.linked.includes(p.profile_id);
+    const automatic=!p.hand_only && ctx.automation.enabled && ctx.automation.linked.includes(p.profile_id);
     if(automatic && full) add('Post by hand',()=>{
       if(!canApprove()) throw Error('Check all photos and play the video first.');
       moveForm(ctx,p,true);
@@ -149,7 +154,10 @@ export function detail(ctx,p,siblings) {
     p.agent && el('p',{},'Filed by '+p.agent),
     p.posted_at && el('p',{},(p.delivery?'Verified posted ':'Marked posted ')+dateLabel(p.posted_at,zone,true)),
     p.live_url && el('a',{href:p.live_url,rel:'noopener noreferrer',target:'_blank'},'Open published post'),
-    p.restored && el('p',{class:'cc-error'},'Restored from a backup. Check the account and the service for later activity. This copy cannot send this card.'),
+    p.restored && el('p',{class:'cc-error'},p.delivery?
+      'Restored with a send attempt. Check the service. Do not post again.':
+      'Restored from a backup. Check the account and service for later activity before reopening.'),
+    !p.restored && p.hand_only && el('p',{},'Restored post. You can only publish it by hand.'),
     p.delivery && !p.restored && p.state==='scheduled' && el('p',{},deliveryLabel(p,ctx.now)==='Booked'?
       'Booked with the service. Turning posting off will not cancel it. Make changes there.':
       'Check this one. The service may already have it. Check status or open the service. Do not post again.'),

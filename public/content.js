@@ -37,7 +37,7 @@ function header(ctx) {
   }},options.map(([value,text])=>el('option',{value,selected:value===(key==='brand'?brand?.id:query.get(key))},text)));
   const stats = count(ctx,'review');
   const locked = ctx.currentPost?.delivery || ctx.currentPost?.restored;
-  const method = locked ? 'Do not post again' : ctx.automation.enabled?'Automatic posting available':'Post by hand';
+  const method = locked ? 'Do not post again' : ctx.currentPost?.hand_only?'Post by hand':ctx.automation.enabled?'Automatic posting available':'Post by hand';
   const note = locked ? 'Check this post at the service.' : ctx.automation.enabled?'Check the method on each post.':
     ctx.posts.some(p=>p.delivery)?'Check earlier bookings at the service.':'You publish each post yourself.';
   const tabs = [['','Overview'],['review','Review'],['calendar','Calendar']];
@@ -108,7 +108,7 @@ function review(ctx) {
         el('a',{class:'cc-tile',href:path},(style!=='feed'||p.media.length>0) && ctx.thumb(p),
           el('strong',{},'@'+profile.handle),el('span',{class:'cc-copy'},style==='feed'?p.caption:titleOf(p))),
         quiet((p.slot_at||p.proposed_at?dateLabel(p.slot_at||p.proposed_at,brand.zone):'No time yet')+' · '+
-          (deliveryLabel(p,ctx.now)||(p.state==='review' && ctx.automation.enabled && ctx.automation.linked.includes(p.profile_id)?'Automatic available':'By hand'))),
+          (deliveryLabel(p,ctx.now)||(p.state==='review' && !p.hand_only && ctx.automation.enabled && ctx.automation.linked.includes(p.profile_id)?'Automatic available':'By hand'))),
         p.reason && el('div',{class:'cc-error'},p.reason),
         !p.delivery && !p.restored && p.state==='scheduled' && p.slot_at<=ctx.now && el('div',{class:'cc-error'},'Missed'),
         postControls(ctx,p)));

@@ -105,6 +105,7 @@ function row(item, short) {
 export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
   if (type === 'content-post') {
     const subject = short ? 'this post' : name;
+    if (action === 'recovered') return 'checked and reopened '+subject+' for hand posting only';
     if (action === 'returned') return 'returned '+subject+' to Review';
     if (action === 'rejected') return 'rejected '+subject;
     if (action === 'approved' && after?.delivery) return 'approved '+subject+' for automatic posting';
