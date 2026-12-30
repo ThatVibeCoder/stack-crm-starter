@@ -6,10 +6,10 @@
 .cc-settings label,.cc-form label { display:grid; gap:5px; font-weight:600; min-width:0; }
 .cc-settings select,.cc-form :is(input,select) { font-weight:400; max-width:100%; min-width:0; }
 .cc-settings select { max-width:min(440px,100%); }
-.cc-form :is(input,select),.cc-settings select { border-color:#c6c7cd; }
+.cc-form :is(input,select),.cc-settings select { border-color:var(--edge); }
 .cc-error { color:var(--bad); overflow-wrap:anywhere; }
 .cc-error:empty { display:none; }
-.cc-setting,.cc-opening { background:white; border:1px solid var(--line); border-radius:12px; padding:18px 20px; overflow-wrap:anywhere; }
+.cc-setting,.cc-opening { background:white; border: 1px solid var(--rim); border-radius: var(--round); padding:18px 20px; overflow-wrap:anywhere; }
 .cc-setting { display:flex; gap:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
 .cc-setting .quiet { display:block; margin-top:4px; }
 .cc-setting .actions { gap:12px; }

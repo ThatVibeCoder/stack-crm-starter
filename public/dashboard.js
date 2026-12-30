@@ -6,7 +6,7 @@ import { clearSearch } from './clients.js';
 import { openRecord } from './form.js';
 import { openTask } from './todo.js';
 import { sentence } from './history.js';
-import { icon } from './icons.js';
+import { perWeek, weekChart } from './chart.js';
 
 let main, me, drawn;
 let asked = 0, newest = 0;
@@ -31,8 +31,10 @@ export async function reload() {
 }
 
 const edit = (table, record) => openRecord(table, record, { stages: me.stages, onSaved: current.refresh });
-const total = (number, label, symbol, urgent = false) => el('div', { class: urgent && number > 0 ? 'urgent' : '' },
-  icon(symbol), el('b', {}, number), el('span', {}, label));
+const total = (number, label, note, urgent = false) => el('div', { class: urgent && number > 0 ? 'urgent' : '' },
+  el('span', {}, label), el('b', {}, number), el('small', {}, note));
+const figure = (label, value, ...more) => el('div', {}, el('span', {}, label), el('strong', {}, value), more);
+const many = (number, one, more = one + 's') => `${number} ${number === 1 ? one : more}`;
 
 function group(title, link, href, rows, empty, note) {
   return el('section', { class: 'list', 'aria-label': title },
@@ -70,9 +72,8 @@ function pipeline(leads) {
   for (const { stage_id } of leads) counts.set(stage_id, (counts.get(stage_id) ?? 0) + 1);
   const count = (stage) => counts.get(stage.id) ?? 0;
   const total = stages.reduce((sum, stage) => sum + count(stage), 0);
-  return group('Open leads', 'Leads board', '#leads', [
+  return group('Open leads', total + ' in play', '#leads', [
     el('div', { class: 'breakdown' },
-      el('strong', {}, total + ' in play'),
       stages.map((stage) => el('div', { class: 'stage-count' },
         el('span', {}, stage.name), progress(count(stage), total, stage.color), el('b', {}, count(stage))))),
   ]);
@@ -82,10 +83,18 @@ function monthlyWork({ clients, to_open }) {
   const months = clients.map((client) => client.month).filter((month) => month?.owed && month.kind !== 'paused');
   const owed = months.reduce((sum, month) => sum + month.owed, 0);
   const done = months.reduce((sum, month) => sum + month.done, 0);
-  if (!owed && !to_open) return null;
-  return el('div', { class: 'plan-progress' },
-    owed > 0 && [el('strong', {}, `${done} of ${owed}`), ' monthly tasks done across all clients', progress(done, owed)],
-    to_open > 0 && el('div', {}, 'Open ', el('a', { href: '#month' }, 'This month'), ' to start the new months.'));
+  return el('div', { class: 'plan-progress' }, el('span', {}, 'Monthly tasks done'),
+    el('strong', {}, owed ? `${done} of ${owed}` : 'None due'), owed > 0 && progress(done, owed),
+    to_open > 0 && el('small', {}, 'Open ', el('a', { href: '#month' }, 'This month'), ' to start the new months.'));
+}
+
+// The last 12 weeks, from the day each lead was added and the day each client started.
+function activity(newLeads, newClients) {
+  const some = [...newLeads, ...newClients].some(Boolean);
+  return el('section', { class: 'list activity', 'aria-label': 'New leads and clients' },
+    el('header', {}, el('h2', {}, 'New leads and clients'), el('span', {}, 'Last 12 weeks')),
+    some ? weekChart([{ label: 'New leads', counts: newLeads }, { label: 'New clients', counts: newClients }], today())
+      : el('p', { class: 'quiet' }, 'No new leads or clients in the last 12 weeks.'));
 }
 
 function draw(leads, clients, months, { items: tasks }, { items: history }) {
@@ -127,11 +136,28 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
     if (recent.length === 3) break;
   }
 
+  const late = open.filter((task) => task.due_date && task.due_date < today());
+  const now = open.filter((task) => task.due_date === today());
+  const asking = open.filter(waiting).length;
+  const lateSteps = steps.filter((lead) => lead.next_step_date < today()).length;
+  const working = months.clients.filter((client) => client.month).length;
+  const oldest = late.map((task) => task.due_date).sort()[0];
+  const added = (record) => new Date(record.created_at).toLocaleDateString('en-CA');
+  const newLeads = perWeek(leads.map(added), today());
+  const newClients = perWeek(clients.map((client) => client.start_date).filter(Boolean), today());
+  const active = clients.filter((client) => client.status === 'Active').length;
+
   main.replaceChildren(heading('Dashboard', date, ...add()),
     el('div', { class: 'totals' },
-      total(open.filter((task) => task.due_date && task.due_date < today()).length, 'Overdue tasks', 'clock', true),
-      total(open.filter((task) => task.due_date === today()).length, 'Tasks due today', 'todo'),
-      total(behind.length, 'Clients behind', 'month', true), total(steps.length, stepsTitle, 'leads')),
+      total(late.length, 'Overdue tasks', oldest ? 'Oldest was due ' + day(oldest).split(',')[0] : 'Nothing is late', true),
+      total(now.length, 'Tasks due today', asking ? `${many(asking, 'task')} waiting on a person` : `${many(open.length, 'open task')} in all`),
+      total(behind.length, 'Clients behind', working ? `Of ${working} with work this month` : 'No work planned this month', true),
+      total(steps.length, stepsTitle, lateSteps ? `${lateSteps} already late` : 'None are late', lateSteps > 0)),
+    el('div', { class: 'grid wide-first' }, activity(newLeads, newClients), pipeline(leads)),
+    el('section', { class: 'list figures', 'aria-label': 'Clients now' },
+      el('header', {}, el('h2', {}, 'Clients now'), el('a', { href: '#clients', onclick: clearSearch }, 'All clients')),
+      el('div', {}, figure('Active clients', active), monthlyWork(months), figure('Renewing soon', renewing.length),
+        figure('Started in 12 weeks', newClients.reduce((sum, count) => sum + count, 0)))),
     el('div', { class: 'grid' },
       group('Tasks to check', 'Task list', '#todo', attention.slice(0, 3).map((task) =>
         row(task.id, taskForm(task), task.name, waiting(task) ? `Needs ${task.person} · ${task.question}`
@@ -142,10 +168,9 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
         const why = leftovers.length ? workLeft(client) : `${month.done} of ${month.owed} done`;
         return row(client.id, address('client', client.id), client.name, [why, client.looked_after_by].filter(Boolean).join(' · '),
           el('span', { class: 'state late' }, leftovers.length ? 'Past due' : month.days_left === 1 ? 'Last day' : `${month.days_left} days left`));
-      }), 'No clients behind.', monthlyWork(months)),
+      }), 'No clients behind.'),
       group(stepsTitle, 'All leads due', '#leads/due', steps.slice(0, 3).map((lead) =>
         row(lead.id, leadForm(lead), lead.name, lead.next_step || 'Next step', due(lead.next_step_date))), 'No lead steps due soon.'),
-      pipeline(leads),
       group('Renewing soon', 'See all', '#clients/renewing', renewing.slice(0, 3).map((client) =>
         row('renew-' + client.id, address('client', client.id), client.name, client.business || client.service || client.status, due(client.renewal_date))),
       'No clients renewing soon.'),
