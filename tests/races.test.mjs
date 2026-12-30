@@ -221,3 +221,23 @@ race('one content batch and one approval or move per version, even with eight wi
   assert.equal(taken.won.length,1);
   assert.equal((await owner.busyTimes()).length,2);
 });
+
+race('eight automatic approvals share one claim, including a crash before dispatch', async () => {
+  const owner = await as(0);
+  const brand = await owner.saveBrand(null,{ name:'Folds', zone:'UTC' });
+  const p = await owner.saveProfile(null,{ brand_id:brand.id, platform:'x', handle:'folds' });
+  const [card] = await owner.createPosts({ brand:brand.id, platform:'x', choices:[{profile:p.id}],
+    caption:'Paper', intent:'review', batch:crypto.randomUUID() });
+  let c = await owner.configurePosting('', 'connect');
+  c = await owner.configurePosting(c.revision, 'link', { ...p, profile:p.id, destination:'demo' });
+  c = await owner.configurePosting(c.revision, 'on');
+  const when = { day:'2090-01-05', time:'13:00', offset:'UTC+00:00', source:'custom', utc:'2090-01-05T13:00:00.000Z' };
+  const approval = { version:1, profileVersion:1, brandVersion:1, revision:c.revision, when, confirmed:true };
+  const result = await everyone('olive', data => data.claimDelivery(card.id, approval, 'demo'));
+  assert.equal(result.won.length,1);
+  assert.equal((await rows('SELECT * FROM content_receipts')).length,1);
+  const fresh = await as(1);
+  assert.equal((await fresh.getContent(card.id)).delivery,'checking');
+  await assert.rejects(fresh.claimDelivery(card.id,approval,'demo'), /Check this one/);
+  await assert.rejects(fresh.postAction(card.id,'release',{ version:2 }), /locked/);
+});

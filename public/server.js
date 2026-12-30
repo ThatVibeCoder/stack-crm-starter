@@ -70,7 +70,8 @@ async function send(method, path, body) {
     response = await fetch(`/api${path}`, {
       method,
       redirect: 'manual',
-      signal: AbortSignal.timeout(20_000),
+      // Approving a post can send a large video to the posting service first.
+      signal: AbortSignal.timeout(/^\/content\/posts\/[^/]+\/approve$/.test(path) ? 100_000 : 20_000),
       headers: { 'x-today': today(), ...(body && { 'content-type': 'application/json', 'x-client-board': '1' }) },
       body: body && JSON.stringify(body),
     });

@@ -164,3 +164,11 @@ export async function download(request, bucket, data, id) {
   if (length) headers.set('content-range', `bytes ${offset}-${offset + length - 1}/${file.bytes}`);
   return new Response(object.body, { status: length ? 206 : 200, headers });
 }
+
+// Send only the exact private original that was reviewed, never a browser URL.
+export async function originalStream(bucket, file) {
+  available(bucket);
+  const object = await bucket.get(keyFor(file)).catch(() => { throw storageFailed(); });
+  if (!matches(object,file)) throw missing();
+  return object.body;
+}

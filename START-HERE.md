@@ -23,7 +23,7 @@ After step 1, open every new chat in the app's folder and say "Read START-HERE.m
 | 6. Real clients | Your real clients in it, and your team using it |
 | Next | A money page only the people you pick can open, and whatever you want after that |
 
-To try [Content](docs/content.md), open Instagram under Content and choose a made-up post. You can plan posts here and publish them yourself later. No posting service is connected.
+To try [Content](docs/content.md), open Instagram under Content and choose a made-up post. You can plan posts here and publish them yourself later. Posting starts by hand. Try the [pretend service](docs/content.md#connect-a-posting-service) for free.
 
 **Your part:** look at what your AI shows you, say yes or say what's wrong, make the accounts, and type the passwords yourself.
 **Not your part:** code, branches, merging and testing. Your AI handles those and stops for the choices that need your okay. If you see a word you don't know, ask what it means.

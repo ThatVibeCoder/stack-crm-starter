@@ -105,8 +105,13 @@ function row(item, short) {
 export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
   if (type === 'content-post') {
     const subject = short ? 'this post' : name;
+    if (action === 'recovered') return 'checked and reopened '+subject+' for hand posting only';
     if (action === 'returned') return 'returned '+subject+' to Review';
     if (action === 'rejected') return 'rejected '+subject;
+    if (action === 'approved' && after?.delivery) return 'approved '+subject+' for automatic posting';
+    if (after?.delivery === 'queued') return 'confirmed the booking for '+subject;
+    if (after?.delivery === 'checking') return 'could not confirm the booking for '+subject;
+    if (after?.delivery === 'posted') return 'verified that the service published '+subject;
     if (action === 'posted') return 'marked '+subject+' as posted';
     if (action === 'approved') return 'approved '+subject+' for manual posting';
     if (action === 'moved') return 'moved '+subject;
