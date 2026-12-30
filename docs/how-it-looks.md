@@ -4,8 +4,9 @@ For whoever changes a screen. This is the look it has now and why. The owner's o
 **The idea:** quiet screens where the work stands out. Color means something, like late, behind or done. It isn't decoration.
 
 - **Colors and lines** are names at the top of `public/styles.css`, and the menu's at the top of its part. Use a name before adding a new color.
-- **Cards** are white with a thin pale edge and no shadow. Numbers that belong together share one box. Only things that float, like an open list, get a shadow.
-- **Buttons:** one near-black button for the main thing on a screen. The rest are white. Links in a card's header are gray until you point at them.
+- **Cards** are white, on a light gray page, with rounded corners (`--round`) and a rim you barely see. Each main number gets its own card. Only things that float, like an open list, get a shadow.
+- **Buttons:** one blue, fully rounded button for the main thing on a screen. The rest are white. Links in a card's header are gray until you point at them.
+- **Light and dark:** every color has a name at the top of `public/styles.css`, with a light and a dark value. Use the names, never a color code, and look at both. The button at the top right changes it, and `public/look.js` remembers.
 - **Icons** are all in `public/icons.js`. Solid ones are places in the menu, lines are for everything else. Draw a new one to match its neighbors.
 - **Status** is a small pill with a word in it, never color alone.
 - **The menu,** closed, is a strip of icons that opens over the page. The icons and the page don't move when it does, so a place's links open under it only when it's clicked.

@@ -84,6 +84,8 @@ body:has(.editor-page) :is(#side, #show-menu, #top, #bar) { display: none; }
 .editor-devices .icon { width: 17px; height: 17px; }
 .editor-preview-area { width: 100%; min-width: 0; }
 .editor-preview-area .content-preview { margin-inline: auto; }
+/* A tall video fits beside the form without scrolling. */
+@media (width > 900px) { .editor-preview-area .preview-tiktok[data-device=phone] { max-width: min(var(--phone), max(300px, (100dvh - 215px) * 9 / 16)); } }
 .editor-preview > p { margin: 0 auto; font-size: 13px; text-align: center; }
 
 .content-editor .editor-submit { flex: none; display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--card); }

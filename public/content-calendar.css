@@ -111,7 +111,7 @@
 .cc-calendar-weekday,.cc-calendar-outside { background:var(--soft); color:var(--quiet); }
 .cc-calendar-day:has(.cc-calendar-day-number[aria-current]) { background:var(--main-pale); }
 .cc-calendar-day-number[aria-current] { background:var(--main); color:white; }
-.cc-calendar-create { background:var(--button); border-color:var(--button); color:white; }
+.cc-calendar-create { border-radius:999px; background:var(--button); border-color:var(--button); color:white; }
 .cc-calendar-create:hover { background:var(--button-dark); }
 .cc-calendar-button[aria-current] { background:var(--press); color:var(--ink); }
 .cc-calendar-nav a { min-height:40px; font-size:14px; padding:6px 14px; }
