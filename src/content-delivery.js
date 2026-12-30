@@ -63,7 +63,7 @@ export async function serviceSettings(data,runtime,body) {
   return {saved:true};
 }
 
-export async function approve(data,runtime,bucket,id,body,timeout=8000) {
+export async function approve(data,runtime,bucket,id,body,timeout=90_000) {
   const {settings:c}=await data.posting();
   const post=await data.getContent(id);
   if (post.delivery || post.restored || post.hand_only) throw uncertain();
