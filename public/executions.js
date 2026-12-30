@@ -13,8 +13,10 @@ function duration(row) {
   return minutes < 60 ? minutes + 'm ' + n % 60 + 's' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
 }
 function log(row) {
-  const url = URL.parse(row.url);
-  return url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
+  if (!row.url) return '–';
+  let url;
+  try { url = new URL(row.url); } catch { return '–'; }
+  return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
     ? el('a', { class: 'run-log', href: url.href, target: '_blank', rel: 'noopener noreferrer' }, 'Open log') : '–';
 }
 function details(row) {
@@ -41,8 +43,8 @@ const columns = [
   { key: 'log', label: 'Log or result', value: row => row.url, show: log },
 ];
 
-export function executionPage(main, links, jobs = [], automation = '') {
-  const title = heading('Executions', 'Example runs. Open a row for the full note.', links);
+export function executionPage(main, links, automation = '') {
+  const header = el('header');
   const filters = el('div', { class: 'run-filters' });
   const box = el('div', { class: 'runs' });
   const picked = { automation, team: '', result: '' };
@@ -70,14 +72,12 @@ export function executionPage(main, links, jobs = [], automation = '') {
     } }, el('option', { value: '' }, 'All ' + label.toLowerCase() + 's'),
     Array.from(options, ([value, name]) => el('option', { value, selected: picked[key] === value }, name)));
   }
-  title.querySelector('p').hidden = true;
-  main.replaceChildren(el('header', {}, title), filters, box);
+  main.replaceChildren(header, filters, box);
   return (runs, example) => {
     rows = runs;
-    title.querySelector('p').hidden = !example;
+    header.replaceChildren(heading('Executions', example && 'Example runs. Open a row for the full note.', links));
     const names = new Map();
     for (const row of rows) if (row.automation && !names.has(row.automation)) names.set(row.automation, row.name);
-    for (const job of jobs) if (job.id) names.set(job.id, job.name);
     if (picked.automation && !names.has(picked.automation)) names.set(picked.automation, picked.automation);
     const teams = new Set(rows.map(row => row.team));
     if (picked.team) teams.add(picked.team);

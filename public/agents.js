@@ -45,29 +45,35 @@ function withAddresses(teams) {
   });
 }
 
-export async function agentsScreen(main, me, view) {
+async function readDirectory() {
   let answer = await fetch('/agent-teams.json').catch(() => null);
   const examples = answer?.status === 404;
   if (examples) answer = await fetch('/agent-teams-example.json').catch(() => null);
   if (!answer?.ok) throw new Error("Your agent teams couldn't be loaded. Check your internet and try again.");
-  const data = await answer.json();
-  // Each navigation gets its own screen. An old response must not consume a newer return trip.
-  if (!main.isConnected) return;
+  return { data: await answer.json(), examples };
+}
+
+export async function agentsScreen(main, me, view) {
   if (view === '_automations' || view.startsWith('_executions')) {
-    const render = view === '_automations'
-      ? runs => automationPage(main, data, examples, runs)
-      : executionPage(main, sections('executions'), examples ? [] : data.automations, view.split('/')[1]);
+    const executions = view !== '_automations' && executionPage(main, sections('executions'), view.split('/')[1]);
     let asked = 0;
     main.refreshRuns = async () => {
       const mine = ++asked;
       const reports = await get('/executions');
+      // Reports carry their own names, even if the directory is missing or a job was retired.
+      const { data, examples } = executions && reports.length ? {} : await readDirectory();
       await handsOff();
       if (!main.isConnected || mine !== asked) return;
       const demo = examples && !reports.length;
-      render(demo ? data.exampleRuns : reports, demo);
+      const rows = demo ? data.exampleRuns : reports;
+      if (executions) executions(rows, demo);
+      else automationPage(main, data, examples, rows);
     };
     return main.refreshRuns();
   }
+  const { data } = await readDirectory();
+  // Each navigation gets its own screen. An old response must not consume a newer return trip.
+  if (!main.isConnected) return;
   const { teams, departments } = directory(data.departments);
   if (view) {
     if (returning?.id !== view) returning = null;

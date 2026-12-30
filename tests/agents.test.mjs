@@ -699,7 +699,8 @@ test('staff see only reported runs after the first one, follow the last start an
   assert.equal(await page.locator('.runs tbody th button').first().textContent(), 'Team review');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.unroute('**/agent-teams.json');
-  await page.route('**/agent-teams.json', route => route.fulfill({ status: 404 }));
+  await page.route('**/agent-teams.json', route => route.fulfill({ status: 500 }));
+  await page.addInitScript(() => { URL.parse = undefined; });
   await page.reload();
   await rows.first().waitFor();
   assert.equal(await rows.count(), 3);
