@@ -105,8 +105,10 @@ for (const repeated of [true, false]) {
     if (repeated) await schedule(id, november[1], 2);
     await go(page, 'x/post/' + id);
     const text = await page.locator('.history .diff').first().innerText();
-    assert.match(await page.locator('.history time').first().innerText(), /Eastern Time/);
+    // When it was done reads like every other line. Only the booking names a time zone.
+    assert.doesNotMatch(await page.locator('.history time').first().innerText(), /Time|UTC/);
     assert.match(text, repeated ? /1:30 AM.*UTC-04:00.*1:30 AM.*UTC-05:00/ : /9:00 AM.*Eastern Time/);
+    assert.match(text, /Eastern Time/);
   });
 }
 
