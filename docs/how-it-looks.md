@@ -10,7 +10,7 @@ For whoever changes a screen. This is the look it has now and why. The owner's o
 - **Status** is a small pill with a word in it, never color alone.
 - **The menu,** closed, is a strip of icons that opens over the page. The icons and the page don't move when it does, so a place's links open under it only when it's clicked.
 - **Spacing** goes in steps of 4. Things in a column share a left edge.
-- **Every size:** the page fills a wide screen, and on a phone only the leads board and the Settings tabs scroll sideways, inside their own row.
+- **Every size:** the page fills a wide screen, and on a phone the page itself never scrolls sideways. Wide things, like the leads board, the Settings tabs and a table, scroll inside their own box.
 
 Look at a change at 390, 1440 and 2000 wide before you call it done.
 

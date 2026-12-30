@@ -299,6 +299,25 @@ test('closed, the keyboard opens the icons, and a tap on Content opens the menu 
   assert.deepEqual(page.errors, []);
 });
 
+test('on a tablet, a tap on the closed icons lands on the one under the finger, also after scrolling', { skip }, async () => {
+  const page = await open('owner', 'dashboard', { viewport: { width: 1024, height: 400 }, hasTouch: true });
+  await wide(page, STRIP);
+  await page.locator('nav a[href="#leads"]').tap();
+  await page.getByRole('heading', { name: 'Leads', exact: true }).waitFor();
+  assert.equal(await page.locator('nav a[href="#leads"]').getAttribute('aria-expanded'), 'false', 'it says closed while its links are hidden');
+  await page.locator('#side').evaluate((side) => { side.scrollTop = 160; });
+  await page.waitForTimeout(100);
+  // Whichever icon is where the keep-open button sat before the scroll.
+  const under = await page.evaluate(() => [...document.querySelectorAll('nav .icon')].map((one) => { const box = one.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }).filter(({ x, y }) => y > 0 && y < 60)
+    .every(({ x, y }) => document.elementFromPoint(x, y).closest('nav')));
+  assert.equal(under, true);
+  await page.locator('#side').evaluate((side) => { side.scrollTop = 0; });
+  await page.locator('nav a[href="#leads"]').tap(); // the place you're on: opens the menu to its links
+  await wide(page, OPEN);
+  await page.locator('#views-leads a').first().waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
 test('on a phone, picking a screen shows it from the top', { skip }, async () => {
   const page = await open('owner', 'leads', PHONE);
   // Look in the same instant as the tap. A moment later the new screen can hide a jump, depending on how fast it loads.

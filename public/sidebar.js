@@ -39,7 +39,8 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   // In the strip opened by hovering, a place's links open only when it's clicked, so no icon moves from under the mouse.
   let picked = '';
   const draws = [];
-  const pick = (name) => { picked = name; draws.forEach((draw) => draw()); };
+  const peeking = () => document.body.classList.contains('peek');
+  const pick = (name) => { picked = peeking() ? name : ''; draws.forEach((draw) => draw()); };
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
   const link = (name, view, label, again) => el('a', {
     href: address(name, view), class: view ? 'short' : 'place',
@@ -59,7 +60,10 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     if (!VIEWS[name]) return el('div', { class: 'group' }, link(name, '', label));
     // Its links are open while you're there. Click the place you're on to close them, and again to open them.
     let shut = false;
-    const place = link(name, '', label, () => { if (strip() && picked !== name) { shut = false; pick(name); } else { shut = !shut; update(); } });
+    const place = link(name, '', label, () => {
+      // A tap on the closed strip has no hover to open it first.
+      if (strip() && !peeking()) { shut = false; showMenu(true); } else if (strip() && picked !== name) { shut = false; pick(name); } else { shut = !shut; update(); }
+    });
     const links = el('div', { id: `views-${name}`, class: 'shortcuts' }, el('div', {}, Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label))));
     place.setAttribute('aria-controls', links.id);
     function update() {
@@ -82,14 +86,14 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     let wanted = false;
     function expand(want) {
       wanted = want;
-      const open = phone.matches || (want && (!strip() || picked === 'content'));
+      const open = want && (!strip() || picked === 'content');
       if (!open && links.contains(document.activeElement)) toggle.focus();
       toggle.setAttribute('aria-expanded', String(open));
       links.classList.toggle('open',open);
     }
     toggle.onclick = () => {
       // A tap on the closed strip has no hover to open it first.
-      if (strip() && !document.body.classList.contains('peek')) { showMenu(true); expand(true); return; }
+      if (strip() && !peeking()) { showMenu(true); expand(true); return; }
       const open = !links.classList.contains('open');
       if (strip()) pick('content');
       expand(open);
@@ -109,7 +113,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
         else link.removeAttribute('aria-current');
       }
     });
-    expand(false);
+    expand(phone.matches);
     draws.push(() => expand(wanted));
     return el('div',{class:'group'},toggle,links);
   }
@@ -136,6 +140,9 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const unfold = document.getElementById('show-menu');
   unfold.replaceChildren(icon('fold'));
   unfold.onclick = () => showMenu(true);
+  // It sits on the business letter, so it scrolls away with it and never covers an icon.
+  side.addEventListener('scroll', () => { unfold.style.translate = `0 ${-side.scrollTop}px`; });
+  unfold.addEventListener('focus', () => { side.scrollTop = 0; });
   function showMenu(open) {
     hide();
     document.body.classList.add('smooth'); // only now, so the page doesn't slide as it first opens

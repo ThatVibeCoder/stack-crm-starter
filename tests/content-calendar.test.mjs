@@ -102,3 +102,21 @@ test('dragging across New Year keeps the saved card in the same grid and Undo re
   const restored = await api(page, 'GET', '/content/posts/' + card.id);
   assert.deepEqual([restored.slot_at, restored.time_source], [when.utc, 'weekly']);
 });
+
+test('the list of this month starts at today, also after a look at another month', {skip}, async()=>{
+  const page=await open('owner');
+  const b=await api(page,'POST','/content/brands',{name:'Paper Boats',zone:'UTC'});
+  await api(page,'POST','/content/profiles',{brand_id:b.id,platform:'x',handle:'paperboats'});
+  await page.evaluate(id=>{location.hash='#content/x/calendar?brand='+id;},b.id);
+  const nav=page.locator('.cc-calendar-nav');
+  await nav.getByText('List',{exact:true}).click();
+  await page.waitForFunction(()=>location.hash.includes('mode=list'));
+  const start=await page.evaluate(()=>location.hash);
+  assert.ok(!start.includes('month='));
+  await nav.getByLabel('Previous month').click();
+  await page.waitForFunction(()=>location.hash.includes('month='));
+  await nav.getByLabel('Next month').click();
+  await page.waitForFunction(()=>!location.hash.includes('month='));
+  assert.equal(await page.evaluate(()=>location.hash),start);
+  assert.deepEqual(page.errors,[]);
+});

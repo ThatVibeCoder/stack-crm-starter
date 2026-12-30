@@ -199,11 +199,13 @@ export function calendar(ctx) {
       try { await ctx.refresh(); } catch { toast('Move undone. Refresh the calendar to see the original time.', true); }
     }));
 
+  // The list of this month starts at today however you get to it.
+  const go = (to) => calendarLink({ month: list && today.startsWith(to) ? '' : to, mode });
   const toolbar = el('div', { class: 'cc-calendar-toolbar' },
     el('div', { class: 'cc-calendar-nav' },
-      link('‹', calendarLink({ month: monthStep(month, -1), mode }), 'cc-calendar-arrow', { 'aria-label': 'Previous month' }),
+      link('‹', go(monthStep(month, -1)), 'cc-calendar-arrow', { 'aria-label': 'Previous month' }),
       el('strong', {}, monthLabel.format(date(first))),
-      link('›', calendarLink({ month: monthStep(month, 1), mode }), 'cc-calendar-arrow', { 'aria-label': 'Next month' }),
+      link('›', go(monthStep(month, 1)), 'cc-calendar-arrow', { 'aria-label': 'Next month' }),
       link('Today', calendarLink({ mode }), 'cc-calendar-button'),
       fromToday && today > first &&
         link('Show earlier', calendarLink({ month, mode }), 'cc-calendar-button')),
