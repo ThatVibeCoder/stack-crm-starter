@@ -128,10 +128,10 @@ test('a refresh from before a save, still waiting for the leads, does not bring 
   const details = page.getByRole('region', { name: 'Details' });
   let letGo;
   const held = new Promise((go) => { letGo = go; });
-  const both = listed(page, '/api/clients', 2); // the menu's count asks for it too
+  const list = listed(page, '/api/clients', 1);
   await page.route('**/api/leads', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }); });
   await page.evaluate(() => { dispatchEvent(new Event('focus')); }); // coming back to the window refreshes the page
-  await both;
+  await list;
 
   await page.route('**/api/clients', (route) => route.abort()); // so no newer list can put it right
   await edit(page);

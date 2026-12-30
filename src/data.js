@@ -307,7 +307,7 @@ function dataFor(db, user, today) {
     const tasks = byClient(found.tasks);
     const lastOf = (client) => (months.get(client.id) ?? []).reduce((last, month) => (last && last.ends_on > month.ends_on ? last : month), undefined);
     const due = new Map(found.clients.map((client) => [client.id, dueMonths(client, lastOf(client), today)]));
-    // Dashboard and the menu count work before This month opens it. Run the same rules in memory,
+    // Dashboard counts work before This month opens it. Run the same rules in memory,
     // keeping the preview separate so nobody can try to tick a task that hasn't been saved yet.
     function work(client) {
       const had = months.get(client.id) ?? [];

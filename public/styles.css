@@ -66,29 +66,33 @@ kbd { font: 12px system-ui, sans-serif; padding: 0 6px; border: 1px solid var(--
 #side .choices :focus-visible { outline-color: var(--main); }
 nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .group { display: flex; flex-direction: column; gap: 2px; }
-.group-head { display: flex; gap: 2px; }
-.group-head a { flex: 1; min-width: 0; }
-.shortcuts { display: grid; gap: 2px; }
-.disclose { display: grid; place-items: center; background: none; color: var(--side-quiet); width: 34px; padding: 0; }
-.disclose::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
-.disclose[aria-expanded=true]::before { transform: translateY(-2px) rotate(45deg); }
-.disclose:hover { color: white; background: var(--side-box); }
+.shortcuts { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .2s ease, visibility 0s .2s; }
+.shortcuts.open { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .2s ease; }
+.shortcuts > div { display: grid; gap: 2px; min-height: 0; overflow: hidden; }
+/* A small mark that there's more under this one. The whole row opens it. */
+.place[aria-expanded]::after { content: ""; width: 6px; height: 6px; margin: 0 4px 0 auto; border: solid var(--side-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .2s ease; }
+.place[aria-expanded=true]::after { transform: translateY(-2px) rotate(45deg); }
 .group.last { margin-top: auto; padding-bottom: 10px; }
 nav a { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 8px; color: var(--side-ink); text-decoration: none; }
 nav a:hover { background: var(--side-box); color: #fff; }
-nav a[aria-current=page], .group:has(> .shortcuts[hidden]) a[aria-current] { background: var(--side-here); color: #fff; font-weight: 600; }
+nav a[aria-current=page] { background: var(--side-here); color: #fff; font-weight: 600; }
 nav a[aria-current=true] { color: #fff; font-weight: 600; }
 nav a.short { min-height: 32px; padding-left: 41px; font-size: 14px; }
-nav b { margin-left: auto; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--side-quiet); }
-nav a[aria-current=page] b { color: #fff; }
 .person { padding-top: 12px; border-top: 1px solid var(--side-line); }
 .you { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 5px 6px; margin-left: -6px; border-radius: 8px; color: inherit; text-decoration: none; }
 .you:hover { background: var(--side-box); } .you[aria-current=page] { background: var(--side-here); }
 .person .letter { border-radius: 50%; background: #46567f; color: #fff; font-size: 14px; }
-#top, #bar, .shade, #show-menu { display: none; }
+#top, #bar, .shade, #show-menu, #menu-edge { display: none; }
 @media (width > 760px) {
-  .no-menu { --side-width: 36px; }
-  .no-menu #side { display: none; }
+  .smooth { transition: padding-left .22s ease; }
+  #side { transition: transform .22s ease, inset .22s ease, border-radius .22s ease, box-shadow .22s ease; }
+  .no-menu { padding-left: 36px; }
+  /* Closed, it waits past the left edge as a panel under the button. */
+  .no-menu #side { inset: 70px auto 10px 8px; border-radius: 14px; visibility: hidden; transform: translateX(calc(-100% - 20px)); transition: transform .22s ease, inset .22s ease, border-radius .22s ease, box-shadow .22s ease, visibility 0s .22s; }
+  .no-menu:not(.peek) #side { pointer-events: none; }
+  .no-menu.peek #side { visibility: visible; transform: none; box-shadow: 0 16px 44px rgb(28 37 54 / .34); transition: transform .22s ease, box-shadow .22s ease; }
+  .no-menu .fold { display: none; }
+  .no-menu #menu-edge { display: block; position: fixed; inset: 0 auto 0 0; z-index: 6; width: 14px; }
   .no-menu #show-menu { display: grid; place-items: center; position: fixed; left: 14px; top: 26px; z-index: 7; width: 36px; min-height: 36px; padding: 0; color: var(--quiet); }
   .no-menu #show-menu:hover { color: var(--ink); }
 }
@@ -524,7 +528,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   .menu-open #side { visibility: visible; transform: none; transition: transform .2s ease-out; }
   .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 7; background: rgb(15 20 35 / .5); }
   nav a, nav a.short, #side .find, .add, .choices button { min-height: 44px; }
-  .fold, .out, .add, .disclose { width: 44px; height: 44px; }
+  .fold, .out, .add { width: 44px; height: 44px; }
   kbd { display: none; }
   #top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; padding: env(safe-area-inset-top) 4px 0; min-height: 52px; background: var(--side); color: #fff; text-align: center; }
   #top .names { padding-right: 48px; } /* as wide as the menu button, so the name is in the middle */
@@ -565,11 +569,11 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   :root { --bar: calc(44px + env(safe-area-inset-bottom)); }
   #bar > * { flex-direction: row; gap: 8px; }
 }
-@media (prefers-reduced-motion: reduce) { #side, .menu-open #side { transition: none; } }
+@media (prefers-reduced-motion: reduce) { body, #side, .shortcuts, .place::after { transition: none !important; } }
 
 /* Settings uses its own menu. Keep the normal sidebar state for the trip back. */
 body:has(.settings-menu) { padding: 0; }
-body:has(.settings-menu) :is(#side, #show-menu, #top, #bar) { display: none; }
+body:has(.settings-menu) :is(#side, #show-menu, #menu-edge, #top, #bar) { display: none; }
 main:has(.settings-menu) { padding: 0; }
 .screen.settings { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: none; }
 .settings-menu { background: var(--side); color: white; position: sticky; top: 0; height: 100dvh; overflow: auto; padding: 22px 16px; }

@@ -42,7 +42,7 @@ test('signed out, the screen and each source of its data are closed', { skip }, 
   }
 });
 
-test('sign-in opens Dashboard first, sharing one set of lists with the menu', { skip }, async () => {
+test('sign-in opens Dashboard first, asking for each list once', { skip }, async () => {
   const page = await newWindow({ viewport: { width: 1440, height: 900 } });
   const asks = [];
   page.on('request', (request) => asks.push(new URL(request.url()).pathname));
@@ -58,7 +58,6 @@ test('sign-in opens Dashboard first, sharing one set of lists with the menu', { 
   assert.match(await list(page, 'Recent changes').textContent(), /No recent changes/);
   assert.doesNotMatch(await page.locator('main').textContent(), /\$|Other task/);
   const steps = list(page, 'Lead steps due soon');
-  assert.equal(await page.locator('nav a[href="#leads/due"] b').textContent(), '4');
   assert.equal(await page.locator('.dashboard .totals span').last().textContent(), 'Lead steps due soon');
   assert.deepEqual(await steps.locator('.row').evaluateAll((rows) => rows.map((row) => row.dataset.id)), ['lead-1', 'lead-2', 'lead-3']);
   assert.equal(await steps.locator('.state.late').count(), 1);
@@ -202,7 +201,6 @@ test('Dashboard uses open stage kinds, the renewal shortcut and work from curren
   await page.locator('.dashboard .totals').waitFor();
   const renewals = list(page, 'Renewing soon');
   assert.deepEqual(await renewals.locator('.row').evaluateAll((rows) => rows.map((row) => row.hash)), ['#client/Late', '#client/Soon']);
-  assert.equal(await page.locator('nav a[href="#clients/renewing"] b').innerText(), '2');
   const other = await open('owner', 'history');
   await other.route('**/api/clients', (route) => route.fulfill({ json: [...clients, { ...clients[1], name: 'Able', id: 'Able' }] }));
   await other.goto(base + '/#clients/renewing');
@@ -238,7 +236,6 @@ test('Dashboard counts an unopened month like This month without starting it for
   assert.match(await behind.textContent(), /1 left · 0 this month · 1 overdue/);
   assert.equal(await page.locator('.plan-progress strong').innerText(), '0 of 3');
   assert.equal((await totals(page))[2], '2');
-  assert.equal(await page.locator('nav a[href="#month"] b').textContent(), '2');
   assert.deepEqual(await months(), before);
   await behind.locator('header a').tap();
   await page.getByText('2 clients are behind').waitFor();

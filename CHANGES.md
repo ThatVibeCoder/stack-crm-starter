@@ -2,6 +2,13 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 16. A simpler menu (December 29, 2026)
+- While the menu is closed, move the mouse to the left edge and it slides out over the page. Move away and it goes back.
+- Click a place and its links open under it, while the last ones close. Click it again to close them. There's no separate arrow.
+- The numbers beside each place are gone. Dashboard and each screen still show theirs.
+
+`public/sidebar.js`, `public/index.html`, `public/styles.css`, `public/dashboard.js`, `public/app.js`, `public/server.js` and `public/views.js` changed, and a comment in `src/data.js`. The database didn't.
+
 ## 15. A menu that closes (December 29, 2026)
 - The button at the top of the menu now closes it all the way, and the page fills the space. The button in the corner brings it back. So does the `[` key.
 - Every group opens and closes, including the one you're in. Until you choose, only the group you're in is open.

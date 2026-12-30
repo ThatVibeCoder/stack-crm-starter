@@ -1,7 +1,7 @@
 // Our own slow saves: the app waits for them, never blames someone else, and says how they went.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { api, count, open, skip, startApp, stopApp } from './browser.mjs';
+import { api, open, skip, startApp, stopApp } from './browser.mjs';
 import { change, clientWithLead, drag, go, hold, lead, save, title } from './slow.mjs';
 
 before(() => startApp());
