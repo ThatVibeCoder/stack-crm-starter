@@ -14,6 +14,7 @@ See who needs a call, which clients are behind and what your team promised to do
 - **This month** shows what each plan includes, what’s done and what’s left from earlier months.
 - **Task list** is for extra jobs. Open **My tasks** to see yours.
 - **Meetings** keeps notes with the lead or client. Turn a promise into a task with one click.
+- **[Content](docs/content.md)** lets you write, preview and review posts for six networks. Plan each account’s calendar and post by hand.
 - **Agent teams** shows who does what and how a job moves through a team. **Automations** lists jobs and where to check them.
 - **Settings** opens from your name at the bottom of the menu. Owners can change the business name, lead stages and setup tasks.
 

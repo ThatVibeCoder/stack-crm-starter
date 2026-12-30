@@ -1142,6 +1142,29 @@ function dataFor(db, user, today, copy) {
     return card(result);
   }, { owner: action !== 'edit' });
 
+  // Only the first local start calls this. Never a request handler. The fixture includes
+  // past events a person cannot schedule today. All its cards appear together or none do.
+  const seedPosts = examples => write(async (sql,now)=>{
+    if (copy!=='local' || account!=='acct-demo') throw new Refusal(403,'Examples belong to the local demo only.');
+    const existing = new Set((await sql('SELECT batch FROM content_posts WHERE account_id = $1',account)).map(r=>r.batch));
+    const rows = examples.filter(r=>!existing.has(r.batch)).map(r=>{
+      const approved = ['scheduled','posted'].includes(r.state);
+      const made = r.proposed_at && r.proposed_at<now ? new Date(Date.parse(r.proposed_at)-86400000).toISOString() : now;
+      return { id:crypto.randomUUID(),account_id:account,profile_id:r.profile_id,batch:r.batch,request_id:r.batch,
+        author_id:user.id,caption:r.caption,media:JSON.stringify(r.media),options:JSON.stringify(r.options),
+        proposed_at:r.proposed_at,time_source:r.proposed_at?'custom':null,submitted_at:r.state==='draft'?null:made,
+        state:r.state,reason:r.reason || '',approver_id:approved?user.id:null,approved_at:approved?made:null,
+        slot_at:approved?r.proposed_at:null,posted_at:r.posted_at,created_at:made,updated_at:r.posted_at || made };
+    });
+    if (!rows.length) return;
+    const saved = await insert(sql,'content_posts',rows);
+    await insert(sql,'activity',saved.map(r=>({
+      account_id:account,actor_id:user.id,actor_name:user.name,record_type:'content-post',record_id:r.id,
+      record_name:'Example post',action:r.state==='rejected'?'rejected':'added',
+      after:JSON.stringify({state:r.state,reason:r.reason,slot_at:r.slot_at}),created_at:r.updated_at,
+    })));
+  }, {owner:true});
+
   // ---- import and export ----
 
   // Reads the file and decides, row by row, what would happen. The preview and the real import both use this.
@@ -1256,6 +1279,7 @@ function dataFor(db, user, today, copy) {
   }
 
   return {
+    ...(copy === 'local' && account === 'acct-demo' && { seedPosts }),
     saveBrand, saveProfile, saveTimes, contentSetup, getFile, prepareFile, registerFile,
     getContent, listContent, busyTimes, findBatch, createPosts, postAction,
     saveBusiness: ({ was, ...input }) => write(async (sql, now) => {

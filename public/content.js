@@ -25,7 +25,9 @@ function thumb(post,files) {
   const video = files.find(f=>f.id===post.media[0])?.mime==='video/mp4';
   const box = el('span',{class:'cc-thumb'});
   if (id && (!video || post.options.coverId)) box.append(el('img',{src:'/api/content/files/'+id,loading:'lazy',alt:'',onerror:()=>box.replaceChildren('File missing')}));
-  else box.append(icon(video?'step':'form'));
+  else if (video) box.append(el('video',{muted:true,playsInline:true,preload:'metadata','aria-hidden':'true',
+    src:'/api/content/files/'+id+'#t='+(post.options.frameMs || 1)/1000,onerror:()=>box.replaceChildren('File missing')}));
+  else box.append(icon('form'));
   if (video || post.media.length>1) box.append(el('small',{},video?'▶':post.media.length+' photos'));
   return box;
 }
@@ -70,7 +72,7 @@ function overview(ctx) {
   if (!entries.length) upcoming.append(el('p',{class:'empty'},'Nothing planned yet. ',link(href('new'),'Create a post'),owner && ' or ',owner && link('#settings/times','add times'),'.'));
   const pending = posts.filter(p=>p.state==='review');
   const side = el('aside',{class:'cc-side'},el('section',{class:'cc-panel'},el('div',{class:'cc-between'},el('h2',{},'Ready for review'),link(href('review'),'View all →')),
-    pending.length ? el('div',{class:'cc-picks'},pending.slice(0,3).map(p=>el('a',{href:href('post/'+p.id)},ctx.thumb(p),el('strong',{},titleOf(p))))) : quiet('All caught up.')),
+    pending.length ? el('div',{class:'cc-picks'},pending.sort((a,b)=>Number(Boolean(b.media.length))-Number(Boolean(a.media.length))).slice(0,3).map(p=>el('a',{href:href('post/'+p.id)},ctx.thumb(p),el('strong',{},titleOf(p))))) : quiet('All caught up.')),
     el('section',{class:'cc-panel'},el('h2',{},'Posting schedule'),profiles.map(p=>el('div',{class:'cc-schedule'},el('strong',{},'@'+p.handle),
       p.weekly.length ? el('div',{class:'actions'},p.weekly.map(([d,t])=>el('span',{class:'cc-tag'},['','Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]+' '+t))) : quiet('Pick a date for each post.'))),
       owner && el('div',{class:'actions'},link('#settings/brands','Add brand'),link('#settings/profiles','Add account'))));
@@ -120,23 +122,30 @@ export async function contentScreen(box,me,view) {
   const [platform,tab='',id,edit] = path.split('/');
   let generation=0, ctx, timer;
   box.dispose=()=>{clearTimeout(timer);ctx?.dispose?.();generation++;};
+  function refreshTime(now) {
+    clearTimeout(timer);
+    timer=setTimeout(()=>draw().catch(error=>toast(error.message,true)),61000-now%60000);
+  }
   async function draw(force=false) {
-    if (!box.isConnected || (!force && (ctx?.dragging || ctx?.editing || document.querySelector('dialog[open]') || [...box.querySelectorAll('video')].some(v=>!v.paused)))) return;
+    if (!box.isConnected || (!force && ctx?.editing)) return;
+    if (!force && (ctx?.dragging || document.querySelector('dialog[open]') || [...box.querySelectorAll('video')].some(v=>!v.paused))) return refreshTime(Date.now());
     const request=++generation;
-    const query=new URLSearchParams(search);
+    const query=new URLSearchParams(location.hash.split('?')[1] || search);
     const [data,all]=await getFresh('/content/setup','/content/posts?platform='+platform);
     await handsOff();
-    if (!box.isConnected || request!==generation || (!force && (ctx?.dragging || document.querySelector('dialog[open]')))) return;
+    if (!box.isConnected || request!==generation) return;
+    if (!force && (ctx?.dragging || document.querySelector('dialog[open]'))) return refreshTime(Date.now());
     const {now,files,storage}=data;
-    const revision = id && JSON.stringify([all.find(p=>p.id===id),data.profiles,data.brands]);
-    if (id && !force && revision===ctx?.revision) return;
     const post=id && all.find(p=>p.id===id);
+    const revision = id && JSON.stringify([post,post?.slot_at<=now,data.profiles,data.brands]);
+    if (id && !force && revision===ctx?.revision) return refreshTime(Date.parse(now));
     const target=post && data.profiles.find(p=>p.id===post.profile_id);
+    if(target && query.get('profile') && target.id!==query.get('profile')) query.set('profile',target.id);
     const brands=data.brands.filter(b=>!b.archived || b.id===target?.brand_id);
     const brand=brands.find(b=>b.id===(target?.brand_id || query.get('brand'))) || brands[0];
     const allProfiles=data.profiles.filter(p=>p.brand_id===brand?.id && p.platform===platform && (!p.archived || p.id===target?.id));
     const profile=allProfiles.find(p=>p.id===query.get('profile'));
-    if (query.has('brand') && query.get('brand')!==brand?.id || query.has('profile') && !profile) {
+    if ((query.has('brand') && query.get('brand')!==brand?.id) || (query.has('profile') && !profile)) {
       query.delete('profile');query.delete('brand');
       toast('That filter is unavailable. Showing this brand instead.');
     }
@@ -173,7 +182,7 @@ export async function contentScreen(box,me,view) {
     }
     box.dataset.here=location.hash;
     clearTimeout(timer);
-    if(!ctx.editing) timer=setTimeout(()=>draw().catch(error=>toast(error.message,true)),61000-Date.parse(now)%60000);
+    if(!ctx.editing) refreshTime(Date.parse(now));
   }
   box.refresh=()=>draw();
   await draw();

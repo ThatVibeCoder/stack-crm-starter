@@ -10,7 +10,7 @@ Why our copy is the way it is, so nobody undoes it by accident.
 - [x] Open a platform, review a post and mark it posted by hand.
 - [x] Write and preview posts for six platforms.
 - [x] Plan and move posts on a calendar.
-- [ ] Try the examples and add a draft from the guide.
+- [x] Try the examples and add a draft from the guide.
 
 The task list. Claude or Codex: add your own here, one small piece each, and tick it off once it's in main.
 Made-up people only, until the real copy is up.

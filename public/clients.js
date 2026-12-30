@@ -127,7 +127,7 @@ function importDialog() {
 
 function exportDialog() {
   openDialog('Export', el('div', {},
-    el('p', {}, 'The full copy has everything: clients, leads, meetings, plans, monthly tasks, the task list, Trash, team and history. Keep it somewhere private. It can be loaded back in.'),
+    el('p', {}, 'The full copy includes clients, leads, meetings, plans, tasks, Trash, team, history and Content. Keep it private. It lists media files. Save the originals separately in Settings under Backups.'),
     el('p', {}, 'The spreadsheet has your current clients only, for looking at.'),
     el('div', { class: 'form-end' }, el('span', { class: 'push' }),
       button('Clients spreadsheet', async () => { save(`clients-${today()}.csv`, toCsv(await get('/clients')), 'text/csv'); }),

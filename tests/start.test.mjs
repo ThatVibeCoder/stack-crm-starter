@@ -67,6 +67,11 @@ test('stopping ends everything it started, so starting again right away works th
   for (const how of ['SIGTERM', 'SIGKILL', 'SIGTERM']) {
     const run = await again();
     assert.match(run.output, address);
+    const content = await api('/content/setup');
+    assert.equal(content.brands.length, 2, run.output);
+    assert.equal(new Set(content.profiles.map(p=>p.platform)).size, 6);
+    assert.equal(content.files.length, 38, 'the same originals survive every restart');
+    assert.equal((await api('/content/posts?platform=x')).length, 32);
     const names = (await api('/leads')).map((lead) => lead.name);
     assert.deepEqual(kept.filter((name) => !names.includes(name)), [], 'what was saved before is still there');
     kept.push(`Saved before ${how} ${kept.length}`);

@@ -37,6 +37,7 @@ function rows(found, view) {
     row('npm start', 'Run the app on this computer with made-up people.'),
     row('npm test', 'Check the app before sharing a change.'),
     row('npm run crm', 'List the local task commands while the app is running.'),
+    row('npm run crm -- drafts', 'See local social accounts and a sample draft. Pipe the JSON into npm run crm -- drafts --agent Helper to send it to Review.'),
     row('npm run teams', 'Refresh the list from your departments folder.'),
     el('div', { class: 'row still' }, guide('docs/how-its-built.md', 'How the app works'), guide('docs/changing-the-app.md', 'How to change it')),
   ];
@@ -191,9 +192,9 @@ export async function settingsScreen(main, me, view, back) {
     if (mine !== checks) return;
     list.replaceChildren(...rows(found, key));
     if (key === 'connections') list.append(
-      row('Posting service', 'Not connected. You post by hand.', { note:'Posting through a service is planned for a later version.' }),
+      row('Posting service', 'Not connected. You post by hand.', { note:'Posting through a service is planned for a later version.', missing:guide('docs/content.md','How to plan a post') }),
       row('File storage', setup.storage ? (found.copy === 'local' ? 'On this computer' : 'Private bucket') : 'Choose storage to save media. Text posts still work.',
-        {note:(setup.bytes/1000000).toFixed(2)+' MB of 4 GB used on this business.'}));
+        {note:(setup.bytes/1000000).toFixed(2)+' MB of 4 GB used on this business.', missing:!setup.storage && guide('docs/content.md#optional-online-storage','Set up private storage')}));
     if (key === 'backups') list.append(backups(setup));
   };
   if (key === 'backups') panel.refresh = refresh;

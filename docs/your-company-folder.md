@@ -92,3 +92,7 @@ Use exactly these eight fields per job. Each takes 1 to 200 characters of plain 
 Run `npm run teams` from the CRM folder and reload. You can do this before you connect a company folder. You'll see your jobs alongside the example teams. Slashes in words like "24/7" and "America/New_York" are fine. If a job has a problem, the command gives its ID or its place in the list and skips just that job. If the whole list is unreadable, the page shows a warning and keeps the teams. To clear the list, use an empty `jobs` array.
 
 Even when your teams are online, jobs stay local unless you choose `"shareOnline": true` too. Review the words before sharing. Run the command again after a change. The online copy changes at the next publish.
+
+## Content drafts
+
+In the CRM folder, [file a local draft for Review](content.md#file-a-draft-from-an-agent). Adding a team or automation does not give it posting access.

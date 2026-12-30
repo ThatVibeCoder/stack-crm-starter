@@ -83,7 +83,7 @@ export async function contentSettings(panel, key, back) {
       },done,b?'Save changes':'Add brand');
     }
     function editProfile(p) {
-      const network = el('select',{},Object.entries(PLATFORMS).map(([k,v])=>option(k,v.name,k===(platform in PLATFORMS ? platform : 'instagram'))));
+      const network = el('select',{},Object.entries(PLATFORMS).map(([k,v])=>option(k,v.name,k===(Object.hasOwn(PLATFORMS,platform) ? platform : 'instagram'))));
       const handle = el('input',{required:true,placeholder:'@handle',maxLength:101});
       const display = el('input',{maxLength:80,value:p?.display_name || '',placeholder:'Use the handle'});
       contentForm(p?'Edit @'+p.handle:'Add account',[el('strong',{},brand.name),!p && label('Platform',network),

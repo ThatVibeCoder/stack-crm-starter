@@ -17,11 +17,11 @@ const publish = async () => {
 };
 
 test("a publish leaves the owner's own list out, until they choose to put it online, and says which", async () => {
-  mkdirSync(join(folder, 'public'));
+  mkdirSync(join(folder, 'public'), { recursive:true });
   writeFileSync(join(folder, 'public', 'app.js'), '');
   writeFileSync(join(folder, 'public', 'agent-teams.json'), JSON.stringify({ departments: [{ name: 'Care', teams: [{ name: 'Desk', skills: [], members: [] }] }] }));
   const left = await publish();
-  assert.equal(left.files, 'files app.js');
+  assert.equal(left.files, 'files app.js content-rules.js');
   assert.doesNotMatch(left.deploy, /TEAMS_FOR/);
   assert.match(left.output, /list is not included: it stays on this computer/);
 
@@ -29,12 +29,12 @@ test("a publish leaves the owner's own list out, until they choose to put it onl
   assert.ok(!existsSync(join(folder, '.teams-online')));
   assert.match(teams('online', 'Olive@example.com').stdout, /no other business can/);
   const sent = await publish();
-  assert.equal(sent.files, 'files agent-teams.json app.js');
+  assert.equal(sent.files, 'files agent-teams.json app.js content-rules.js');
   assert.match(sent.deploy, /--var TEAMS_FOR:olive@example\.com$/);
   assert.match(sent.output, /INCLUDED: your own agent teams list goes online with this publish \(1 department, 1 team/);
 
   assert.equal(teams('offline').status, 0);
-  assert.equal((await publish()).files, 'files app.js');
+  assert.equal((await publish()).files, 'files app.js content-rules.js');
 });
 
 test('sharing teams alone never publishes the automation list', async () => {
