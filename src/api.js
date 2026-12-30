@@ -73,9 +73,9 @@ const ROUTES = [
   ['PATCH', '/api/team/:id', ({ data, id, body }) => data.saveTeammate(id, body)],
 ];
 
-export async function handleApi(request, data, about, connections, bucket) {
+export async function handleApi(request, data, about, connections, bucket, posting) {
   const url = new URL(request.url);
-  if (url.pathname.startsWith('/api/content/')) return contentApi(request, url, data, bucket, readBody);
+  if (url.pathname.startsWith('/api/content/')) return contentApi(request, url, data, bucket, readBody, posting);
   for (const [method, pattern, run] of ROUTES) {
     const match = new RegExp(`^${pattern.replace(':id', '([\\w-]{1,64})')}$`).exec(url.pathname);
     if (method !== request.method || !match) continue;

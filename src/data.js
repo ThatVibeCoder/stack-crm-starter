@@ -965,12 +965,12 @@ function dataFor(db, user, today, copy) {
     if (active && row.archived) conflict('This brand or account is archived. Restore it in Settings first.');
     return row;
   }
-  async function contentSetup() {
+  async function contentSetup(available = () => false) {
     const brands = (await read('SELECT * FROM content_brands WHERE account_id = $1 ORDER BY archived, lower(name), id', account)).map(show);
     const profiles = (await read('SELECT * FROM content_profiles WHERE account_id = $1 ORDER BY archived, handle, id', account)).map(profileRow);
     const files = await read('SELECT id, brand_id, mime, bytes, checksum FROM content_files WHERE account_id = $1 ORDER BY created_at', account);
     const c = await connection(read);
-    const automation = { enabled:c.enabled, linked:Object.keys(c.links), revision:c.revision };
+    const automation = { enabled:c.enabled && available(c), linked:Object.keys(c.links), revision:c.revision };
     return { brands, profiles, files, automation, now: new Date().toISOString(), bytes: files.reduce((n, f) => n + f.bytes, 0) };
   }
 
@@ -1191,12 +1191,13 @@ function dataFor(db, user, today, copy) {
     if ((await sql("SELECT 1 FROM content_connections WHERE account_id <> $1 AND generation <> '' LIMIT 1", account)).length)
       conflict('Another business uses this Worker. Keep a separate app for each service key.');
     const generation = crypto.randomUUID();
-    await saveConnection(sql, now, c, { service, generation, ready:false, enabled:false, links:{} });
-    return { account, service, generation, site:c.site };
+    const { revision } = await saveConnection(sql, now, c, { service, generation, ready:false, enabled:false, links:{} });
+    return { account, service, generation, site:c.site, revision };
   }, { owner:true });
 
-  const finishPostingKey = (generation, removed) => write(async (sql, now) => {
+  const finishPostingKey = ({generation,revision}, removed) => write(async (sql, now) => {
     const c = await connection(sql);
+    currentRevision(c,revision);
     if (copy !== 'real' || !generation || c.generation !== generation || c.ready) conflict('Setup changed. Check Connections.');
     await saveConnection(sql, now, c, removed ? { generation:'', service:'', ready:false } : { ready:true });
   }, { owner:true });

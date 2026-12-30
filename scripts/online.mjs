@@ -17,7 +17,9 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { CHANGES } from '../src/changes.js';
-import { afterRestore, changesHad, everyRow } from '../src/data.js';
+import { recommended } from '../src/posting.js';
+import { installPostingKey, livePostingVersion } from './posting-key.mjs';
+import { afterRestore, openData, changesHad, everyRow } from '../src/data.js';
 import { fullCopy } from '../src/full-copy.js';
 import { atSupabase, connectionSettings, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
@@ -25,7 +27,7 @@ import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.m
 import { ROOT, checkContentStorage, hideAddresses, neverShow, readConfig, stopPlainly, typedWhole } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { publicFiles } from './teams.mjs';
-import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
+import { askCloudflare, clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
 import { checkList, checkStages, copyOf, migrate, pending, tablesComing } from './migrate.mjs';
 
 process.on('uncaughtException', stopPlainly);
@@ -35,7 +37,8 @@ const [copy, job, ...rest] = process.argv.slice(2);
 const YES = 'yes, change the real one';
 const stop = (message) => { console.error(`\nStopped: ${message}`); process.exit(1); };
 
-if (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy', 'new-address'].includes(job)) stop('Use one of the npm commands in SETUP.md.');
+const posting = copy === 'real' && ['posting-key','posting-off'].includes(job);
+if (!posting && (!['practice', 'real'].includes(copy) || !['db', 'owner', 'load', 'deploy', 'new-address'].includes(job))) stop('Use one of the npm commands in SETUP.md.');
 const isReal = copy === 'real';
 const publishing = ['deploy', 'new-address'].includes(job);
 
@@ -60,7 +63,10 @@ const extra = lost.length > 0 || rest.length > ({ owner: 3, load: 1 }[job] ?? 0)
 const lastCheck = () => { try { return readFileSync(CHECKED, 'utf8'); } catch { return '{}'; } }; // the first time
 const checkedBefore = lastCheck();
 let seen = notes();
-if (job !== 'deploy' || extra) seen = [askNextTime()];
+if (!posting && (job !== 'deploy' || extra)) seen = [askNextTime()];
+if (posting && (extra || process.env.POSTING_CONNECTION || process.env.POSTING_KEY || process.env.PRACTICE_DATABASE_URL)) {
+  stop('Use the posting command by itself. Never put a key in a command or setting.');
+}
 if (rest.some((word) => /postgres(ql)?:/i.test(word)) || lost.some((name) => /postgres(ql)?:/i.test(process.env[name])) || process.env.REAL_DATABASE_URL) {
   stop('Never put a database address in a command or a setting: the computer keeps those. Run the command without it, and paste it when asked. If that was the real one, change its password now.');
 }
@@ -73,7 +79,7 @@ if (pretend) stop(`npm's "${pretend}" setting makes no difference here: this com
 if ((isReal || publishing) && (process.env.CLAUDECODE || process.env.CODEX_THREAD_ID)) {
   stop(`An agent is running this. ${isReal ? 'The real copy can only be changed' : 'Practice is published from the same Cloudflare account as the real copy, so it can only be published'} by the owner, in their own terminal window. Give the owner this command and wait.`);
 }
-if (isReal && publishing) {
+if (isReal && (publishing || posting)) {
   const other = otherSignIn();
   if (other) stop(`This computer has another Cloudflare sign-in, and anything here, an agent too, could use it to change the real copy. Nothing was published.\n${other}`);
 }
@@ -84,7 +90,7 @@ if (isReal && !(process.stdin.isTTY && process.stdout.isTTY)) {
 const typing = process.stdin.isTTY && process.stdout.isTTY;
 let hide = false;
 const screen = new Writable({ write(chunk, _, done) { if (!hide) process.stdout.write(chunk); done(); } });
-const terminal = typing ? createInterface({ input: process.stdin, output: screen, terminal: true }) : null;
+const terminal = typing ? createInterface({ input: process.stdin, output: screen, terminal: true, historySize: 0 }) : null;
 const ask = async (question) => {
   if (!terminal) stop(`This needs an answer, and nobody is typing: ${question}`);
   return (await terminal.question(question)).trim();
@@ -171,6 +177,45 @@ async function describe() {
 }
 if (!kept) await openThisCopy();
 const isEmpty = async () => !(await db.query('SELECT 1 FROM accounts')).rows.length;
+
+async function temporaryLogin() {
+  const problem = await signIn(async (accounts) => {
+    console.log(`\nYou have more than one Cloudflare account:\n${accounts.map(({ name }, i) => `  ${i + 1}. ${name}`).join('\n')}`);
+    const picked = accounts[Number(await ask('Which number is this app in? ')) - 1];
+    if (!picked) stop('That is not one of the numbers. Nothing was published.');
+    return picked.id;
+  });
+  if (problem) stop(problem);
+}
+
+if (posting) {
+  const config = readConfig();
+  checkContentStorage(config);
+  checkList();
+  const app = config.env.real;
+  if (app.vars.POLICY_AUD === config.env.practice.vars.POLICY_AUD || !checked.database || !checked.salt ||
+      checked.database !== whichDatabase(address,checked.salt) || JSON.stringify(checked.changes) !== JSON.stringify(CHANGES) ||
+      seen.some(note=>!checked.seen?.includes(note)) || (await pending(db)).length)
+    stop('Use the folder that last published this real app. Check the database and publish any waiting changes first.');
+  const email = (await ask('Your owner sign-in email: ')).toLowerCase();
+  const data = await openData(db,email,copy);
+  if (!data) stop('Sign in as the owner on the real copy first.');
+  const {count} = await data.posting();
+  const code = await ask('Setup code from Settings → Connections: ');
+  const remove = job === 'posting-off';
+  console.log(whose);
+  console.log('Posts already handed over can still go out. Check the service first. Pending here: '+count);
+  await ownerSaysYes((remove ? 'remove the posting key from ' : 'set the posting key for ')+app.name+'. This updates the Worker immediately and turns automatic posting off.');
+  try {
+    await temporaryLogin();
+    const inspect = () => {
+      if (lastCheck() !== checkedBefore || notes().some(note=>!seen.includes(note))) throw new Error('Another publish started. Check Connections.');
+      return livePostingVersion(app,checked,askCloudflare,whyNotKeep);
+    };
+    await installPostingKey({data,service:recommended.id,app,code,remove,inspect,hidden:askHidden,run:cloudflare});
+    console.log(remove ? 'Key removed. Check the service for earlier bookings.' : 'Posting is off. Refresh Connections, check accounts, link one and open Automations.');
+  } finally { signOut(); }
+}
 
 if (job === 'db') {
   const waiting = await pending(db);
@@ -267,13 +312,7 @@ if (publishing) {
   const files = publicFiles(copy);
   if (files.note) console.log(files.note);
   await ownerSaysYes(`publish the app you have now${job === 'new-address' ? ', and use that database from now on' : ''}.`);
-  const problem = await signIn(async (accounts) => {
-    console.log(`\nYou have more than one Cloudflare account:\n${accounts.map(({ name }, i) => `  ${i + 1}. ${name}`).join('\n')}`);
-    const picked = accounts[Number(await ask('Which number is this app in? ')) - 1];
-    if (!picked) stop('That is not one of the numbers. Nothing was published.');
-    return picked.id;
-  });
-  if (problem) stop(problem);
+  await temporaryLogin();
   // What Cloudflare says counts, not only what this folder remembers: another computer may have published since.
   const uses = await inUse(copy);
   const asRemembered = uses.length === 1 && uses[0] === (checked.hyperdrive ?? 'DATABASE_URL');

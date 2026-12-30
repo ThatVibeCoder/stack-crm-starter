@@ -20,6 +20,8 @@
     "practice:load": "node scripts/online.mjs practice load",
     "practice:deploy": "node scripts/online.mjs practice deploy",
     "practice:new-address": "node scripts/online.mjs practice new-address",
+    "real:posting-key": "node scripts/online.mjs real posting-key",
+    "real:posting-off": "node scripts/online.mjs real posting-off",
     "real:db": "node scripts/online.mjs real db",
     "real:owner": "node scripts/online.mjs real owner",
     "real:load": "node scripts/online.mjs real load",
