@@ -4,17 +4,6 @@ import { agentsScreen as draw } from './agents.js';
 export async function agentsScreen(main, me, view) {
   await draw(main, me, view);
   if (!main.isConnected) return;
-  if (view === '_automations') {
-    // The built-in file has example jobs. A generated list can pair example teams with real jobs.
-    const help = main.querySelector('.team-help');
-    if (help) {
-      help.hidden = true;
-      const list = await fetch('/agent-teams.json', { method: 'HEAD' }).catch(() => null);
-      if (list?.ok) help.remove();
-      else help.hidden = false;
-    }
-    return;
-  }
   if (view) return;
   main.addEventListener('click', (event) => {
     const link = event.target.closest('.team-link');

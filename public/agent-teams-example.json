@@ -5,6 +5,51 @@
   { "id": "new-client", "name": "Client welcome tasks", "purpose": "Adds a checklist for a new client.", "type": "event", "when": "A lead moves to Won", "team": "Sales Team", "runner": "CRM", "check": "Task list, then New" },
   { "id": "drafts", "name": "Weekly content draft", "purpose": "Prepares next week’s posts for review.", "type": "schedule", "when": "Friday at 2 pm Eastern", "team": "Content Team", "runner": "Scheduled task on Mac", "check": "Drafts folder" }
  ],
+ "exampleFiles": [
+  { "names": ["Content Team", "Writer", "Reviewer"], "files": [
+   [
+    {"path": "departments/marketing/content-team/team.md", "text": "# Content Team\n\nStart with `/content-team`. Pick one idea from this week’s notes.\n\n## How it works\n1. The **Writer** drafts a post and a newsletter.\n2. The **Reviewer** checks the facts and links.\n3. Send both drafts to the owner.\n\n> Wait for approval before anything goes out."},
+    {"path": "departments/marketing/content-team/README.md", "text": "# Getting started\n\nPlans, writes and checks what goes out each week. Nothing is posted until a person says yes.\n\nPick one idea from this week’s notes. Wait for approval before anything goes out."}
+   ],
+   [
+    {"path": "departments/marketing/content-team/writer/writer.md", "text": "# Writer\n\nTurns one idea into a draft in the business's own voice.\n\n## Skills\n- `write-post`\n- `write-newsletter`\n\n> Wait for approval before anything goes out."},
+    {"path": "departments/marketing/content-team/writer/skills/write-post/SKILL.md", "skill": "write-post", "text": "# Write post\n\nWrites one post from an idea or a note.\n\n## Before you finish\nWait for approval before anything goes out."},
+    {"path": "departments/marketing/content-team/writer/skills/write-newsletter/SKILL.md", "skill": "write-newsletter", "text": "# Write newsletter\n\nWrites this week's newsletter.\n\n## Before you finish\nWait for approval before anything goes out."}
+   ],
+   [
+    {"path": "departments/marketing/content-team/reviewer/reviewer.md", "text": "# Reviewer\n\nReads every draft fresh and says what to fix.\n\n## Skills\n- `check-draft`\n\n> Wait for approval before anything goes out."},
+    {"path": "departments/marketing/content-team/reviewer/skills/check-draft/SKILL.md", "skill": "check-draft", "text": "# Check draft\n\nChecks facts, voice and links.\n\n## Before you finish\nWait for approval before anything goes out."}
+   ]
+  ] },
+  { "names": ["Sales Team", "Follow-up Writer", "Proposal Writer"], "files": [
+   [
+    {"path": "departments/sales/sales-team/team.md", "text": "# Sales Team\n\nStart with `/sales-team`. Start with the last conversation.\n\n## How it works\n1. Read the notes and the next step.\n2. Draft a follow-up or a proposal.\n3. Ask the owner to check the terms.\n\n> Leave the price for the owner."},
+    {"path": "departments/sales/sales-team/README.md", "text": "# Getting started\n\nKeeps every lead moving, from the first reply to the signed proposal.\n\nStart with the last conversation. Leave the price for the owner."}
+   ],
+   [
+    {"path": "departments/sales/sales-team/follow-up-writer/follow-up-writer.md", "text": "# Follow-up Writer\n\nDrafts the next message for a lead who has gone quiet.\n\n## Skills\n- `follow-up`\n\n> Leave the price for the owner."},
+    {"path": "departments/sales/sales-team/follow-up-writer/skills/follow-up/SKILL.md", "skill": "follow-up", "text": "# Follow up\n\nWrites one follow-up to send.\n\n## Before you finish\nLeave the price for the owner."}
+   ],
+   [
+    {"path": "departments/sales/sales-team/proposal-writer/proposal-writer.md", "text": "# Proposal Writer\n\nTurns call notes into a proposal.\n\n## Skills\n- `write-proposal`\n\n> Leave the price for the owner."},
+    {"path": "departments/sales/sales-team/proposal-writer/skills/write-proposal/SKILL.md", "skill": "write-proposal", "text": "# Write proposal\n\nWrites the proposal, with the price left for a person.\n\n## Before you finish\nLeave the price for the owner."}
+   ]
+  ] },
+  { "names": ["Build Team", "Builder", "Checker"], "files": [
+   [
+    {"path": "departments/operations/build-team/team.md", "text": "# Build Team\n\nStart with `/build-team`. Keep each change small.\n\n## How it works\n1. The **Builder** makes and tests the change.\n2. The **Checker** reviews the same version.\n3. Run the tests again after the merge.\n\n> Get a fresh check after each fix."},
+    {"path": "departments/operations/build-team/README.md", "text": "# Getting started\n\nChanges this app. Every change goes through the checking line and the merging line.\n\nKeep each change small. Get a fresh check after each fix."}
+   ],
+   [
+    {"path": "departments/operations/build-team/builder/builder.md", "text": "# Builder\n\nBuilds one piece on its own branch and tests it.\n\n## Skills\n- `build-piece`\n\n> Get a fresh check after each fix."},
+    {"path": "departments/operations/build-team/builder/skills/build-piece/SKILL.md", "skill": "build-piece", "text": "# Build piece\n\nBuilds and tests one small change.\n\n## Before you finish\nGet a fresh check after each fix."}
+   ],
+   [
+    {"path": "departments/operations/build-team/checker/checker.md", "text": "# Checker\n\nDidn't build it. Tries to break it, then says PASS or FIX.\n\n## Skills\n- `check-piece`\n\n> Get a fresh check after each fix."},
+    {"path": "departments/operations/build-team/checker/skills/check-piece/SKILL.md", "skill": "check-piece", "text": "# Check piece\n\nChecks one exact version.\n\n## Before you finish\nGet a fresh check after each fix."}
+   ]
+  ] }
+ ],
  "departments": [
   { "name": "Marketing", "teams": [
    { "name": "Content Team", "command": "/content-team", "about": "Plans, writes and checks what goes out each week. Nothing is posted until a person says yes.", "skills": [], "members": [
