@@ -206,7 +206,7 @@ async function contentSetup() {
   if (text) {
     const draft = { batch: randomUUID(), brand: text.brand_id, platform: text.platform,
       choices: [{ profile: text.id, when: null }], caption: 'A small study in shape and color.', media: [], options: {} };
-    lines.push('Example JSON for npm run crm -- content review --agent Helper', JSON.stringify(draft, null, 2));
+    lines.push('Example JSON for npm run crm -- drafts --agent Helper', JSON.stringify(draft, null, 2));
   } else {
     lines.push('For a text-only example, ask an owner to add an X, Threads or LinkedIn account.');
   }

@@ -16,6 +16,8 @@ test('open Content, reject with a reason, and return from Settings on a phone',{
   await p.locator('[data-platform=x]').click();
   await p.locator('.cc-metric.review').click();
   await p.getByText('Glass and light').click();
+  await p.getByText('sent this post to Review').waitFor();
+  await p.getByRole('button',{name:'Approve',exact:true}).waitFor();
   await p.getByRole('button',{name:'Reject'}).click();
   await p.getByLabel('Reason').fill('Change the opening.');
   await p.locator('dialog[open] button[type=submit]').click();

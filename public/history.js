@@ -86,7 +86,7 @@ function row(item, short) {
   return el('li', { 'data-line': item.id },
     el('div', {}, el('strong', {}, item.actor_name), ' ', el('span', {}, sentence(item, short))),
     item.record_type === 'content-post' && el('div',{class:'diff'},
-      [item.after?.agent && 'Filed by '+item.after.agent, item.after?.state, item.action === 'rejected' && item.after?.reason,
+      [item.after?.agent && 'Filed by '+item.after.agent, item.action === 'rejected' && item.after?.reason,
         item.before?.slot_at && item.before.slot_at !== item.after?.slot_at && 'Was '+moment(item.before.slot_at),
         item.after?.slot_at && moment(item.after.slot_at)].filter(Boolean).join(' · ')),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
@@ -95,9 +95,21 @@ function row(item, short) {
     el('time', { dateTime: item.created_at }, moment(item.created_at)));
 }
 
-export function sentence({ action, record_type: type, record_name: name }, short) {
+export function sentence({ action, record_type: type, record_name: name, after }, short) {
+  if (type === 'content-post') {
+    const subject = short ? 'this post' : name;
+    if (action === 'returned') return 'returned '+subject+' to Review';
+    if (action === 'rejected') return 'rejected '+subject;
+    if (action === 'posted') return 'marked '+subject+' as posted';
+    if (action === 'approved') return 'approved '+subject+' for manual posting';
+    if (action === 'moved') return 'moved '+subject;
+    if (after?.state === 'review') return 'sent '+subject+' to Review';
+    if (after?.state === 'draft') return 'saved '+subject+' as a draft';
+    if (after?.state === 'scheduled') return 'scheduled '+subject;
+    if (after?.state === 'posted') return 'marked '+subject+' as posted';
+  }
   if (short) return action;
-  if (type === 'content-post' || type === 'content-setting') return action+' '+name;
+  if (type === 'content-setting') return action+' '+name;
   if (type === 'setup') return 'changed the setup steps for new clients';
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle

@@ -1,4 +1,4 @@
-import { addDays, instants, local, openings } from './content-rules.js';
+import { addDays, clockLabel, instants, local, openings } from './content-rules.js';
 import { button, el, toast } from './ui.js';
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -36,6 +36,9 @@ export function calendar(ctx) {
   const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
   const rulesFor = (profile) => typeof profile.weekly === 'string' ? JSON.parse(profile.weekly) : profile.weekly ?? [];
   const scope = brand.id + ':' + ctx.platform;
+  ctx.rememberMove = (post, updated) => {
+    if (post.slot_at !== updated.slot_at) undoByBrand.set(scope, { post: updated, before: post.slot_at });
+  };
   const calendarLink = (params) => href('calendar', params);
   const dayLink = (day) => calendarLink({ month: day.slice(0, 7), mode: compact && !list ? 'month' : 'list', day });
   const create = (day, profile, at) => href('new', {
@@ -94,8 +97,7 @@ export function calendar(ctx) {
     saving = true;
     ctx.dragging = true;
     try {
-      const updated = await ctx.move(post, when(utc, source, profile));
-      undoByBrand.set(scope, { post: updated, before: post.slot_at });
+      await ctx.move(post, when(utc, source, profile));
     } finally {
       saving = false;
       clearDrag();
@@ -163,7 +165,7 @@ export function calendar(ctx) {
     el('a', { class: 'cc-calendar-card-link', draggable:'false', href: href('post/' + post.id) },
       ctx.thumb(post),
       el('span', { class: 'cc-calendar-card-text' },
-        el('span', {}, utc && el('time', { dateTime: utc }, local(utc, zone).time), profile && ' @' + profile.handle),
+        el('span', {}, utc && el('time', { dateTime: utc }, clockLabel(local(utc, zone).time)), profile && ' @' + profile.handle),
         el('strong', {}, post.options?.title || post.caption || 'Open post'),
         el('small', { class: 'quiet' }, state))),
     movable && button('Move', () => ctx.openMove(post), 'cc-calendar-move'));
@@ -171,7 +173,7 @@ export function calendar(ctx) {
   function entryRow(day, entry) {
     if (entry.post) return postItem(entry.post, entry.utc);
     const { profile, utc } = entry;
-    const clock = local(utc, zone).time;
+    const clock = clockLabel(local(utc, zone).time);
     return link('Open ' + clock + ' @' + profile.handle, create(day, profile.id, utc), 'cc-calendar-opening', {
       title: 'Create for @' + profile.handle + ' at ' + clock,
       ...dropOn(day, entry),

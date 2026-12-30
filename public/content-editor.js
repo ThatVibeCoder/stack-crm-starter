@@ -1,7 +1,7 @@
 import { getFresh, patch, post as savePost } from './server.js'
 import { el, toast } from './ui.js'
 import {
-  addDays, captionLength, COVER_BYTES, instants, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
+  addDays, clockLabel, dateLabel, captionLength, COVER_BYTES, instants, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
 } from './content-rules.js'
 import { inspectMedia, preview } from './content-preview.js'
 
@@ -10,11 +10,6 @@ const label = (title, field, className) => el('label', { class: className }, el(
 const action = (title, run, props) => el('button', { type: 'button', onclick: run, ...props }, title)
 const handle = (profile) => '@' + (profile?.handle ?? '').replace(/^@/, '')
 const ruleSet = (profile) => Array.isArray(profile.weekly) ? profile.weekly : JSON.parse(profile.weekly || '[]')
-const timeLabel = (utc, zone) => {
-  const { day, time, offset } = local(utc, zone)
-  return `${day} at ${time} (${offset})`
-}
-
 function requestedTime(value) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/.test(value ?? '')) return ''
   const parsed = new Date(value)
@@ -57,7 +52,7 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
     if (mode.value === 'weekly') {
       if (!opening) status.textContent = 'No openings in the next 90 days. Pick a day and time.'
       else if (confirmedRuleVersion !== ruleVersion) status.textContent = 'Posting times changed. Check the next opening.'
-      else status.textContent = timeLabel(opening, zone)
+      else status.textContent = dateLabel(opening, zone, true) + ' (' + local(opening, zone).offset + ')'
     }
     if (mode.value !== 'custom' || !day.value || !clock.value) return
     try {
@@ -75,7 +70,7 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
       const previous = offset.value
       offsetField.hidden = false
       offset.replaceChildren(option('', 'Choose an offset'), ...candidates.map((utc, index) =>
-        option(utc, `${index ? 'Second' : 'First'} ${local(utc, zone).time} (${local(utc, zone).offset})`)))
+        option(utc, `${index ? 'Second' : 'First'} ${clockLabel(local(utc, zone).time)} (${local(utc, zone).offset})`)))
       if (candidates.includes(previous)) offset.value = previous
     }
   }

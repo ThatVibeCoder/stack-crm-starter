@@ -1,6 +1,6 @@
 import { button, closeDialog, el, handsOff, keepFocus, openDialog, toast } from './ui.js';
 import { getFresh, patch, post } from './server.js';
-import { PLATFORMS, local, openings, validateZone } from './content-rules.js';
+import { PLATFORMS, dateLabel, clockLabel, local, openings, validateZone } from './content-rules.js';
 import { icon } from './icons.js';
 
 const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -8,10 +8,7 @@ const label = (title, field) => el('label', {}, title, field);
 const option = (value, title, selected) => el('option', { value, selected }, title);
 const hint = text => el('span', { class:'quiet' }, text);
 const next = (key, text) => el('a', { href:'#settings/' + key }, text);
-const timeAt = (iso, zone) => {
-  const {day,time,offset} = local(iso, zone);
-  return day + ' at ' + time + ' (' + offset + ')';
-};
+const timeAt = (iso, zone) => dateLabel(iso,zone,true) + ' (' + local(iso,zone).offset + ')';
 const remember = values => history.replaceState({ ...history.state, ...values }, '');
 
 export function contentForm(title, fields, save, done, submit = 'Save') {
@@ -116,7 +113,7 @@ export async function contentSettings(panel, key, back) {
       } else if (!selected) nodes.push(next('profiles','Add an account →'));
       else {
         const choose = el('select',{onchange:()=>{remember({profile:choose.value});refresh();}},live.map(p=>option(p.id,PLATFORMS[p.platform].name+' · @'+p.handle,p.id===selected.id)));
-        nodes.push(label('Account',choose));
+        nodes.push(el('div',{class:'cc-time-select'},nodes.pop(),label('Account',choose)));
         const p = selected;
         const save = weekly => patch('/content/profiles/'+p.id+'/times',{version:p.version,weekly});
         const add = ()=>{
@@ -128,10 +125,20 @@ export async function contentSettings(panel, key, back) {
             return save([...p.weekly,...more]);
           },done,'Add time');
         };
-        nodes.push(el('div',{class:'actions'},button('Add time',add,'main'),hint(brand.zone)));
-        for(const [d,time] of p.weekly) nodes.push(row(weekdays[d-1]+' · '+time,'Every week',button('Remove',async()=>done(await save(p.weekly.filter(([a,b])=>a!==d||b!==time))))));
         const upcoming = openings(p.weekly,brand.zone,now,busy.filter(t=>t.profile_id===p.id).map(t=>t.slot_at)).slice(0,3);
-        nodes.push(el('section',{class:'cc-opening'},el('h3',{},'Next openings'),upcoming.length?upcoming.map(t=>el('div',{},timeAt(t,brand.zone))):hint('No openings yet. You can still pick a date when you write a post.')));
+        const weekly = el('section',{class:'cc-opening'},el('div',{class:'cc-setting'},
+          el('h3',{},'Every week'),button('Add time',add,'main')));
+        if(!p.weekly.length) weekly.append(hint('Choose the days and times you usually post.'));
+        for(const [d,time] of p.weekly) weekly.append(el('div',{class:'cc-setting'},
+          el('strong',{},weekdays[d-1]+' at '+clockLabel(time)),
+          button('Remove',async()=>done(await save(p.weekly.filter(([a,b])=>a!==d||b!==time))))));
+        const future = el('section',{class:'cc-opening'},el('h3',{},'Next openings'),
+          upcoming.length ? upcoming.map(t=>el('div',{class:'cc-setting'},
+            el('time',{dateTime:t},dateLabel(t,brand.zone)),
+            el('a',{href:'#content/'+p.platform+'/new?'+new URLSearchParams({brand:brand.id,profile:p.id,at:t})},'Create post')))
+          : hint('No openings yet. You can still pick a date when you write a post.'));
+        nodes.push(hint(brand.zone+' · '+local(now,brand.zone).offset+' now'),
+          el('div',{class:'cc-time-panels'},weekly,future));
       }
     }
     if(back.startsWith('#content/') && PLATFORMS[platform] && brand) {

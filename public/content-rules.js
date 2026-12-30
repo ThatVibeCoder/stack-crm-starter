@@ -139,6 +139,20 @@ export function validatePost(platform, { caption = '', media = [], options = {} 
   return { caption, media: [...media], options: clean }
 }
 
+// Keep the planning zone even when a teammate's computer is in a different one.
+export function clockLabel(time) {
+  const hour = Number(time.slice(0, 2))
+  return (hour % 12 || 12) + time.slice(2) + (hour < 12 ? ' AM' : ' PM')
+}
+
+export function dateLabel(utc, zone, year = false) {
+  const { day, time } = local(utc, zone)
+  const date = new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', {
+    timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', ...(year && {year: 'numeric'}),
+  })
+  return date + ' at ' + clockLabel(time)
+}
+
 const minute = 60_000
 const oneDay = 24 * 60 * minute
 const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/

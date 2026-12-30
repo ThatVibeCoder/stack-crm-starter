@@ -20,7 +20,7 @@ test('a new brand, account and posting times stay together on a phone', { skip }
   await click('Add time');
   await dialog.getByText('Fri').click();
   await dialog.getByRole('button',{name:'Add time'}).click();
-  await page.getByText('Fri · 09:00').waitFor();
+  await page.getByText('Fri at 9:00 AM').waitFor();
   await page.reload();
   await page.getByText(/UTC\+05:45/).first().waitFor();
   await click('Remove');

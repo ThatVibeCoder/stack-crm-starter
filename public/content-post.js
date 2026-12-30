@@ -1,7 +1,7 @@
 import { preview } from './content-preview.js';
 import { button, el, toast } from './ui.js';
 import { post } from './server.js';
-import { local, instants, openings, PLATFORMS } from './content-rules.js';
+import { dateLabel, local, instants, openings, PLATFORMS } from './content-rules.js';
 import { contentForm } from './content-settings.js';
 import { historyList } from './history.js';
 
@@ -10,7 +10,11 @@ const identity = (ctx,p) => ctx.brand.name+' · '+PLATFORMS[ctx.platform].name+'
 const action = (p,key,body={}) => post('/content/posts/'+p.id+'/'+key,{version:p.version,...body});
 const saved = ctx => async()=>{toast('Saved.');await ctx.refresh();};
 const timing = (ctx,p,when) => ({when,brandVersion:ctx.brand.version,profileVersion:account(ctx,p).version});
-export const movePost = (ctx,p,when,undo=false) => action(p,'move',{...timing(ctx,p,when),undo});
+export async function movePost(ctx,p,when,undo=false) {
+  const updated = await action(p,'move',{...timing(ctx,p,when),undo});
+  if (!undo) ctx.rememberMove?.(p,updated);
+  return updated;
+}
 
 export function moveForm(ctx,p,approve=false) {
   const {brand:{zone},now}=ctx;
@@ -32,7 +36,7 @@ export function moveForm(ctx,p,approve=false) {
   check();
   const attested=el('input',{type:'checkbox',required:true});
   const media=approve && p.media.length>0;
-  const submit=approve?'Approve by hand':'Move post';
+  const submit=approve?'Approve':'Move post';
   contentForm(submit,[el('strong',{},identity(ctx,p)),el('span',{},zone),
     free[0] && button('Next open time',()=>{const next=local(free[0],zone);day.value=next.day;time.value=next.time;check();}),
     el('label',{},'Date',day),el('label',{},'Time',time),offset,note,
@@ -49,7 +53,7 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
   const controls=el('div',{class:'actions cc-controls'});
   if(ctx.brand.archived || account(ctx,p).archived) return el('p',{},'Archived. Restore in Settings to make changes.');
   const add=(title,run,cls)=>controls.append(button(title,run,cls));
-  if(!full) controls.append(el('a',{href:ctx.href('post/'+p.id)},'Open'));
+  if(!full && !(ctx.owner && p.state==='review' && p.media.length)) controls.append(el('a',{href:ctx.href('post/'+p.id)},'Open'));
   if(['draft','review','rejected'].includes(p.state)) controls.append(el('a',{href:ctx.href('post/'+p.id+'/edit')},'Edit'));
   if(!ctx.owner) return controls;
   if(p.state==='review') {
@@ -57,7 +61,7 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
       const reason=el('input',{required:true,maxLength:500});
       contentForm('Reject post',[identity(ctx,p),el('label',{},'Reason',reason)],()=>action(p,'reject',{reason:reason.value}),saved(ctx),'Reject');
     });
-    add(p.media.length && !full?'Review post':'Approve by hand',()=>{
+    add(p.media.length && !full?'Review post':'Approve',()=>{
       if(p.media.length && !full) { location.hash=ctx.href('post/'+p.id);return; }
       if(!canApprove()) throw Error('Check all photos and play the video first.');
       moveForm(ctx,p,true);
@@ -92,7 +96,7 @@ export function detail(ctx,p,siblings) {
   const ready=()=>checked;
   const info=el('div',{class:'cc-side'},el('section',{class:'cc-panel'},
     el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},missed?'Missed':p.state)),
-    el('p',{},when?[when.day,when.time,zone,when.offset].join(' · '):'No time yet'),
+    el('p',{},when?[dateLabel(at,zone,true),'·',zone,when.offset].join(' · '):'No time yet'),
     p.caption && el('p',{class:'cc-caption'},p.caption),
     Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{
       const name=key.replace(/([A-Z])/g,' $1').toLowerCase();
@@ -101,7 +105,7 @@ export function detail(ctx,p,siblings) {
     })),
     p.reason && el('p',{class:'cc-error'},p.reason),
     p.agent && el('p',{},'Filed by '+p.agent),
-    p.posted_at && el('p',{},'Marked posted '+new Date(p.posted_at).toLocaleString()),
+    p.posted_at && el('p',{},'Marked posted '+dateLabel(p.posted_at,zone,true)),
     p.live_url && el('a',{href:p.live_url,rel:'noopener noreferrer',target:'_blank'},'Open published post'),
     p.state==='scheduled' && el('p',{},'Check this account first. Copy the caption, save the files in order and post once. Then mark it posted.'),
     el('div',{class:'actions'},button('Copy caption',async()=>{await navigator.clipboard.writeText(p.caption);toast('Caption copied.');}),

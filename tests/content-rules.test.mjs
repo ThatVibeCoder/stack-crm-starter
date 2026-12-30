@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  addDays, captionLength, instants, local, openings, PLATFORMS, validatePost, validateWeekly, validateZone, xLength,
+  addDays, clockLabel, dateLabel, captionLength, instants, local, openings, PLATFORMS, validatePost, validateWeekly, validateZone, xLength,
 } from '../public/content-rules.js'
 
 const jpeg = { id: '00000000-0000-4000-8000-000000000001', mime: 'image/jpeg', bytes: 1 }
 const png = { id: '00000000-0000-4000-8000-000000000002', mime: 'image/png', bytes: 1 }
 const mp4 = { id: '00000000-0000-4000-8000-000000000003', mime: 'video/mp4', bytes: '50000000' }
 const files = [jpeg, png, mp4]
+
+test('readable posting times use the brand’s date, including noon and midnight', () => {
+  assert.equal(clockLabel('00:30'), '12:30 AM')
+  assert.equal(clockLabel('12:00'), '12:00 PM')
+  assert.equal(dateLabel('2027-01-01T14:00:00Z', 'America/New_York'), 'Fri, Jan 1 at 9:00 AM')
+  assert.equal(dateLabel('2027-01-01T02:00:00Z', 'America/New_York', true), 'Thu, Dec 31, 2026 at 9:00 PM')
+})
 
 test('platform menu and starter limits are shared and ordered', () => {
   assert.deepEqual(Object.keys(PLATFORMS), ['tiktok', 'instagram', 'x', 'threads', 'youtube', 'linkedin'])

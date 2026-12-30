@@ -1,7 +1,7 @@
 // One platform at a time. Keep the entire set of reservations when narrowing the visible list.
 import { calendar } from './content-calendar.js';
 import { editor } from './content-editor.js';
-import { PLATFORMS, local, openings } from './content-rules.js';
+import { PLATFORMS, clockLabel, dateLabel, openings } from './content-rules.js';
 import { button, el, handsOff, keepFocus, toast } from './ui.js';
 import { getFresh } from './server.js';
 import { icon } from './icons.js';
@@ -15,13 +15,10 @@ const labels = { review:'Needs review', draft:'Drafts', rejected:'Rejected', att
 const count = (ctx,key) => ctx.posts.filter(p=>ctx.matches(p,key)).length;
 const person = (ctx,p) => ctx.profiles.find(s=>s.id===p.profile_id);
 const byTime = (a,b) => a.utc.localeCompare(b.utc);
-function date(utc,zone) {
-  const {day,time} = local(utc,zone);
-  return new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})+' · '+time;
-}
+const cover = post => post.options.coverId || post.media[post.options.coverIndex || 0];
 
 function thumb(post,files) {
-  const id = post.options.coverId || post.media[post.options.coverIndex || 0];
+  const id = cover(post);
   const video = files.find(f=>f.id===post.media[0])?.mime==='video/mp4';
   const box = el('span',{class:'cc-thumb'});
   if (id && (!video || post.options.coverId)) box.append(el('img',{src:'/api/content/files/'+id,loading:'lazy',alt:'',onerror:()=>box.replaceChildren('File missing')}));
@@ -65,16 +62,23 @@ function overview(ctx) {
   const upcoming = el('section',{class:'cc-panel'},el('div',{class:'cc-between'},el('h2',{},'Up next'),link(href('calendar'),'View calendar →')));
   for (const {utc,post,profile} of entries.sort(byTime).slice(0,8)) {
     upcoming.append(el('a',{class:'cc-upcoming'+(post?'':' cc-open'), href:post?href('post/'+post.id):href('new',{profile:profile.id,at:utc})},
-      el('time',{dateTime:utc},date(utc,brand.zone)),post ? ctx.thumb(post) : el('span',{class:'cc-thumb'},icon('add')),
+      el('time',{dateTime:utc},dateLabel(utc,brand.zone)),post ? ctx.thumb(post) : el('span',{class:'cc-thumb'},icon('add')),
       el('div',{},el('strong',{},post?titleOf(post):'Open time'),quiet('@'+profile.handle)),
       el('span',{class:'cc-tag'},post?'By hand':'Create')));
   }
   if (!entries.length) upcoming.append(el('p',{class:'empty'},'Nothing planned yet. ',link(href('new'),'Create a post'),owner && ' or ',owner && link('#settings/times','add times'),'.'));
+  // Show different covers when there are several posts about the same piece.
   const pending = posts.filter(p=>p.state==='review');
+  const picks = [];
+  for (const p of pending) {
+    if (cover(p) && !picks.some(other=>cover(other)===cover(p))) picks.push(p);
+    if (picks.length===3) break;
+  }
+  if (picks.length<3) picks.push(...pending.filter(p=>!picks.includes(p)).slice(0,3-picks.length));
   const side = el('aside',{class:'cc-side'},el('section',{class:'cc-panel'},el('div',{class:'cc-between'},el('h2',{},'Ready for review'),link(href('review'),'View all →')),
-    pending.length ? el('div',{class:'cc-picks'},pending.sort((a,b)=>Number(Boolean(b.media.length))-Number(Boolean(a.media.length))).slice(0,3).map(p=>el('a',{href:href('post/'+p.id)},ctx.thumb(p),el('strong',{},titleOf(p))))) : quiet('All caught up.')),
+    picks.length ? el('div',{class:'cc-picks'},picks.map(p=>el('a',{href:href('post/'+p.id)},ctx.thumb(p),el('strong',{},titleOf(p))))) : quiet('All caught up.')),
     el('section',{class:'cc-panel'},el('h2',{},'Posting schedule'),profiles.map(p=>el('div',{class:'cc-schedule'},el('strong',{},'@'+p.handle),
-      p.weekly.length ? el('div',{class:'actions'},p.weekly.map(([d,t])=>el('span',{class:'cc-tag'},['','Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]+' '+t))) : quiet('Pick a date for each post.'))),
+      p.weekly.length ? el('div',{class:'actions'},p.weekly.map(([d,t])=>el('span',{class:'cc-tag'},['','Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]+' '+clockLabel(t)))) : quiet('Pick a date for each post.'))),
       owner && el('div',{class:'actions'},link('#settings/brands','Add brand'),link('#settings/profiles','Add account'))));
   return el('div',{},metrics,el('div',{class:'cc-overview'},upcoming,side));
 }
@@ -96,7 +100,7 @@ function review(ctx) {
       group.append(el('article',{class:'cc-panel','data-id':p.id},
         el('a',{class:'cc-tile',href:path},(style!=='feed'||p.media.length>0) && ctx.thumb(p),
           el('strong',{},'@'+profile.handle),el('span',{class:'cc-copy'},style==='feed'?p.caption:titleOf(p))),
-        quiet((p.slot_at||p.proposed_at?date(p.slot_at||p.proposed_at,brand.zone):'No time yet')+' · By hand'),
+        quiet((p.slot_at||p.proposed_at?dateLabel(p.slot_at||p.proposed_at,brand.zone):'No time yet')+' · By hand'),
         p.reason && el('div',{class:'cc-error'},p.reason),
         p.state==='scheduled' && p.slot_at<=ctx.now && el('div',{class:'cc-error'},'Missed'),
         postControls(ctx,p)));

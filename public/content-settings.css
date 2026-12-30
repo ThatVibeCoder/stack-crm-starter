@@ -15,6 +15,15 @@
 .cc-opening h3 { margin:0 0 8px; }
 .cc-opening summary { cursor:pointer; font-weight:600; }
 .cc-opening p { margin:12px 0; }
+.cc-time-select,.cc-time-panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); gap:16px; }
+.cc-time-select select { width:100%; max-width:none; }
+.cc-time-panels .cc-setting { border:0; border-radius:0; padding:12px 0; }
+.cc-time-panels .cc-setting:first-child { padding-top:0; }
+.cc-time-panels .cc-setting:last-child { padding-bottom:0; }
+.cc-time-panels .cc-setting:not(:first-child) { border-top:1px solid var(--line); }
+.cc-time-panels h3 { display:flex; align-items:center; min-height:40px; margin:0; }
+.cc-time-panels .cc-opening>h3 { margin-bottom:12px; }
+.cc-time-panels time { font-weight:550; }
 .cc-days { display:flex; flex-wrap:wrap; gap:6px; }
 .cc-days label { flex:1; min-width:48px; justify-items:center; border:1px solid var(--line); padding:8px; border-radius:8px; cursor:pointer; }
 .cc-days input,.cc-form input[type=checkbox] { min-height:20px; width:20px; height:20px; accent-color:var(--main); }

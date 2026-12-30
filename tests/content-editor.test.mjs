@@ -19,7 +19,7 @@ test('a staff draft survives Back and creates two separate review cards', {skip}
   assert.equal(await caption.inputValue(),'New boats in the window.');
   await p.getByRole('button',{name:'Send to Review'}).click();
   await p.locator('.cc-review article').nth(1).waitFor();
-  assert.equal(await p.getByText('Approve by hand').count(),0);
+  assert.equal(await p.getByText('Approve').count(),0);
   const rows=await api(owner,'GET','/content/posts?platform=x');
   assert.equal(rows.length,2);
   assert.equal(rows[0].batch,rows[1].batch);
