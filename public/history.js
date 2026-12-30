@@ -103,6 +103,7 @@ function row(item, short) {
 }
 
 export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
+  if (type === 'execution') return action + ' ' + name + (action === 'started' ? '' : ' · ' + after.result);
   if (type === 'content-post') {
     const subject = short ? 'this post' : name;
     if (action === 'recovered') return 'checked and reopened '+subject+' for hand posting only';
