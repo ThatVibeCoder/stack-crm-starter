@@ -178,7 +178,7 @@ export async function contentScreen(box,me,view) {
       tab==='calendar' ? calendar(ctx) :
       tab==='review' ? review(ctx) : overview(ctx);
     if(ctx.editing) ctx.dispose=()=>content.dispose();
-    keepFocus(box,()=>box.replaceChildren(header(ctx),content));
+    keepFocus(box,()=>box.replaceChildren(...(content.matches('.editor-page')?[]:[header(ctx)]),content));
     if (brand && (query.get('brand')!==brand.id || search!==query.toString())) {
       query.set('brand',brand.id);
       history.replaceState({...history.state},'', '#content/'+path+'?'+query);

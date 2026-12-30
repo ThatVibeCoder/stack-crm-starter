@@ -7,7 +7,7 @@
 1. Run `npm start` and sign in as the made-up owner. A new local copy starts with two brands, six networks and about a month of examples. Existing copies keep their own work.
 2. Open **Content → Instagram**. Choose a brand at the top. To add one, choose **Add brand**, confirm the time zone, then add an account. Saving a handle does not sign you in to a social network.
 3. In **Posting times**, choose the account, check days and add a time. The next three openings skip times already booked. You can also pick a date without setting weekly times.
-4. Choose **Create post**. Pick up to five accounts on that brand and network. Each gets a separate post. Add a caption, photos or a short MP4. Try **Preview** on a phone. Check the final crop, limits and sound on the network itself.
+4. Choose **Create post**. It fills the window: write on the left, see the post on the right, as a phone or a desktop shows it. Pick up to five accounts on that brand and network. Each gets a separate post. Add a caption, photos or a short MP4. The network's own settings fold open below, and the posting time is at the bottom. Check the final crop, limits and sound on the network itself.
 5. Save a draft or send it to **Review**. Staff can write and edit. Only an owner can reject, approve, move or mark a post as posted. Read the reason under **Rejected**, edit and send it back.
 6. Open the post. Check each photo or play the video. Choose **Approve**, check the handle, date and time zone, then approve. Drag on **Calendar** or use **Move**. To change the text, return the post to Review first.
 

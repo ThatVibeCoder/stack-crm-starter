@@ -4,6 +4,7 @@ import {
   addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, OPTION_NAMES as labels, instants, isOpening, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
 } from './content-rules.js'
 import { inspectMedia, preview } from './content-preview.js'
+import { icon } from './icons.js'
 
 const option = (value, label) => el('option', { value }, label)
 const label = (title, field, className) => el('label', { class: className }, el('span', {}, title), field)
@@ -35,7 +36,7 @@ function requestedTime(value) {
   return Number.isFinite(+parsed) && parsed.toISOString() === canonical ? canonical : ''
 }
 
-function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
+function schedule(profile, zone, { now, busy, prior, day: date, at, refresh, changed }) {
   const validDay = (() => {
     try { return addDays(date, 0) } catch { return '' }
   })()
@@ -67,6 +68,10 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
   let candidates = []
 
   function render() {
+    show()
+    changed()
+  }
+  function show() {
     dateFields.hidden = mode.value !== 'custom'
     offsetField.hidden = true
     status.textContent = ''
@@ -119,10 +124,15 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
   mode.addEventListener('change', update)
   day.addEventListener('input', render)
   clock.addEventListener('input', render)
+  offset.addEventListener('change', changed)
   update()
   if (candidates.includes(initial)) offset.value = initial
+  const chosen = () => mode.value === 'weekly' ? opening : mode.value === 'custom' && day.value && clock.value
+    ? candidates.length === 1 ? candidates[0] : candidates.includes(offset.value) && offset.value : ''
   return {
     node,
+    // What the button at the bottom says.
+    summary: () => mode.value === 'none' ? 'Choose a time' : chosen() ? dateLabel(chosen(), zone, true) : 'Pick a day and time',
     value() {
       if (mode.value === 'none') return null
       const weekly = mode.value === 'weekly'
@@ -164,7 +174,8 @@ function platformFields(rules, platform, previous, updatePreview) {
     rows.unshift(label('Video title', title))
   }
   return {
-    node: rows.length > 0 && el('fieldset', { class: 'editor-options' }, el('legend', {}, `${rules.name} settings`), rows),
+    rows,
+    left: () => [...fields.values()].filter(control => !control.value.trim()).length,
     values() {
       const options = {}
       for (const [key, control] of fields) {
@@ -215,15 +226,7 @@ export function editor(ctx, prior = null) {
   let savedPreview
   const unavailable = !brand || !profileList.length || (prior && !byId.has(picked))
   if (unavailable) {
-    const switcher = el('div',{class:'editor-switch'})
-  for (const view of ['Write','Preview']) {
-    const tab = action(view,()=>{
-      form.classList.toggle('view-preview',view==='Preview')
-      for (const b of switcher.children) b.setAttribute('aria-pressed', String(b===tab))
-    },{'aria-pressed':String(view==='Write')})
-    switcher.append(tab)
-  }
-  form.append(switcher,el('h2', {}, prior ? 'Account unavailable' : `Create ${rules.name} post`),
+    form.append(el('h2', {}, prior ? 'Account unavailable' : `Create ${rules.name} post`),
       el('p', {}, owner ? 'Add or restore a brand and account first.' : 'Ask an owner to set up an account for this brand.'),
       owner && el('a', { href: brand ? '#settings/profiles' : '#settings/brands' }, brand ? 'Connected accounts' : 'Workspace and brands'),
     )
@@ -280,12 +283,34 @@ export function editor(ctx, prior = null) {
   )
   const accountHint = el('p', { class: 'quiet' })
   const timeGroup = el('div', { class: 'editor-times' })
-  const caption = el('textarea', { rows: 7, value: prior?.caption ?? '', 'aria-describedby': 'editor-caption-count' })
+  const caption = el('textarea', { placeholder: 'What’s this post about?', rows: 7, value: prior?.caption ?? '', 'aria-describedby': 'editor-caption-count' })
   const counter = el('p', { class: 'editor-count quiet', id: 'editor-caption-count' })
   const previewAccount = el('select', { onchange: showPreview })
   const previewLabel = label('Preview as', previewAccount)
   const previewArea = el('div', { class: 'editor-preview-area' })
   const extras = platformFields(rules, platform, optionsBefore, showPreview)
+  const optionsLeft = el('span', { class: 'editor-left' })
+  const optionsBox = extras.rows.length > 0 && el('details', { class: 'editor-fold', onchange: countOptions, oninput: countOptions },
+    el('summary', {}, el('span', {}, `${rules.name} settings`), optionsLeft), el('div', { class: 'editor-options' }, extras.rows))
+  function countOptions() {
+    const left = extras.left()
+    optionsLeft.textContent = left ? `${left} to choose` : 'All set'
+    optionsLeft.classList.toggle('done', !left)
+  }
+  const whenText = el('span', {})
+  const whenBox = el('details', { class: 'editor-when' }, el('summary', {}, icon('month'), whenText),
+    el('fieldset', { class: 'editor-posting-time' }, el('legend', {}, 'Posting time'), el('p', { class: 'quiet' }, zoneLabel(zone)), timeGroup))
+  function countTimes() {
+    const all = [...active].map(id => timelines.get(id)?.summary()).filter(Boolean)
+    whenText.textContent = all.length > 1 && new Set(all).size > 1 ? `${all.length} times` : all[0] ?? 'Choose a time'
+  }
+  const inside = event => event.target instanceof Node && whenBox.contains(event.target)
+  form.addEventListener('pointerdown', event => { if (!inside(event)) whenBox.open = false })
+  whenBox.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !whenBox.open) return
+    whenBox.open = false
+    whenBox.firstChild.focus()
+  })
   const existingRows = () => [...attachments, ...(cover ? [cover] : [])].map(row => ({
     ...row, ...(row.url ? { url: row.url } : {}),
   }))
@@ -306,9 +331,19 @@ export function editor(ctx, prior = null) {
     return existingRows().filter(row => row.mime).map(row => ({ ...row, id: row.uploaded ?? row.id }))
   }
 
+  let device = 'phone'
+  const devices = el('div', { class: 'editor-devices', role: 'group', 'aria-label': 'Preview size' }, ['phone', 'desktop'].map(name => {
+    const pick = action(icon(name), () => {
+      device = name
+      for (const other of devices.children) other.setAttribute('aria-pressed', String(other === pick))
+      currentPreview?.setDevice?.(name)
+    }, { 'aria-label': name === 'phone' ? 'Phone' : 'Desktop', title: name === 'phone' ? 'Phone' : 'Desktop', 'aria-pressed': String(name === device) })
+    return pick
+  }))
   function showPreview() {
     currentPreview?.dispose()
     currentPreview = preview(platform, byId.get(previewAccount.value), input(), rowsForCurrentInput())
+    currentPreview.setDevice?.(device)
     previewArea.replaceChildren(currentPreview)
   }
 
@@ -345,14 +380,15 @@ export function editor(ctx, prior = null) {
     previewLabel.hidden = selected.length <= 1
     accountHint.textContent = prior ? '' : selected.length > 1
       ? `This creates ${selected.length} separate posts, one for each account.`
-      : 'Choose up to five. Each account gets its own post.'
+      : profiles.length > 1 ? 'Choose up to five. Each account gets its own post.' : ''
     timeGroup.replaceChildren(...selected.map(profile => {
       if (!timelines.has(profile.id)) timelines.set(profile.id, schedule(profile, zone, {
         now: serverNow, busy: heldFor(profile.id), prior,
-        day: query.get('day'), at: profile.id === picked ? query.get('at') : null, refresh: freshTimes,
+        day: query.get('day'), at: profile.id === picked ? query.get('at') : null, refresh: freshTimes, changed: countTimes,
       }))
       return timelines.get(profile.id).node
     }))
+    countTimes()
     showPreview()
   }
 
@@ -362,7 +398,7 @@ export function editor(ctx, prior = null) {
     accept: [rules.photos && 'image/jpeg', rules.png && 'image/png', 'video/mp4'].filter(Boolean).join(','),
     disabled: !storage,
   })
-  const fileArea = dropArea(filePick, rules.photos ? 'Drop photos or a video here, or choose files' : 'Drop a video here, or choose a file')
+  const fileArea = dropArea(filePick, rules.photos ? 'Add photos or video' : 'Add a video')
   const coverPick = el('input', { type: 'file', accept: 'image/jpeg', disabled: !storage })
   const coverArea = dropArea(coverPick, platform === 'youtube' ? 'Drop or choose a JPEG thumbnail (optional)' : 'Drop or choose a JPEG cover (optional)')
   const coverChoice = el('select')
@@ -400,15 +436,15 @@ export function editor(ctx, prior = null) {
   function showMedia() {
     fileList.replaceChildren(...attachments.map((row, index) => el('li', {},
       thumbnail(row),
-      el('span', { class: 'editor-file-name' }, row.name),
+      attachments.length > 1 && el('span', { class: 'editor-file-name' }, `${index + 1} of ${attachments.length}`),
       el('div', { class: 'editor-file-actions' },
-        action('Earlier', () => reorder(index, -1), {
-          disabled: index === 0, 'data-id': row.id, 'data-choice': 'earlier', 'aria-label': `Move attachment ${index + 1} earlier`,
+        attachments.length > 1 && action(icon('earlier'), () => reorder(index, -1), {
+          disabled: index === 0, title: 'Move earlier', 'data-id': row.id, 'data-choice': 'earlier', 'aria-label': `Move attachment ${index + 1} earlier`,
         }),
-        action('Later', () => reorder(index, 1), {
-          disabled: index === attachments.length - 1, 'data-id': row.id, 'data-choice': 'later', 'aria-label': `Move attachment ${index + 1} later`,
+        attachments.length > 1 && action(icon('later'), () => reorder(index, 1), {
+          title: 'Move later', disabled: index === attachments.length - 1, 'data-id': row.id, 'data-choice': 'later', 'aria-label': `Move attachment ${index + 1} later`,
         }),
-        action('Remove', () => {
+        action(icon('close'), () => {
           revoke(row)
           attachments = attachments.filter(item => item !== row)
           if (coverPhoto === row.id) coverPhoto = ''
@@ -421,9 +457,10 @@ export function editor(ctx, prior = null) {
           const remaining = attachments[Math.min(index, attachments.length - 1)]
           if (remaining) findButton(remaining.id, 'remove')?.focus()
           else filePick.focus()
-        }, { 'data-id': row.id, 'data-choice': 'remove', 'aria-label': `Remove attachment ${index + 1}` }),
+        }, { title: 'Remove', 'data-id': row.id, 'data-choice': 'remove', 'aria-label': `Remove attachment ${index + 1}` }),
       ),
     )))
+    fileArea.hidden = attachments[0]?.mime === 'video/mp4' || (rules.photos > 0 && attachments.length >= rules.photos)
     coverOptions.replaceChildren()
     if (attachments[0]?.mime === 'video/mp4') {
       if (rules.cover === 'jpeg') coverOptions.append(
@@ -497,23 +534,36 @@ export function editor(ctx, prior = null) {
 
   const draft = el('button', { type: 'submit', value: 'draft' }, 'Save draft')
   const send = el('button', { type: 'submit', value: 'review', class: 'main' }, 'Send to Review')
-  const details = el('fieldset', { class: 'editor-fields' },
-    prior ? el('p', {}, el('strong', {}, brand.name)) : label('Brand', brandChoice),
-    accounts, accountHint, label(platform === 'youtube' ? 'Description' : 'Caption', caption), counter, extras.node,
+  const write = el('div', { class: 'editor-write' },
+    label(platform === 'youtube' ? 'Description' : 'Caption', caption, 'editor-caption'),
     el('fieldset', { class: 'editor-media-options' }, el('legend', {}, rules.photos ? 'Photos or video' : 'Video'),
-      storage ? fileArea : el('p', { class: 'quiet' }, 'File storage is unavailable on this copy.'),
-      storage && el('p', { class: 'quiet' }, rules.photos
-        ? `Up to ${rules.photos} ${rules.png ? 'JPEG or PNG' : 'JPEG'} photos (5 MB each), or one MP4 (50 MB, 3–60 seconds).`
-        : 'One MP4 up to 50 MB, 3–60 seconds.'),
-      fileList, coverOptions,
-    ),
-    el('fieldset', { class: 'editor-posting-time' }, el('legend', {}, 'Posting time'),
-      el('p', { class: 'quiet' }, zoneLabel(zone)), timeGroup),
+      storage ? el('div', { class: 'editor-strip' }, fileList, fileArea) : el('p', { class: 'quiet' }, 'File storage is unavailable on this copy.'),
+      coverOptions),
+    el('div', { class: 'editor-tools' },
+      storage && action(icon('content'), () => filePick.click(), { 'aria-label': rules.photos ? 'Choose photos or a video' : 'Choose a video', title: rules.photos ? 'Add photos or a video' : 'Add a video' }),
+      storage && el('span', { class: 'quiet' }, rules.photos
+        ? `Up to ${rules.photos} ${rules.png ? 'JPEG or PNG' : 'JPEG'} photos (5 MB each), or one MP4 (50 MB, 3–60 seconds)`
+        : 'One MP4 up to 50 MB, 3–60 seconds'), counter))
+  // A file can land anywhere in the writing box, not only on its own square.
+  write.ondragover = event => { if (event.dataTransfer?.types.includes('Files') && storage) { event.preventDefault(); write.classList.add('ready') } }
+  write.ondragleave = event => { if (!write.contains(event.relatedTarget)) write.classList.remove('ready') }
+  write.ondrop = event => {
+    write.classList.remove('ready')
+    if (event.defaultPrevented || !event.dataTransfer?.files.length) return
+    event.preventDefault()
+    if (filePick.matches(':disabled')) return
+    filePick.files = event.dataTransfer.files
+    filePick.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  const details = el('fieldset', { class: 'editor-fields' },
+    el('div', { class: 'editor-who' }, !prior && brands.filter(row => !row.archived).length > 1 && label('Brand', brandChoice, 'editor-brand'), accounts), accountHint,
+    write, optionsBox,
   )
+  const timing = el('fieldset', { class: 'editor-timing' }, whenBox)
 
   function busy(value) {
     updating = value
-    details.disabled = value || Boolean(recoveryPayload || savedCards)
+    details.disabled = timing.disabled = value || Boolean(recoveryPayload || savedCards)
     draft.disabled = value || Boolean(recoveryPayload || savedCards)
     send.disabled = value
     send.textContent = savedCards ? 'Open saved posts' : recoveryPayload ? 'Retry earlier save' : 'Send to Review'
@@ -630,6 +680,9 @@ export function editor(ctx, prior = null) {
       if (disposed || signal.aborted) return
       note()
       error(err.message)
+      // Open the part the message is about.
+      if (!sent && /day and time|offset|local time|future time|time is taken/.test(err.message)) whenBox.open = true
+      else if (!sent && optionsBox && extras.left()) optionsBox.open = true
       const uncertain = !err.status || err.status >= 500 || err.status === 200
       if (!prior && sent && uncertain) {
         recoveryPayload = payload
@@ -653,11 +706,19 @@ export function editor(ctx, prior = null) {
     },{'aria-pressed':String(view==='Write')})
     switcher.append(tab)
   }
-  form.append(switcher,el('h2', {}, prior ? `Edit ${rules.name} post` : `Create ${rules.name} post`),
-    el('div', { class: 'editor-layout' }, details,
-      el('aside', { class: 'editor-preview' }, el('h2', {}, 'Preview'), previewLabel, previewArea)),
-    warnings, outcome, savedArea, el('div', { class: 'editor-submit' }, draft, send),
+  const away = prior ? path(prior) : href(query.has('day') || query.has('at') ? 'calendar' : '')
+  form.classList.add('editor-page')
+  form.setAttribute('aria-label', prior ? `Edit ${rules.name} post` : `Create ${rules.name} post`)
+  form.append(
+    el('header', { class: 'editor-top' }, el('h1', {}, prior ? 'Edit post' : 'Create post'),
+      el('span', { class: 'editor-pill' }, icon(platform), `${rules.name} · ${brand.name}`), switcher,
+      el('a', { class: 'editor-close', href: away }, icon('close'), 'Close')),
+    el('div', { class: 'editor-layout' }, el('div', { class: 'editor-main' }, warnings, outcome, details, savedArea),
+      el('aside', { class: 'editor-preview', 'aria-label': 'Preview' }, el('div', { class: 'editor-preview-top' }, el('h2', {}, 'Preview'), previewLabel, devices), previewArea,
+        el('p', { class: 'quiet' }, `Close to how ${rules.name} shows it. Lines can wrap a little differently on each device.`))),
+    el('footer', { class: 'editor-submit' }, el('a', { class: 'editor-cancel', href: away }, 'Cancel'), timing, draft, send),
   )
+  countOptions()
   count()
   showMedia()
   showAccounts()
