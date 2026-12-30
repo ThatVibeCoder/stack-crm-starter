@@ -1,3 +1,4 @@
+import { deliveryLabel } from './content-service.js';
 import { addDays, clockLabel, instants, isOpening, local, openings, zoneLabel } from './content-rules.js';
 import { button, el, toast } from './ui.js';
 
@@ -86,7 +87,7 @@ export function calendar(ctx) {
   let dragging;
   let saving = false;
   let target;
-  const canMove = (post) => ctx.owner && post.state === 'scheduled' && post.slot_at && profileMap.has(post.profile_id);
+  const canMove = (post) => !post.delivery && !post.restored && ctx.owner && post.state === 'scheduled' && post.slot_at && profileMap.has(post.profile_id);
   const when = (utc, source, profile) => ({ ...local(utc, zone), utc, source, ruleVersion: profile.rule_version });
   function clearDrag() {
     dragging = null;
@@ -156,8 +157,8 @@ export function calendar(ctx) {
   function postItem(post, utc) {
     const profile = profileMap.get(post.profile_id);
     const movable = canMove(post);
-    const state = post.state === 'scheduled' && post.slot_at <= now ? 'Missed' :
-      { scheduled: 'By hand', review: 'In review', rejected: 'Rejected', draft: 'Draft', posted: 'Posted' }[post.state];
+    const state = deliveryLabel(post,now) || (post.state === 'scheduled' && post.slot_at <= now ? 'Missed' :
+      { scheduled: 'By hand', review: 'In review', rejected: 'Rejected', draft: 'Draft', posted: 'Posted' }[post.state]);
     return el('div', {
       class: 'cc-calendar-post', 'data-id': post.id, draggable: Boolean(movable),
       ondragstart: (event) => {

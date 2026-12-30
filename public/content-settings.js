@@ -1,3 +1,4 @@
+import { servicePanel } from './content-service.js';
 import { button, closeDialog, el, handsOff, keepFocus, openDialog, toast } from './ui.js';
 import { getFresh, patch, post } from './server.js';
 import { PLATFORMS, dateLabel, zoneLabel, clockLabel, local, openings, validateZone } from './content-rules.js';
@@ -25,8 +26,11 @@ export function contentForm(title, fields, save, done, submit = 'Save') {
       dirty = false;
       closeDialog();
       await done(result);
-    } catch (err) { error.textContent = err.message; }
-    finally { action.disabled = false; }
+    } catch (err) {
+      error.textContent = err.message;
+      if (err.checkOnly) { action.dataset.locked='yes'; dirty=false; }
+    }
+    finally { if (!action.dataset.locked) action.disabled = false; }
   } }, fields, error, action);
   form.dataset.here = location.hash;
   openDialog(title, form, () => dirty);
@@ -34,10 +38,9 @@ export function contentForm(title, fields, save, done, submit = 'Save') {
 
 export async function contentSettings(panel, key, back) {
   if (key === 'automations') {
-    panel.append(el('div', {class:'cc-setting'}, icon('clock'), el('div',{}, el('strong',{},'Automatic posting is off'),
-      el('p',{},'Approval adds a post to the calendar. You publish it yourself.'), next('connections','Check connections'))),
-    el('a',{href:'#agents/_automations'},'View team automations'));
-    return;
+    const service=el('div',{class:'cc-settings'});
+    panel.append(service,el('a',{href:'#agents/_automations'},'View team automations'));
+    return servicePanel(service,true);
   }
   const box = el('div',{class:'cc-settings'});
   panel.append(box);
@@ -46,7 +49,7 @@ export async function contentSettings(panel, key, back) {
   let mine = 0;
   async function refresh() {
     const request = ++mine;
-    const [{ brands, profiles, now }, busy] = await getFresh('/content/setup','/content/busy');
+    const [{ brands, profiles, now, automation }, busy] = await getFresh('/content/setup','/content/busy');
     await handsOff();
     if (request !== mine || !panel.isConnected || document.querySelector('dialog[open] .cc-form')) return;
     const active = brands.filter(b => !b.archived);
@@ -106,9 +109,9 @@ export async function contentSettings(panel, key, back) {
       const pick = el('select',{onchange:()=>{remember({brand:pick.value,profile:null});refresh();}},active.map(b=>option(b.id,b.name,b.id===brand.id)));
       nodes.push(label('Brand',pick));
       if (key==='profiles') {
-        nodes.push(el('div',{class:'actions'},button('Add account',()=>editProfile(),'main'),live.length>0 && next('times','Next, set posting times →')));
+        nodes.push(el('div',{class:'actions'},button('Add account',()=>editProfile(),'main'),live.length>0 && next('times','Next, set posting times →'),next('connections','Posting service')));
         for(const p of accounts) nodes.push(row(el('span',{class:'actions'},icon(p.platform),PLATFORMS[p.platform].name+' · @'+p.handle),
-          p.display_name+(p.archived?' · Archived':' · By hand'),!p.archived && el('a',{href:'#settings/times',onclick:()=>remember({profile:p.id})},'Set times'),
+          p.display_name+(p.archived?' · Archived':automation.enabled && automation.linked.includes(p.id)?' · Automatic available':' · By hand'),!p.archived && el('a',{href:'#settings/times',onclick:()=>remember({profile:p.id})},'Set times'),
           button('Edit',()=>editProfile(p)),archive('profiles',p)));
       } else if (!selected) nodes.push(next('profiles','Add an account →'));
       else {

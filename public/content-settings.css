@@ -35,3 +35,10 @@
   .cc-settings a { display:inline-flex; align-items:center; }
   .cc-setting { padding:14px; }
 }
+.cc-service { min-width:0; line-height:1.5; }
+.cc-service .cc-between,.cc-service-link { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.cc-service h3 { margin:0; }
+.cc-service .actions,.cc-service-link,.cc-service [role=status]:not(:empty) { margin-top:12px; }
+.cc-service-link { padding-top:12px; border-top:1px solid var(--line); }
+.cc-service-link strong { min-width:0; }
+.cc-service [role=status] { overflow-wrap:anywhere; }

@@ -185,10 +185,11 @@ const fieldsOnly = (value, fields) => value && typeof value === 'object' && !Arr
   && Object.keys(value).every(key => fields.includes(key));
 
 async function contentSetup() {
-  const { brands, profiles, files, storage } = await localContent('GET', 'setup');
+  const { brands, profiles, files, storage, automation } = await localContent('GET', 'setup');
   const active = profiles.filter(profile => !profile.archived && uuid(profile.id) && Object.hasOwn(PLATFORMS, profile.platform)
     && brands.some(brand => brand.id === profile.brand_id && uuid(brand.id) && !brand.archived));
-  const lines = [pretend, 'Posting by hand. An owner checks each post in Review.',
+  const lines = [pretend, automation?.enabled ? 'Automatic posting is simulated for linked accounts.' : 'Posting by hand. An owner checks each post in Review.',
+    'Setup: Settings → Connections and docs/content.md. Only the owner connects and approves.',
     storage ? 'Local file storage is ready.' : 'File storage is unavailable. Text posts still work.'];
   if (!active.length) return lines.concat('Ask the owner to add a brand and an account in Settings, then try this command again.').join('\n');
   lines.push('Accounts (names come from the app):');
