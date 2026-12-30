@@ -409,7 +409,7 @@ test('empty, single and twelve-team layouts fit on desktop and phone, including 
   for (const [width, count] of [[1440, 3], [1900, 5], [2560, 7], [390, 1]]) {
     await page.setViewportSize({ width, height: 900 });
     assert.equal(await columns(), count);
-    assert.ok((await cards.first().boundingBox()).x <= 280);
+    assert.ok((await cards.first().boundingBox()).x <= 292);
     const tall = cards.nth(1);
     const box = await tall.boundingBox();
     assert.ok(Math.abs(box.width - box.height) < 1, 'square at ' + width);
@@ -620,7 +620,7 @@ test('a command copies without navigation, teams have their own pages and the ma
   const map = page.locator('.flow-map');
   await page.locator('.flow-box').first().waitFor();
   const frame = await page.locator('.flow-canvas').boundingBox();
-  assert.equal(frame.x, 250);
+  assert.equal(frame.x, 264); // beside the menu
   assert.equal(frame.y + frame.height, 950);
   const box = await map.boundingBox();
   const initial = await place(page);
@@ -650,4 +650,32 @@ test('Fit keeps wrapped workflows and their arrows clear of both controls', { sk
     });
     assert.ok(clear, 'clear at ' + width);
   }
+});
+
+test('the picture is dragged from the empty space at the top too, and a plain scroll zooms', { skip }, async () => {
+  const page = await open('owner', 'agents');
+  await page.locator('.team-link').first().click();
+  await page.locator('.flow-box').first().waitFor();
+  const from = await place(page);
+  const tabs = await page.locator('.team-tabs').boundingBox();
+  for (const [x, y] of [[tabs.x + tabs.width - 200, tabs.y + 10], [700, 14]]) { // beside the tabs, and in the strip above
+    const was = await place(page);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 60, y + 40, { steps: 4 });
+    await page.mouse.up();
+    const now = await place(page);
+    assert.deepEqual([now.x - was.x, now.y - was.y], [-60, 40]);
+  }
+  assert.equal(await page.evaluate(() => String(getSelection())), '', 'no words get highlighted');
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, 120);
+  await page.waitForTimeout(100);
+  assert.ok((await place(page)).zoom < from.zoom);
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(100);
+  assert.ok(Math.abs((await place(page)).zoom - from.zoom) < 0.01);
+  await page.getByRole('tab', { name: 'Files' }).click(); // the buttons up there still work
+  await page.locator('.flow').waitFor({ state: 'hidden' });
+  assert.deepEqual(page.errors, []);
 });

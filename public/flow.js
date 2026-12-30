@@ -1,5 +1,5 @@
 // Draws how a team works: a column for each phase, its steps as cards inside, and arrows between them.
-// Drag to move it, zoom with the buttons, two fingers, or + and -, and press a step to read it.
+// Drag to move it, scroll to zoom, or use the buttons, two fingers, or + and -, and press a step to read it.
 import { el } from './ui.js';
 import { icon, icons } from './icons.js';
 
@@ -135,6 +135,11 @@ export function flowPicture(flow, name) {
     const zoom = between(0.2, view.zoom * times, 2);
     move(x - ((x - view.x) * zoom) / view.zoom, y - ((y - view.y) * zoom) / view.zoom, zoom);
   }
+  // How much of the top is behind the team's name and tabs. The picture can be dragged there, but never starts there.
+  const headOf = () => {
+    const intro = canvas.closest('.agents')?.querySelector('.team-intro');
+    return intro ? Math.max(0, intro.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top) : 0;
+  };
   // `all` shows the whole picture. Without it, a tall one starts at the top at a size you can read.
   function fit(all) {
     // Fit either above the controls or between them, whichever keeps the steps larger.
@@ -143,26 +148,28 @@ export function flowPicture(flow, name) {
     const mini = map.getBoundingClientRect();
     const left = tools.right - frame.left;
     const right = mini.width ? mini.left - frame.left : frame.width;
-    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top;
+    const head = headOf();
+    canvas.style.setProperty('--head', `${head}px`);
+    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top - head;
     const scale = (w, h) => Math.min(1.15, w / size.wide, h / size.high);
-    const betweenTools = scale(right - left, frame.height);
+    const betweenTools = scale(right - left, frame.height - head);
     const aboveTools = scale(frame.width, above);
     const whole = Math.max(aboveTools, betweenTools);
     const zoom = all ? whole : Math.max(0.95, whole);
     const inset = betweenTools > aboveTools;
     const middle = inset ? (left + right) / 2 : frame.width / 2;
-    const height = inset ? frame.height : above;
+    const height = inset ? frame.height - head : above;
     const x = Math.max(zoom > whole ? left : 0, middle - size.wide * zoom / 2);
-    move(x - size.left * zoom, Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
+    move(x - size.left * zoom, head + Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
   }
   // Moves the picture just enough to see this step, and not behind the panel.
   function bring(id) {
     const part = parts.get(id);
     let [right, bottom] = [canvas.clientWidth - 16, canvas.clientHeight - 16];
     if (!panel.hidden) { if (panel.offsetWidth > canvas.clientWidth * 0.7) bottom = panel.offsetTop - 12; else right = panel.offsetLeft - 12; }
-    const nudge = (from, to, end) => (from < 16 ? 16 - from : Math.min(0, Math.max(end - to, 16 - from)));
+    const nudge = (from, to, end, start = 16) => (from < start ? start - from : Math.min(0, Math.max(end - to, start - from)));
     move(view.x + nudge(view.x + part.left * view.zoom, view.x + part.right * view.zoom, right),
-      view.y + nudge(view.y + part.top * view.zoom, view.y + Math.min(part.bottom, part.top + STEP) * view.zoom, bottom));
+      view.y + nudge(view.y + part.top * view.zoom, view.y + Math.min(part.bottom, part.top + STEP) * view.zoom, bottom, headOf() + 16));
   }
 
   function pick(id) {
@@ -284,19 +291,14 @@ export function flowPicture(flow, name) {
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('click', (event) => { if (dragged) { event.preventDefault(); event.stopPropagation(); } }, true);
-  // Scroll a large diagram within the workspace. Pinching a trackpad, or Ctrl or Cmd and the wheel, zooms.
+  // Scrolling zooms toward the mouse, and so does a pinch. Scrolling sideways, or with Shift, moves it.
   canvas.addEventListener('wheel', (event) => {
     if (panel.contains(event.target)) return;
-    if (!event.ctrlKey && !event.metaKey) {
-      if (size.high * view.zoom > canvas.clientHeight || size.wide * view.zoom > canvas.clientWidth) {
-        event.preventDefault();
-        move(view.x - event.deltaX, view.y - event.deltaY);
-      }
-      return;
-    }
     event.preventDefault();
+    const pinch = event.ctrlKey || event.metaKey;
+    if (!pinch && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) { move(view.x - (event.deltaX || event.deltaY), view.y); return; }
     const box = canvas.getBoundingClientRect();
-    zoomBy(Math.exp(-between(-50, event.deltaY, 50) / 200), event.clientX - box.left, event.clientY - box.top);
+    zoomBy(Math.exp(-between(-50, event.deltaY, 50) / (pinch ? 200 : 400)), event.clientX - box.left, event.clientY - box.top);
   }, { passive: false });
   canvas.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;

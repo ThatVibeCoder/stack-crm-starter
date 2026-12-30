@@ -194,14 +194,15 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   side.addEventListener('focusout', done);
   choices.addEventListener('toggle', (event) => { if (event.newState === 'closed') done(); });
 
+  const set = (node) => { node.classList.add('set'); return node; };
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account.name}. ${copy}` : me.account.name }, letter(me.account.name)),
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('dashboard'), group('leads'), group('clients'), group('month'), group('todo'), group('meetings'), contentGroup(), group('agents'),
-      el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
+    el('nav', { 'aria-label': 'Main' }, group('dashboard'), set(group('leads')), group('clients'), group('month'), group('todo'), group('meetings'), set(contentGroup()), group('agents'),
+      el('div', { class: 'group last' }, ['history', 'team', 'trash', 'settings'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;

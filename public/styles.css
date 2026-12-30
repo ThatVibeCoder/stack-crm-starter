@@ -51,10 +51,10 @@ select { appearance: none; padding-right: 32px; text-overflow: ellipsis; backgro
 
 /* The menu. Its colors are all here, so they can change in one place. */
 body {
-  --side: #fbfbfc; --side-ink: #45474e; --side-quiet: #6a6c74; --side-line: #e9e9ec; --side-box: #f0f0f2; --side-here: #ebebee;
-  --side-width: 250px; --strip: 64px; padding-left: var(--side-width);
+  --side: #fff; --side-ink: #45474e; --side-quiet: #6a6c74; --side-line: #e9e9ec; --side-box: #f4f4f6; --side-here: #ebebee; --side-rim: #ececef; --side-on: var(--ink);
+  --side-width: 252px; --strip: 64px; --off: 12px; padding-left: calc(var(--side-width) + var(--off));
 }
-:root[data-look=dark] body { --side: #17181b; --side-ink: #c4c6cd; --side-quiet: #9a9ca5; --side-line: #2b2d32; --side-box: #222428; --side-here: #2d2f34; }
+:root[data-look=dark] body { --side: #151619; --side-ink: #c4c6cd; --side-quiet: #9a9ca5; --side-line: #2b2d32; --side-box: #222428; --side-here: #2d2f34; --side-rim: #35373d; --side-on: var(--main); }
 body:not(.ready) { padding-left: 0; }
 body:not(.ready) :is(#side, #show-menu, #top, #bar) { display: none; }
 .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -64,19 +64,23 @@ body:not(.ready) :is(#side, #show-menu, #top, #bar) { display: none; }
 .names > span { font-size: 13px; color: var(--side-quiet); }
 .names > .copy { color: var(--warn); }
 .letter { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; font-weight: 650; background: var(--button); color: var(--on-button); }
-#side { position: fixed; inset: 0 auto 0 0; z-index: 8; width: var(--side-width); display: flex; flex-direction: column; padding: 16px 12px 14px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; background: var(--side); color: var(--ink); box-shadow: inset -1px 0 0 var(--side-line); white-space: nowrap; }
+#side { position: fixed; inset: 0 auto 0 0; z-index: 8; width: var(--side-width); display: flex; flex-direction: column; padding: 12px 8px 10px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; background: var(--side); color: var(--ink); white-space: nowrap; }
 #side :focus-visible { outline-offset: -2px; }
 #side button { border-color: transparent; }
 .brand, .person { display: flex; align-items: center; gap: 10px; padding: 0 0 0 4px; }
-.brand { height: 40px; flex: none; margin-top: -4px; }
+.brand { height: 40px; flex: none; }
+.brand .letter { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
 .fold, .out { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; flex: none; border-radius: 8px; background: none; color: var(--side-quiet); }
 .fold:hover, .out:hover { background: var(--side-box); color: var(--ink); }
-.quick { display: flex; gap: 8px; margin: 14px 0 16px; }
-#side .find { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0 9px; overflow: hidden; border-color: var(--side-line); background: var(--card); color: var(--side-quiet); }
+.quick { display: flex; gap: 8px; margin: 12px 0 8px; }
+/* A short line between one set of places and the next. */
+:is(.quick, .group.set, .person) { position: relative; padding-top: 13px; }
+:is(.quick, .group.set, .person)::before { content: ""; position: absolute; top: 0; left: 10px; right: 10px; height: 1px; background: var(--side-line); }
+#side .find { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 40px; padding: 0 13px; overflow: hidden; border-radius: 14px; background: var(--side-box); color: var(--side-quiet); }
 #side .find:hover { color: var(--ink); }
 .find span { flex: 1; text-align: left; }
 kbd { font: 12px system-ui, sans-serif; padding: 0 6px; border: 1px solid var(--side-line); border-radius: 5px; }
-.add { display: grid; place-items: center; width: 38px; padding: 0; flex: none; background: var(--button); color: var(--on-button); }
+.add { display: grid; place-items: center; width: 40px; padding: 0; border-radius: 14px; flex: none; background: var(--button); color: var(--on-button); }
 .add:hover { background: var(--button-dark); }
 .choices { position: fixed; inset: auto; margin: 0; padding: 6px; min-width: 150px; border: 1px solid var(--rim); border-radius: var(--round); background: var(--card); color: var(--ink); box-shadow: 0 12px 32px rgb(20 20 25 / .28); }
 .choices button { display: block; width: 100%; text-align: left; }
@@ -90,20 +94,27 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 /* A small mark that there's more under this one. The whole row opens it. */
 .place[aria-expanded]::after { content: ""; width: 6px; height: 6px; margin: 0 4px 0 auto; border: solid var(--side-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .2s ease; }
 .place[aria-expanded=true]::after { transform: translateY(-2px) rotate(45deg); }
-.group.last { margin-top: auto; padding-bottom: 10px; gap: 4px; }
-nav a { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; overflow: hidden; border-radius: 8px; color: var(--side-ink); font-weight: 500; text-decoration: none; }
+.group.set { margin-top: 8px; }
+.group.last { margin-top: auto; padding-bottom: 8px; gap: 4px; }
+nav a { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 13px; overflow: hidden; border-radius: 14px; color: var(--side-ink); font-weight: 500; text-decoration: none; }
 nav a .icon, #side .cc-disclosure > .icon { color: var(--dim); }
+nav .place .icon { width: 22px; height: 22px; }
 nav a:is([aria-current], :hover) .icon, #side .cc-disclosure:is(.here, :hover) > .icon { color: var(--ink); }
 nav a:hover { background: var(--side-box); color: var(--ink); }
 nav a[aria-current=page] { background: var(--side-here); color: var(--ink); }
 nav a[aria-current=true] { color: var(--ink); }
-nav a.short { min-height: 32px; padding-left: 12px; font-size: 14px; font-weight: 400; }
+nav .place:is([aria-current], .here) .icon { color: var(--side-on) !important; }
+/* In the dark the same drawings are outlines, and the place you're on sits in a full pill. */
+:root[data-look=dark] #side .icon .solid { fill: none; stroke-width: 1.7; }
+:root[data-look=dark] #side .icon .cut { stroke: currentColor; }
+:root[data-look=dark] #side :is(nav .place, .find, .add, .you) { border-radius: 999px; }
+nav a.short { min-height: 32px; padding-left: 12px; border-radius: 10px; font-size: 14px; font-weight: 400; }
 /* A thin line ties the links to the place above them. */
-.shortcuts > div { margin-left: 19px; padding-left: 10px; border-left: 1px solid var(--side-line); }
-.person { padding-top: 12px; border-top: 1px solid var(--side-line); }
-.you { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 5px 4px; margin-left: -4px; border-radius: 8px; color: inherit; text-decoration: none; }
+.shortcuts > div { margin-left: 23px; padding-left: 10px; border-left: 1px solid var(--side-line); }
+
+.you { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 5px 6px; margin-left: -4px; border-radius: 14px; color: inherit; text-decoration: none; }
 .you:hover { background: var(--side-box); } .you[aria-current=page] { background: var(--side-here); }
-.person .letter { border-radius: 50%; background: var(--press); color: var(--ink); font-size: 14px; }
+.person .letter { width: 36px; height: 36px; border-radius: 50%; background: var(--press); color: var(--ink); font-size: 14px; }
 #bar, .shade, #show-menu { display: none; }
 /* A slim strip: where you are, and light or dark. */
 #top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; height: var(--top); padding: 0 20px 0 28px; background: color-mix(in srgb, var(--page) 90%, transparent); backdrop-filter: blur(10px); }
@@ -113,18 +124,22 @@ nav a.short { min-height: 32px; padding-left: 12px; font-size: 14px; font-weight
 .where b { color: var(--ink); font-weight: 550; }
 #look { display: grid; place-items: center; width: 38px; padding: 0; border-color: transparent; border-radius: 50%; background: none; color: var(--quiet); }
 #look:hover { background: var(--press); color: var(--ink); }
+@media (width > 760px) and (height < 830px) { nav a { min-height: 36px; } nav, .group.last { gap: 2px; } .group.set { margin-top: 5px; } :is(.quick, .group.set, .person) { padding-top: 9px; } .quick { margin-top: 9px; } }
 @media (width > 760px) {
   .smooth { transition: padding-left .22s ease; }
-  #side { transition: width .2s ease, box-shadow .2s ease; }
+  /* It floats: rounded, off the edges of the window. */
+  #side { inset: var(--off) auto var(--off) var(--off); border: 1px solid var(--side-rim); border-radius: 26px; box-shadow: 0 1px 2px rgb(20 20 25 / .04), 0 8px 24px rgb(20 20 25 / .05); padding: 11px 7px 9px; transition: width .2s ease, box-shadow .2s ease, border-radius .2s ease; }
   /* Closed, it is a strip of icons. It opens over the page, so nothing on the page moves. */
-  .no-menu { padding-left: var(--strip); }
-  .no-menu:not(.peek) #side { width: var(--strip); scrollbar-width: none; }
+  .no-menu { padding-left: calc(var(--strip) + var(--off)); }
+  .no-menu:not(.peek) #side { width: var(--strip); border-radius: 32px; scrollbar-width: none; }
+  .no-menu:not(.peek) #side .find:not(:hover) { background: none; }
+  .no-menu:not(.peek) #side :is(.place, .find) { font-size: 0; } /* or the first letter of each name shows at the edge */
   .no-menu:not(.peek) #side :is(.fold, .add, .out, kbd) { display: none; }
   .no-menu:not(.peek) .place[aria-expanded]::after { display: none; }
   .no-menu:not(.peek) .shortcuts { grid-template-rows: 0fr; visibility: hidden; }
-  .no-menu.peek #side { box-shadow: 1px 0 0 var(--side-line), 12px 0 32px rgb(20 20 25 / .12); }
+  .no-menu.peek #side { box-shadow: 0 16px 44px rgb(20 20 25 / .2); }
   /* On the business letter: keeps the menu open, for the keyboard and for touch. */
-  .no-menu:not(.peek, :has(.settings-menu)) #show-menu { display: grid; place-items: center; position: fixed; left: 16px; top: 16px; z-index: 9; width: 32px; min-height: 32px; padding: 0; background: var(--card); color: var(--ink); opacity: 0; }
+  .no-menu:not(.peek, :has(.settings-menu)) #show-menu { display: grid; place-items: center; position: fixed; left: calc(var(--off) + 12px); top: calc(var(--off) + 12px); z-index: 9; width: 40px; min-height: 40px; padding: 0; border-radius: 13px; background: var(--card); color: var(--ink); opacity: 0; }
   .no-menu #show-menu:is(:hover, :focus-visible) { opacity: 1; }
 }
 
@@ -463,6 +478,10 @@ details.past summary { cursor: pointer; color: var(--quiet); }
 
 /* Settings uses its own menu. Keep the normal sidebar state for the trip back. */
 body:has(.settings-menu) { padding: 0; }
+@media (width > 760px) {
+  .screen.settings .settings-menu { top: var(--off); height: calc(100dvh - var(--off) * 2); margin: var(--off) 0 var(--off) var(--off); border: 1px solid var(--side-rim); border-radius: 26px; box-shadow: 0 1px 2px rgb(20 20 25 / .04), 0 8px 24px rgb(20 20 25 / .05); scrollbar-width: none; }
+  .screen.settings { grid-template-columns: 264px minmax(0, 1fr); }
+}
 body:has(.settings-menu) :is(#side, #show-menu, #top, #bar) { display: none; }
 main:has(.settings-menu) { padding: 0; }
 .screen.settings { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: none; }
