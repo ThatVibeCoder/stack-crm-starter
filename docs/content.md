@@ -24,7 +24,9 @@ On this computer and practice, try the steps without publishing. Use only made-u
 5. Open one post in **Review**. Check the account, preview and time zone. Choose **Approve automatic post** and a time at least two minutes ahead. Read the file warning before you confirm. Media can become public and stay public, even if booking fails. Use **Post by hand** if you prefer.
 6. **Booked** means the service confirmed the time and can publish with your computer off. If you see **Check this one**, the booking is uncertain. Choose **Check status** right away. Never submit again. After the time passes, open the post and choose **Check status**. **Posted** means the service confirmed publication. The date shown for verification is when you checked.
 
-**Check this one** means it may already be on the way. Never send it again. Use **Check status** to read the original receipt. If the app cannot confirm it, check the service's scheduled, published and failed lists, then the social account. A missing receipt stays locked. The CRM cannot prevent a service or a person posting twice elsewhere.
+After updating the app, refresh every open tab before you turn on automatic posting. An older tab can still say to post by hand.
+
+**Check this one** means it may already be on the way. Never send it again. Use **Check status** to read the original receipt. If the app cannot confirm it, check the service's scheduled, published and failed lists, then the social account. A missing receipt stays locked. The CRM sends each post once. It cannot stop the service repeating a request, or a person posting it again.
 
 **To change or cancel a booking**, use the service. The CRM keeps the original time and locks the card. **Turn off** stops new bookings. **Disconnect** also clears the links. Neither takes back a request already sent. Check old bookings there before replacing a key. To remove the secret, get a fresh setup code and run `npm run real:posting-off` yourself. If removal fails, revoke the key at the service and check which other apps use it.
 

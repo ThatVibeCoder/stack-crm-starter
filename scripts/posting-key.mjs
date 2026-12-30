@@ -35,6 +35,8 @@ export async function installPostingKey({data,service,app,code,remove,inspect,hi
   if (scope.site!==before.site) throw blocked();
   const key=remove ? '' : await hidden('Paste the complete posting key');
   neverShowWord(key);
+  // The database address was pasted a moment ago, so it's the easy mistake here.
+  if (key.includes('://')) throw new Refusal(400,'That is an address, not a posting key. Nothing was sent. Get a new setup code and paste the posting key.');
   if (!remove && !/^[!-~]{1,4096}$/.test(key)) throw new Refusal(400,'The key is missing or contains spaces. Get a new setup code and paste the complete key.');
   const {settings}=await data.posting();
   if (settings.revision!==scope.revision || settings.generation!==scope.generation || settings.ready || (await inspect()).version!==before.version) throw blocked();

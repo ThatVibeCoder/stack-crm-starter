@@ -48,6 +48,9 @@ test('one owner code, hidden input only, interrupted replacement stays off and s
   await assert.rejects(installPostingKey({...setup,code:await code(),run:()=>{throw Error(key);}}),
     error=>!error.message.includes(key) && /did not confirm/.test(error.message));
   assert.equal((await data.posting()).settings.ready,false);
+  await assert.rejects(installPostingKey({...setup,code:await code(),hidden:async()=>'postgresql://owner:word@db.example/app',run:()=>assert.fail()}),/not a posting key/);
+  await data.configurePosting((await data.posting()).settings.revision,'challenge',{site});
+  await assert.rejects(installPostingKey({...setup,code:'wrong',run:()=>assert.fail()}),/setup code/);
   const scope=await data.beginPostingKey(await code(),recommended.id,app.name);
   await data.configurePosting(scope.revision,'disconnect');
   await assert.rejects(data.finishPostingKey(scope,false),/changed/);

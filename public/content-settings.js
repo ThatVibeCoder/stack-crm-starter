@@ -33,7 +33,10 @@ export function contentForm(title, fields, save, done, submit = 'Save') {
     finally { if (!action.dataset.locked) action.disabled = false; }
   } }, fields, error, action);
   form.dataset.here = location.hash;
-  openDialog(title, form, () => dirty);
+  // An unclear answer may still have saved something, so show the card as it is now.
+  openDialog(title, form, () => dirty, () => {
+    if (action.dataset.locked) document.querySelector('.screen.content')?.refresh?.()?.catch(err => toast(err.message, true));
+  });
 }
 
 export async function contentSettings(panel, key, back) {

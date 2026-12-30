@@ -201,7 +201,7 @@ if (posting) {
   const data = await openData(db,email,copy);
   if (!data) stop('Sign in as the owner on the real copy first.');
   const {count} = await data.posting();
-  const code = await ask('Setup code from Settings → Connections: ');
+  const code = await askHidden('Paste the setup code from Settings → Connections');
   const remove = job === 'posting-off';
   console.log('Business: '+(await data.me()).account.name);
   console.log('Posts already handed over can still go out. Check the service first. Pending here: '+count);

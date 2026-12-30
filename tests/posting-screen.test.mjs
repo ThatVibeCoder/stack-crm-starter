@@ -62,3 +62,29 @@ for (const options of [{viewport:{width:1440,height:900}},PHONE]) {
     await page.close();
   });
 }
+
+test('a booking whose answer was lost no longer offers to post by hand',{skip},async()=>{
+  const page=await open('owner');
+  const brand=await api(page,'POST','/content/brands',{name:'Lost letters',zone:'UTC'});
+  const p=await api(page,'POST','/content/profiles',{brand_id:brand.id,platform:'x',handle:'lostletters'});
+  const when={source:'custom',day:'2090-02-03',time:'11:30',offset:'UTC+00:00',utc:'2090-02-03T11:30:00.000Z'};
+  const [card]=await api(page,'POST','/content/posts',{batch:crypto.randomUUID(),brand:brand.id,platform:'x',
+    caption:'A letter in a bottle.',intent:'review',choices:[{profile:p.id,when}]});
+  await page.goto(base+'/#settings/connections');
+  await page.getByRole('button',{name:'Connect pretend service',exact:true}).click();
+  await page.locator('.cc-service-link').filter({hasText:p.handle}).getByText('Link account').click();
+  await page.locator('.cc-service-link').filter({hasText:p.handle}).getByText('Unlink').waitFor();
+  await page.goto(base+'/#settings/automations');
+  await page.getByRole('button',{name:'Turn on automatic posting'}).click();
+  await page.getByText('On',{exact:true}).waitFor();
+  await page.goto(base+'/#content/x/post/'+card.id);
+  await page.getByRole('button',{name:'Approve automatic post'}).click();
+  await page.route('**/approve',async route=>{await route.fetch();await route.abort();});
+  const dialog=page.locator('dialog[open]');
+  await dialog.getByRole('checkbox').check();
+  await dialog.locator('[type=submit]').click();
+  await dialog.getByText(/Check this one/).waitFor();
+  await dialog.getByRole('button',{name:'Close'}).click();
+  await page.getByRole('button',{name:'Check status'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:/Approve automatic post|Post by hand/}).count(),0);
+});
