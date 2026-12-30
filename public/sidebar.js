@@ -18,7 +18,7 @@ const remembered = (key) => { try { return key && localStorage.getItem(key); } c
 
 export function showBadge(badge, { name, color }) {
   badge.textContent = [...name.trim()][0]?.toUpperCase() ?? '';
-  badge.style.backgroundColor = 'var(--' + color + ')';
+  badge.style.backgroundColor = `color-mix(in srgb, var(--${color}) 72%, black)`; // dark enough for a white letter
 }
 
 export function showBusiness(me) {
@@ -36,6 +36,10 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const person = digest && btoa(String.fromCharCode(...new Uint8Array(digest)));
   const key = (part) => person && `menu:${person}:${part}`;
   const copy = COPIES[me.copy];
+  // In the strip opened by hovering, a place's links open only when it's clicked, so no icon moves from under the mouse.
+  let picked = '';
+  const draws = [];
+  const pick = (name) => { picked = name; draws.forEach((draw) => draw()); };
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
   const link = (name, view, label, again) => el('a', {
     href: address(name, view), class: view ? 'short' : 'place',
@@ -43,6 +47,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return; // opening another tab leaves this one alone
       const already = address(name, view) === location.hash;
       if (already && again && !phone.matches) { event.preventDefault(); again(); return; } // only the links open or close
+      if (strip()) pick(name);
       onSame(name, already);
       closeMenu(main);
     },
@@ -54,18 +59,19 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     if (!VIEWS[name]) return el('div', { class: 'group' }, link(name, '', label));
     // Its links are open while you're there. Click the place you're on to close them, and again to open them.
     let shut = false;
-    const place = link(name, '', label, () => { shut = !shut; update(); });
+    const place = link(name, '', label, () => { if (strip() && picked !== name) { shut = false; pick(name); } else { shut = !shut; update(); } });
     const links = el('div', { id: `views-${name}`, class: 'shortcuts' }, el('div', {}, Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label))));
     place.setAttribute('aria-controls', links.id);
     function update() {
       const here = place.getAttribute('aria-current');
       if (here !== 'page') shut = false;
-      const open = phone.matches || (Boolean(here) && !shut); // the phone's menu closes on each tap, so there everything shows
+      const open = phone.matches || (Boolean(here) && !shut && (!strip() || picked === name)); // the phone's menu closes on each tap, so there everything shows
       if (!open && links.contains(document.activeElement)) place.focus({ preventScroll: true });
       links.classList.toggle('open', open);
       place.setAttribute('aria-expanded', String(open));
     }
     groups.push(update);
+    draws.push(update);
     return el('div', { class: 'group' }, place, links);
   }
 
@@ -73,14 +79,20 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     const toggle = el('button',{type:'button',class:'place cc-disclosure','aria-controls':'views-content'},icon('content'),'Content');
     const links = el('div',{id:'views-content',class:'shortcuts'},el('div',{},Object.entries(PLATFORMS).map(([key,p])=>
       el('a',{class:'short',href:'#content/'+key,'data-platform':key,onclick:()=>closeMenu(main)},icon(key),p.name))));
-    function expand(open) {
+    let wanted = false;
+    function expand(want) {
+      wanted = want;
+      const open = phone.matches || (want && (!strip() || picked === 'content'));
       if (!open && links.contains(document.activeElement)) toggle.focus();
       toggle.setAttribute('aria-expanded', String(open));
       links.classList.toggle('open',open);
     }
     toggle.onclick = () => {
       // A tap on the closed strip has no hover to open it first.
-      if (strip() && !document.body.classList.contains('peek')) { showMenu(true); expand(true); } else expand(!links.classList.contains('open'));
+      if (strip() && !document.body.classList.contains('peek')) { showMenu(true); expand(true); return; }
+      const open = !links.classList.contains('open');
+      if (strip()) pick('content');
+      expand(open);
     };
     links.onkeydown = event => {
       if (event.key === 'Escape') { event.stopPropagation(); expand(false); }
@@ -97,7 +109,8 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
         else link.removeAttribute('aria-current');
       }
     });
-    expand(phone.matches);
+    expand(false);
+    draws.push(() => expand(wanted));
     return el('div',{class:'group'},toggle,links);
   }
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
@@ -128,6 +141,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     document.body.classList.add('smooth'); // only now, so the page doesn't slide as it first opens
     document.body.classList.toggle('no-menu', !open);
     remember(key('width'), open ? 'open' : 'folded');
+    pick('');
     nameFold();
     (open ? fold : unfold).focus({ preventScroll: true });
   }
@@ -141,6 +155,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     going = open && strip();
     if (going) document.body.classList.add('smooth');
     document.body.classList.toggle('peek', going);
+    if (!going) pick('');
   }
   function hide() {
     clearTimeout(soon);
@@ -148,6 +163,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     const inside = document.body.classList.contains('peek') && side.contains(document.activeElement);
     document.body.classList.remove('peek');
     if (inside) unfold.focus({ preventScroll: true });
+    pick('');
     going = false;
   }
   const later = (open, wait) => {

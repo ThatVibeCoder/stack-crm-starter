@@ -8,9 +8,9 @@ For whoever changes a screen. This is the look it has now and why. The owner's o
 - **Buttons:** one near-black button for the main thing on a screen. The rest are white. Links in a card's header are gray until you point at them.
 - **Icons** are all in `public/icons.js`. Solid ones are places in the menu, lines are for everything else. Draw a new one to match its neighbors.
 - **Status** is a small pill with a word in it, never color alone.
-- **The menu,** closed, is a strip of icons that opens over the page. The icons and the page don't move when it does.
+- **The menu,** closed, is a strip of icons that opens over the page. The icons and the page don't move when it does, so a place's links open under it only when it's clicked.
 - **Spacing** goes in steps of 4. Things in a column share a left edge.
-- **Every size:** the page fills a wide screen, and nothing scrolls sideways on a phone.
+- **Every size:** the page fills a wide screen, and on a phone only the leads board and the Settings tabs scroll sideways, inside their own row.
 
 Look at a change at 390, 1440 and 2000 wide before you call it done.
 

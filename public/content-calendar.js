@@ -209,7 +209,7 @@ export function calendar(ctx) {
         link('Show earlier', calendarLink({ month, mode }), 'cc-calendar-button')),
     el('div', { class: 'cc-calendar-nav' },
       link('Month', calendarLink({ month: fromToday ? '' : month, mode: 'month' }), 'cc-calendar-button', { 'aria-current': !list ? 'page' : null }),
-      link('List', calendarLink({ month: fromToday ? '' : month, mode: 'list' }), 'cc-calendar-button', { 'aria-current': list ? 'page' : null }),
+      link('List', calendarLink({ month: today.startsWith(month) ? '' : month, mode: 'list' }), 'cc-calendar-button', { 'aria-current': list ? 'page' : null }),
       profiles.length > 0 && link('+ Create', create(selectedDay), 'cc-calendar-button cc-calendar-create')));
 
   function monthGrid() {

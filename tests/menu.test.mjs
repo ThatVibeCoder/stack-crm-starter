@@ -240,13 +240,21 @@ test('closed, the icons open over the page for the mouse and close again, and a 
   await wide(page, STRIP);
   await page.mouse.move(700, 500);
   const at = (what) => page.locator(what).first().boundingBox();
-  const [title, icon] = [(await at('h1')).x, await at('nav a[href="#clients"] .icon')];
+  // Every icon in the strip, up and down as well as across: a move here means the click lands on the wrong place.
+  const icons = () => page.locator('nav .group > :is(a, button) > .icon').evaluateAll((all) => all.map((one) => { const box = one.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.y)]; }));
+  const title = (await at('h1')).x, before = await icons();
   await page.mouse.move(30, 400);
   await wide(page, OPEN);
   assert.equal((await at('h1')).x, title, 'the page stays where it is');
-  assert.equal((await at('nav a[href="#dashboard"] .icon')).x, icon.x, 'the icons stay where they are');
+  await page.waitForTimeout(300);
+  assert.ok(before.length > 8);
+  assert.deepEqual(await icons(), before, 'the icons stay where they are');
+  assert.equal(await page.locator('#views-leads').isVisible(), false);
   await page.locator('nav a[href="#clients"]').click();
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  await page.locator('#views-clients a').first().waitFor(); // its links open once it is clicked
+  await page.locator('nav a[href="#clients"]').click();
+  await page.locator('#views-clients a').first().waitFor({ state: 'hidden' });
   await page.waitForTimeout(400);
   assert.equal(await width(page), OPEN, 'it stays while the mouse is on it');
   await page.mouse.move(700, 500, { steps: 5 });
