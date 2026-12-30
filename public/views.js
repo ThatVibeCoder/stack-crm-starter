@@ -1,5 +1,6 @@
 // The shortcuts under Leads and Clients. The menu links to them, and the screens
 // and Dashboard use the same rule, so a number always matches its list.
+import { PLATFORMS } from './content-rules.js';
 import { today } from './ui.js';
 import { stageOf } from './stages.js';
 
@@ -37,6 +38,14 @@ export const VIEWS = {
 // "#clients/paused" is the Clients screen showing the Paused shortcut.
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
+  if (name === 'content') {
+    const [path, params] = location.hash.slice(1).split('?');
+    const [,network,...rest] = path.split('/');
+    const platform = Object.hasOwn(PLATFORMS, network ?? '') ? network : 'instagram';
+    const suffix = rest.join('/');
+    const tab = /^(?:review|calendar|new|post\/[a-f0-9-]{36}(?:\/edit)?)$/.test(suffix) ? '/' + suffix : '';
+    return { name, view:platform + tab + (params ? '?' + params : '') };
+  }
   if (name === 'settings') return { name, view: ['you', 'brands', 'profiles', 'times', 'automations', 'business', 'stages', 'setup', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
   if (!name) return { name: 'dashboard', view: '' };
   if (['client', 'agents', 'meetings'].includes(name)) return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' };

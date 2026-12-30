@@ -1,4 +1,5 @@
 // The menu down the side. Click a place and its links open under it. Closed, it slides out when the mouse reaches the left edge. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
+import { PLATFORMS } from './content-rules.js';
 import { el } from './ui.js';
 import { icon } from './icons.js';
 import { VIEWS, address } from './views.js';
@@ -68,6 +69,33 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     return el('div', { class: 'group' }, place, links);
   }
 
+  function contentGroup() {
+    const toggle = el('button',{type:'button',class:'place cc-disclosure','aria-controls':'views-content'},icon('content'),'Content');
+    const links = el('div',{id:'views-content',class:'shortcuts'},el('div',{},Object.entries(PLATFORMS).map(([key,p])=>
+      el('a',{class:'short',href:'#content/'+key,'data-platform':key,onclick:()=>closeMenu(main)},icon(key),p.name))));
+    function expand(open) {
+      if (!open && links.contains(document.activeElement)) toggle.focus();
+      toggle.setAttribute('aria-expanded', String(open));
+      links.classList.toggle('open',open);
+    }
+    toggle.onclick = () => expand(!links.classList.contains('open'));
+    links.onkeydown = event => {
+      if (event.key === 'Escape') { event.stopPropagation(); expand(false); }
+    };
+    groups.push(()=>{
+      const active = location.hash.match(/^#content\/([a-z]+)/)?.[1];
+      const brand = new URLSearchParams(location.hash.split('?')[1]).get('brand');
+      if (active) expand(true);
+      for (const link of links.querySelectorAll('a')) {
+        const network = link.dataset.platform;
+        link.href = '#content/'+network+(active && /^[a-f0-9-]{36}$/.test(brand)?'?brand='+brand:'');
+        if (active===network) link.setAttribute('aria-current','page');
+        else link.removeAttribute('aria-current');
+      }
+    });
+    expand(phone.matches);
+    return el('div',{class:'group'},toggle,links);
+  }
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
     [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
   const add = el('button', { type: 'button', class: 'add', 'aria-label': 'Add someone', title: 'Add someone', popoverTargetElement: choices }, icon('add'));
@@ -132,7 +160,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
     el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('dashboard'), group('leads'), group('clients'), group('month'), group('todo'), group('meetings'), group('agents'),
+    el('nav', { 'aria-label': 'Main' }, group('dashboard'), group('leads'), group('clients'), group('month'), group('todo'), group('meetings'), contentGroup(), group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {

@@ -85,6 +85,10 @@ function row(item, short) {
   const finished = item.before?.next_step && item.after?.next_step === '';
   return el('li', { 'data-line': item.id },
     el('div', {}, el('strong', {}, item.actor_name), ' ', el('span', {}, sentence(item, short))),
+    item.record_type === 'content-post' && el('div',{class:'diff'},
+      [item.after?.agent && 'Filed by '+item.after.agent, item.after?.state, item.action === 'rejected' && item.after?.reason,
+        item.before?.slot_at && item.before.slot_at !== item.after?.slot_at && 'Was '+moment(item.before.slot_at),
+        item.after?.slot_at && moment(item.after.slot_at)].filter(Boolean).join(' · ')),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
       .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
@@ -93,6 +97,7 @@ function row(item, short) {
 
 export function sentence({ action, record_type: type, record_name: name }, short) {
   if (short) return action;
+  if (type === 'content-post' || type === 'content-setting') return action+' '+name;
   if (type === 'setup') return 'changed the setup steps for new clients';
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle

@@ -31,6 +31,7 @@ export function contentForm(title, fields, save, done, submit = 'Save') {
     } catch (err) { error.textContent = err.message; }
     finally { action.disabled = false; }
   } }, fields, error, action);
+  form.dataset.here = location.hash;
   openDialog(title, form, () => dirty);
 }
 
