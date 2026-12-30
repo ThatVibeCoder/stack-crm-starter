@@ -1,14 +1,16 @@
 // This month: what each client is owed, how much of it is done, and who is behind. The server works out who is behind
 // (src/months.js), so this page only shows it.
-import { button, catchUpAfterSave, closeDialog, current, el, handsOff, heading, keepKeyboard, openDialog, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, current, el, face, handsOff, heading, keepKeyboard, openDialog, toast, today } from './ui.js';
 import { getFresh, isSaving, newestOf, patch, post } from './server.js';
 import { openRecord } from './form.js';
 import { plansDialog } from './plans.js';
-import { address, workLeft } from './views.js';
+import { address } from './views.js';
+import { icon } from './icons.js';
 
 let main, me;
 let clients = [], plans = [];
 let order = [];            // stays the same while the page is open, so a row doesn't jump away from someone ticking things off
+let placed = new Map();    // which group each client is in. Kept like the order, for the same reason
 let opened = new Set();    // whose tasks are showing
 let removed = new Map();   // tasks just taken off, by id, so they can be put back
 let ticking = new Map();   // boxes just changed, by id, so a refresh that lands before the save can't flip them back
@@ -16,7 +18,7 @@ let drawn = '';
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
 export async function monthScreen(container, person) {
-  main = container; me = person; order = []; opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
+  main = container; me = person; order = []; placed = new Map(); opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
   await reload();
 }
 
@@ -35,6 +37,7 @@ export async function reload() {
   // Back on the list, whoever put it there, so there is nothing left to undo.
   for (const { month, leftovers } of clients) for (const { id } of [...month?.tasks ?? [], ...leftovers]) removed.delete(id);
   order = [...order, ...clients.map((client) => client.id).filter((id) => !order.includes(id))];
+  for (const client of clients) if (!placed.has(client.id)) placed.set(client.id, GROUPS.find(([, states]) => states.includes(client.state)) ?? GROUPS.at(-1));
   await handsOff();
   if (box !== main || !main.isConnected || drawn === state()) return;
   const on = document.activeElement;
@@ -42,6 +45,9 @@ export async function reload() {
   draw();
   if (had) (document.getElementById(on.id) ?? document.getElementById('main')).focus({ preventScroll: true });
 }
+
+// What needs someone comes first. The server's order (src/months.js) already follows this.
+const GROUPS = [['Needs help', ['behind']], ['On the way', ['under pace', 'on pace', 'part month', 'not opened']], ['All done', ['all done']], ['Not active now', ['paused', 'not started', 'not set up', 'ended']]];
 
 // The date counts too: overnight, everyone is a day further on.
 const state = () => today() + JSON.stringify([clients, plans]);
@@ -56,8 +62,14 @@ function draw() {
   const mine = isOwner ? [] : inOrder.filter((client) => client.is_mine);
   const rest = inOrder.filter((client) => !mine.includes(client));
   const list = (some) => el('div', { class: 'list' },
-    el('div', { class: 'columns', 'aria-hidden': 'true' }, ['Client and plan', 'Month', 'Work done', 'Looked after by', 'Status'].map((title) => el('span', {}, title))),
-    some.flatMap((client) => [row(client), opened.has(client.id) && inside(client)]));
+    el('div', { class: 'columns', 'aria-hidden': 'true' }, ['Client', 'Left to do', 'Done', 'Time left', 'Looked after by', 'Status'].map((title) => el('span', {}, title))),
+    GROUPS.flatMap((group) => {
+      const theirs = some.filter((client) => placed.get(client.id) === group);
+      if (!theirs.length) return [];
+      const left = theirs.reduce((sum, client) => sum + leftFor(client), 0);
+      return [el('h3', { class: `group-name ${group[1][0].replace(' ', '-')}` }, group[0], left > 0 && el('span', {}, `${plural(left, 'task')} left`)),
+        ...theirs.flatMap((client) => [row(client), opened.has(client.id) && inside(client)])];
+    }));
   main.replaceChildren(
     heading('This month', [about && `${about}. `, "What each client's plan owes. Anything else is on the ", el('a', { href: '#todo' }, 'Task list'), '.'], isOwner && plans.length > 0 && button('Plans', openPlans)),
     ...!plans.length ? [el('div', { class: 'panel start' }, el('h2', {}, 'Start with a plan'),
@@ -65,7 +77,8 @@ function draw() {
       isOwner ? button('Make a plan', () => plansDialog([], again, true), 'main') : el('p', { class: 'quiet' }, 'The owner makes the plans.'))]
       : !clients.length ? [el('p', { class: 'empty' }, 'No clients yet. Add one, and put them on a plan.')]
         : [mine.length > 0 && el('h2', { class: 'whose' }, 'Your clients'), mine.length > 0 && list(mine), mine.length > 0 && rest.length > 0 && el('h2', { class: 'whose' }, "Everyone else's"), rest.length > 0 && list(rest),
-          el('p', { class: 'quiet key' }, "The upright line is where an even pace through their plan would be today. Red means work is left from an earlier month, or the month is almost over and it's under that line.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never red.')].filter(Boolean));
+          el('div', { class: 'key' }, el('span', { class: 'done' }, 'Done'), el('span', { class: 'by-now' }, 'Would be done by now at an even pace'), el('span', {}, 'Still to come'),
+            el('p', {}, "Behind means work is left from an earlier month, or the last week is here and they're under pace.", clients.some((client) => client.state === 'part month') && ' A part month is one they started, paused or ended partway through, so it is never behind.'))].filter(Boolean));
 }
 
 const again = () => reload();
@@ -81,35 +94,44 @@ function look(client) {
   return { behind: ['late', 'Behind'], 'all done': ['good', 'All done'] }[client.state] ?? ['', client.state[0].toUpperCase() + client.state.slice(1)];
 }
 
+const counts = ({ month }) => month && month.kind !== 'paused' && month.kind !== 'not recorded';
+const leftFor = (client) => (counts(client) ? client.month.owed - client.month.done : 0) + client.leftovers.length;
+
 function row(client) {
   const { month, leftovers } = client;
   const [color, words] = look(client);
   const open = opened.has(client.id);
   const planWords = month && client.plan && month.plan_name !== client.plan ? `${month.plan_name}, then ${client.plan} from next month` : month?.plan_name ?? client.plan;
-  const extra = [leftovers.length > 0 && el('b', {}, workLeft(client)), client.not_recorded > 0 && `${plural(client.not_recorded, 'month')} not recorded`].filter(Boolean);
-  const left = month && month.owed - month.done;
-  return el('div', { class: `their-month ${color}` },
+  const owes = counts(client);
+  const kinds = owes ? month.by_kind.filter(({ owed, done }) => owed > done) : [];
+  return el('div', { class: `their-month ${color} ${client.state.replaceAll(' ', '-')}` },
     el('div', { class: 'name' },
       el('button', { type: 'button', id: `open-${client.id}`, 'aria-expanded': String(open), onclick: () => { if (open) opened.delete(client.id); else opened.add(client.id); show(); } }, client.name),
       el('span', {}, planWords || 'Not on a plan')),
-    el('div', { class: 'when-in' }, month && [`Month ${month.number}${month.of ? ` of ${month.of}` : ''}, `, el('span', { class: 'day' }, `day ${month.day} of ${month.length}`),
-      el('span', {}, el('span', { class: 'dates' }, `${short(month.starts_on)} to ${short(month.ends_on)}`), month.is_last && ' ', month.is_last && el('b', { class: 'last' }, 'Final month'))]),
-    el('div', { class: 'work' }, month && month.kind !== 'paused' && [
-      el('div', { class: 'count' }, el('strong', {}, month.owed ? `${month.done} of ${month.owed} done` : 'Nothing owed'),
-        client.state !== 'paused' && month.days_left <= 7 && left > 0 && el('em', {}, `${leftovers.length ? '' : left + ' left, '}${month.days_left === 1 ? 'last day' : `${month.days_left} days`}`)),
-      month.owed > 0 && bar(month)],
-      el('span', {}, month?.by_kind.map(({ item, owed, done }) => `${item || 'Added'} ${done} of ${owed}`).join(' · '), extra.map((one, i) => [(i > 0 || month?.by_kind.length > 0) && ' · ', one]).flat())),
+    el('div', { class: 'to-go' },
+      leftovers.length > 0 && el('span', { class: 'overdue' }, el('b', {}, String(leftovers.length)), ' overdue'),
+      kinds.map(({ item, owed, done }) => el('span', {}, el('b', {}, String(owed - done)), ` ${item || 'Added'}`)),
+      owes && month.owed > 0 && !leftFor(client) && el('em', {}, 'Nothing left'),
+      client.not_recorded > 0 && el('em', {}, `${plural(client.not_recorded, 'month')} not recorded`)),
+    el('div', { class: 'work' }, owes && (month.owed ? [pieces(client), el('span', { class: 'count' }, el('strong', {}, String(month.done)), ` of ${month.owed} done`)] : el('span', { class: 'count' }, 'Nothing owed'))),
+    el('div', { class: 'when-in', title: month ? `${short(month.starts_on)} to ${short(month.ends_on)}` : null }, month && [
+      el('span', { class: owes && month.days_left <= 7 && leftFor(client) ? 'day soon' : 'day' }, client.state === 'paused' ? 'Paused' : month.days_left === 1 ? 'Last day' : `${month.days_left} days left`),
+      el('span', {}, month.is_last ? el('b', { class: 'last' }, 'Final month') : `Month ${month.number}${month.of ? ` of ${month.of}` : ''}`, `, ends ${short(month.ends_on)}`)]),
     el('div', { class: 'who-looks' }, client.needs_someone ? [el('b', { class: 'last' }, 'Pick someone new'), ' ', el('span', {}, `${client.looked_after_by} is off the team`)]
-      : client.looked_after_by && [el('i', {}, 'Looked after by '), client.looked_after_by]),
+      : client.looked_after_by ? [face(client.looked_after_by), el('i', {}, 'Looked after by '), client.looked_after_by] : el('span', { class: 'nobody' }, 'Nobody yet')),
     el('span', { class: `state ${color}` }, words));
 }
 
-function bar(month) {
-  const fill = el('div', { class: 'fill' });
-  const mark = month.kind === 'full' && month.done < month.owed && el('i', {});
-  fill.style.width = `${(100 * month.done) / month.owed}%`;
-  if (mark) mark.style.left = `${(100 * month.even_pace) / month.owed}%`;
-  return el('div', { class: 'track', 'aria-hidden': 'true' }, fill, mark);
+// One piece for each task: done, would be done by now, still to come. Too many to count at a glance become one smooth bar.
+function pieces({ month, state }) {
+  const { owed, done } = month;
+  const now = month.kind === 'full' ? Math.max(done, month.even_pace) : done;
+  if (owed <= 40) return el('div', { class: `pieces ${state === 'behind' ? 'late' : ''}`, 'aria-hidden': 'true' }, Array.from({ length: owed }, (_, i) => el('i', { class: i < done ? 'done' : i < now ? 'by-now' : '' })));
+  const [did, should] = [el('i', { class: 'done' }), el('i', { class: 'by-now' })];
+  did.style.flexGrow = done; should.style.flexGrow = now - done;
+  const rest = el('i', {});
+  rest.style.flexGrow = owed - now;
+  return el('div', { class: `pieces smooth ${state === 'behind' ? 'late' : ''}`, 'aria-hidden': 'true' }, done > 0 && did, now > done && should, owed > now && rest);
 }
 
 // ---- one client's tasks ----
@@ -122,7 +144,10 @@ function inside(client) {
   const old = [...leftovers, ...oldGone];
   return el('div', { class: 'tasks', role: 'group', 'aria-label': `${client.name}'s tasks` },
     takesWork && el('h3', {}, 'This month'),
-    takesWork && el('ul', {}, inPlace([...month.tasks, ...goneFrom(month.id)]).map((task) => line(client, task))),
+    takesWork && el('div', { class: 'kinds' }, byKind(inPlace([...month.tasks, ...goneFrom(month.id)])).map(([item, tasks]) => {
+      const kept = tasks.filter((task) => !removed.has(task.id));
+      return el('section', {}, el('h4', {}, item || 'Added', el('span', {}, `${kept.filter((task) => task.done_on).length} of ${kept.length}`)), el('ul', {}, tasks.map((task) => line(client, task))));
+    })),
     old.length > 0 && el('h3', {}, 'From an earlier month'),
     old.length > 0 && el('ul', {}, old.map((task) => line(client, task))),
     !takesWork && !old.length && el('p', { class: 'quiet' }, client.state === 'paused' ? 'Nothing is owed while they are paused.'
@@ -133,6 +158,7 @@ function inside(client) {
       button('Plan and dates', () => openRecord('clients', client, { stages: me.stages, stale: true, title: client.name, just: ['plan_id', 'looked_after_by', 'start_date', 'renewal_date', 'end_date', 'status'], onSaved: () => current.refresh() })),
       el('a', { href: address('client', client.id) }, 'Open their page')));
 }
+const byKind = (tasks) => [...new Set(tasks.map((task) => task.item ?? ''))].map((item) => [item, tasks.filter((task) => (task.item ?? '') === item)]);
 const inPlace = (tasks) => tasks.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
 
 function line(client, task) {
@@ -156,8 +182,8 @@ function line(client, task) {
   }
   const box = el('input', { type: 'checkbox', id: `task-${task.id}`, checked: ticking.get(task.id) ?? Boolean(task.done_on), onchange: () => tick(task, box) });
   const about = task.starts_on ? `${short(task.starts_on)} to ${short(task.ends_on)}` : task.done_on && `${task.done_by}, ${short(task.done_on)}`;
-  return el('li', {}, el('label', {}, box, el('span', {}, task.name, about && el('span', { class: 'quiet' }, ` · ${about}`))),
-    idButton(`remove-${task.id}`, 'Remove', async () => {
+  return el('li', { class: box.checked ? 'ticked' : '' }, el('label', {}, box, el('span', {}, task.name, about && el('span', { class: 'quiet' }, ` · ${about}`))),
+    idButton(`remove-${task.id}`, icon('close'), async () => {
       if (isSaving(task.id)) return;
       const saved = await patch(`/tasks/${task.id}`, { version: newestOf(task).version, changes: { removed: true } }).catch(putRight);
       removed.set(task.id, { ...task, version: saved.version, client_id: client.id });
@@ -169,6 +195,7 @@ function idButton(id, label, run, says) {
   const node = button(label, run, 'plain');
   node.id = id;
   node.setAttribute('aria-label', says);
+  node.title = says;
   return node;
 }
 

@@ -30,9 +30,9 @@ test('who is behind shows first, in red, and the rest say where they are', { ski
   await row(page, 'Tina Today').waitFor();
   assert.deepEqual(await names(page), ['Late Larry', 'Owing Olga', 'Calm Cara', 'Tina Today', 'Ben Moss']);
   assert.deepEqual(await Promise.all((await names(page)).map((name) => state(page, name))), ['Behind', 'Behind', '3 under pace', 'On pace', 'No plan yet']);
-  assert.match(await row(page, 'Late Larry').textContent(), /day 28 of 31.*1 of 4 done.*3 left, 4 days.*Blog 1 of 4/);
-  assert.match(await row(page, 'Owing Olga').textContent(), /3 left · 2 this month · 1 overdue/);
-  assert.match(await row(page, 'Tina Today').textContent(), /Month 1, day 1 of.*0 of 3 done/, 'her month was opened by looking');
+  assert.match(await row(page, 'Late Larry').textContent(), /3 Blog.*1 of 4 done.*4 days left.*Month 1, ends/);
+  assert.match(await row(page, 'Owing Olga').textContent(), /1 overdue.*2 Blog/);
+  assert.match(await row(page, 'Tina Today').textContent(), /0 of 3 done.*days left.*Month 1/, 'her month was opened by looking');
   await page.getByText('2 clients are behind').waitFor();
   assert.deepEqual(page.errors, []);
 });
@@ -140,7 +140,7 @@ test('remove a task and put it back, and paste a list of new ones', { skip }, as
   await page.getByRole('button', { name: 'Add 4 tasks' }).click();
   await says(page, 'Added 4 tasks for Calm Cara.');
   await box(page, '5 star review <b>page</b>').waitFor();
-  assert.match(await row(page, 'Calm Cara').textContent(), /0 of 12 done.*Added 0 of 4/);
+  assert.match(await row(page, 'Calm Cara').textContent(), /4 Added.*0 of 12 done/);
   assert.deepEqual(page.errors, []);
 });
 
@@ -406,15 +406,15 @@ test('someone turned off under Team no longer looks after anyone: the page says 
   } finally { await turn(true); }
 });
 
-test('with the menu open on a small computer, nothing in a row runs into the next column', { skip }, async () => {
+test('with the menu open on a small computer, nothing in a row runs into anything else', { skip }, async () => {
   const page = await open('owner', 'month');
   await page.locator('.when-in .day').first().waitFor();
   for (const width of [761, 800, 900, 1024]) {
     await page.setViewportSize({ width, height: 800 });
     const over = await page.evaluate(() => [...document.querySelectorAll('.their-month')].flatMap((one) => {
       const words = (part) => { const range = document.createRange(); range.selectNodeContents(one.querySelector(part)); return range.getBoundingClientRect(); };
-      const [when, work] = [words('.when-in'), words('.work')];
-      return when.width && work.width && when.right > work.left && when.bottom > work.top + 1 ? [one.textContent] : [];
+      const parts = ['.name', '.to-go', '.work', '.when-in', '.who-looks', '.state'].map(words).filter((box) => box.width);
+      return parts.some((a, i) => parts.slice(i + 1).some((b) => a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)) ? [one.textContent] : [];
     }));
     assert.deepEqual(over, [], `${width} wide`);
   }
