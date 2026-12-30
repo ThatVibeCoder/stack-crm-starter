@@ -7,8 +7,8 @@ Why our copy is the way it is, so nobody undoes it by accident.
 ## Next
 - [x] Keep one claim per approved post and turn posting off on restore.
 - [x] Connect a service, send once and read back the result.
-- [ ] Show the owner how to connect, approve and check.
-- [ ] Check failures, screens, copies and the rest of the app.
+- [x] Show the owner how to connect, approve and check.
+- [x] Check failures, screens, copies and the rest of the app.
 - [x] Save Content, files and history and check a full copy.
 - [x] Set up brands, social accounts and posting times.
 - [x] Open a platform, review a post and mark it posted by hand.
