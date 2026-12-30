@@ -27,7 +27,7 @@ export function postingFor(env, request, transport) {
     open(c, profiles, signal) {
       if (!available(c)) throw unavailable();
       if (demo) return connect(profiles);
-      return connect(secret.key,(url,options) => transport(url,{ ...options, redirect:'error', signal }));
+      return connect(secret.key,(url,options) => transport(url,{ ...options, redirect:'manual', signal }));
     },
   };
 }

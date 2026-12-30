@@ -61,11 +61,12 @@ export async function openData(db, email, copy, { needed = CHANGES, today = toda
 
 // A backup can predate an accepted submission. Never treat its Review cards
 // as permission to send again. The restore transaction retires all old links.
-export async function afterRestore(tx) {
-  await tx.query(`UPDATE content_connections SET enabled=false, ready=false, links='{}', generation='',
-    revision=$1, challenge=NULL, expires=NULL, operator_id=NULL, site=NULL`, [crypto.randomUUID()]);
-  await tx.query("UPDATE content_posts SET restored=true WHERE state <> 'posted'");
-}
+export const RETIRE_POSTING = `UPDATE content_connections SET enabled=false, ready=false, links='{}', generation='',
+  revision='', challenge=NULL, expires=NULL, operator_id=NULL, site=NULL;
+UPDATE content_posts SET restored=true WHERE state <> 'posted';`;
+
+// Also covers an older SQL file generated before this safeguard existed.
+export const afterRestore = tx => tx.query(RETIRE_POSTING);
 
 // The first question on every request, before anyone's data is read: is this the right database, and does it have every
 // change this app needs? If not, or if we can't tell, the app is closed. One that is AHEAD is fine: changes only add, so
@@ -988,7 +989,7 @@ function dataFor(db, user, today, copy) {
     if (typeof archived !== 'boolean') invalid('Choose Archive or Restore.');
     if (archived && (await sql(`SELECT 1 FROM content_posts p JOIN content_profiles s ON s.id = p.profile_id
       WHERE p.account_id = $1 AND (s.brand_id = $2 OR s.id = $2) AND p.state = 'scheduled' LIMIT 1`, account, id)).length)
-      conflict('This still has scheduled posts. Mark them posted or return them to Review first.');
+      conflict('This still has scheduled posts. Check automatic bookings at the service. For hand posts, mark them posted or return them to Review first.');
     return archived;
   }
   const saveBrand = (id, body) => write(async (sql, now) => {

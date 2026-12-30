@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { afterRestore, openData } from '../src/data.js';
-import { newDatabase } from './helpers.mjs';
+import { newDatabase, openApp, OTHER_BUSINESS } from './helpers.mjs';
+import { approve, checkDelivery, serviceSettings } from '../src/content-delivery.js';
+import { recommended, postingFor } from '../src/posting.js';
 import { restoreCheck } from './app-copy.mjs';
 import { ROOT } from '../scripts/lib.mjs';
 
@@ -36,7 +38,10 @@ test('full copy keeps claims and receipts, load turns Off and retires even an ea
   assert.equal(check.status,0,check.output);
   const target=await newDatabase('practice');
   t.after(target.close);
-  await target.db.transaction(async tx=>{await tx.query(check.sql);await afterRestore(tx);});
+  await target.db.transaction(async tx=>{await tx.query(check.sql);});
+  assert.equal((await target.db.query('SELECT enabled FROM content_connections')).rows[0].enabled,false);
+  await db.transaction(afterRestore);
+  assert.equal((await data.posting()).settings.enabled,false);
   const restored=await openData(target.db,'olive@example.com','practice');
   const {settings}=await restored.posting();
   assert.equal(settings.enabled,false);
@@ -48,9 +53,6 @@ test('full copy keeps claims and receipts, load turns Off and retires even an ea
   assert.deepEqual(security.rows.map(r=>r.relrowsecurity),[true,true]);
 });
 
-import { approve, checkDelivery, serviceSettings } from '../src/content-delivery.js';
-import { recommended, postingFor } from '../src/posting.js';
-import { openApp, OTHER_BUSINESS } from './helpers.mjs';
 
 const demo = postingFor({COPY:'practice'},new Request('https://app.example'));
 function unreliable(overrides) {
@@ -180,4 +182,36 @@ test('no transport on local, practice, mismatched Worker, business or generation
     assert.throws(()=>runtime.open({...c,generation:"old"},[]),/off/);
     assert.equal(JSON.stringify(runtime).includes(secret.key),false);
   }
+});
+
+test('disconnect during a file transfer stops later files and the booking',async t=>{
+  const {data,profile,connect}=await fixture(t);
+  const c=await connect();
+  const media=[];
+  const brand=profile.brand_id;
+  const checksum='a'.repeat(32);
+  for(let i=0;i<2;i++) {
+    const id=crypto.randomUUID();
+    await data.registerFile({id,brand_id:brand,bytes:3,mime:'image/jpeg',checksum});
+    media.push(id);
+  }
+  const [card]=await data.createPosts({brand,platform:'x',choices:[{profile:profile.id}],media,
+    caption:'Two folds.',batch:crypto.randomUUID(),intent:'review'});
+  const object={size:3,etag:checksum,body:new ReadableStream()};
+  const bucket={head:async()=>object,get:async()=>object};
+  let transfers=0,sends=0;
+  const runtime=unreliable({
+    upload:async()=>{transfers++;await data.configurePosting(c.revision,'disconnect');return 'uploaded';},
+    schedule:async()=>{sends++;},
+  });
+  await assert.rejects(approve(data,runtime,bucket,card.id,{...approval(c),previewed:true}),/Check this one/);
+  assert.deepEqual([transfers,sends],[1,0]);
+  assert.equal((await data.getContent(card.id)).delivery,'checking');
+});
+
+test('a closed app needs no timer, the pretend service reports posted when due', async()=>{
+  const service=demo.open({ready:true,service:'pretend',generation:'demo'},[]);
+  const utc='2000-01-01T00:00:00.000Z';
+  const result=await service.status({submissionId:'original',utc});
+  assert.equal(result.state,'posted');
 });

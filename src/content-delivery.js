@@ -77,7 +77,9 @@ export async function approve(data,runtime,bucket,id,body,timeout=8000) {
   const files=cover ? [...media,cover] : media;
   const utc=body.when?.utc;
   const destination=c.links[p.id];
-  const snapshot={platform:p.platform,destination,media,cover,options:post.options,caption:post.caption,utc};
+  const metadata = ({id,mime,bytes}) => ({id,mime,bytes});
+  const snapshot={platform:p.platform,destination,media:media.map(metadata),cover:cover && metadata(cover),
+    options:post.options,caption:post.caption,utc};
   runtime.open(c,profiles).validate(snapshot);
   for (const file of files) await verify(bucket,file);
   if (match(await discover(runtime,c,profiles),p)!==destination) throw noMatch();
@@ -92,15 +94,19 @@ export async function approve(data,runtime,bucket,id,body,timeout=8000) {
   try {
     const deadline=Date.now()+timeout;
     const refs=[];
+    const authorized = async () => {
+      const {settings}=await data.posting();
+      if (settings.revision!==c.revision || !settings.enabled || Date.now()>=deadline || Date.parse(utc)<=Date.now()) throw uncertain();
+      return settings;
+    };
     for (const file of files) {
       const stream=await originalStream(bucket,file);
-      if (Date.now()>=deadline) throw uncertain();
-      refs.push(await bounded(signal=>runtime.open(c,profiles,signal).upload({ ...file,body:stream }),deadline-Date.now()));
+      await authorized();
+      refs.push(await bounded(signal=>runtime.open(c,profiles,signal).upload({ mime:file.mime,bytes:file.bytes,body:stream }),deadline-Date.now()));
     }
     // Off or a role change during transfer stops the booking. A booking
     // already dispatched cannot be recalled by changing local settings.
-    const {settings:current}=await data.posting();
-    if (current.revision!==c.revision || !current.enabled || Date.now()>=deadline || Date.parse(utc)<=Date.now()) throw uncertain();
+    const current=await authorized();
     const receipt=await bounded(signal=>{
       const client=runtime.open(current,profiles,signal);
       return client.schedule(client.prepare(snapshot,refs),utc);

@@ -55,7 +55,7 @@ test('discovery maps six networks, preserves distinct account identity and allow
   ]);
   assert.deepEqual(await connection.profiles(), []);
   assert.deepEqual(calls, Array.from({ length: 2 }, () => ({ url: API + '/users/me/accounts', method: 'GET',
-    headers: { 'blotato-api-key': PLACEHOLDER }, redirect: 'error', credentials: 'omit' })));
+    headers: { 'blotato-api-key': PLACEHOLDER }, redirect: 'manual', credentials: 'omit' })));
 });
 
 test('payloads preserve ordered media, account, time and all supported platform settings', async () => {
@@ -84,7 +84,7 @@ test('payloads preserve ordered media, account, time and all supported platform 
     assert.equal(calls.length, 1);
     const [call] = calls;
     assert.deepEqual({ ...call, body: JSON.parse(call.body) }, { url: API + '/posts', method: 'POST',
-      redirect: 'error', credentials: 'omit', headers: { 'blotato-api-key': PLACEHOLDER, 'Content-Type': 'application/json' },
+      redirect: 'manual', credentials: 'omit', headers: { 'blotato-api-key': PLACEHOLDER, 'Content-Type': 'application/json' },
       body: { post: { accountId: '1234', content: { platform, text: 'A shape', mediaUrls },
         target: { targetType: platform, ...targetExtras } }, scheduledTime: UTC } });
   }
@@ -134,7 +134,7 @@ test('presigned upload uses the original URL and raw bytes, with the credential 
   assert.equal(reservation.headers['blotato-api-key'], PLACEHOLDER);
   assert.match(JSON.parse(reservation.body).filename, /^[0-9a-f-]{36}\.jpg$/);
   assert.deepEqual(upload, { url: SIGNED, method: 'PUT', headers: { 'Content-Type': A.mime },
-    body: pixels, redirect: 'error', credentials: 'omit' });
+    body: pixels, redirect: 'manual', credentials: 'omit' });
 });
 
 test('presigned upload refuses unsafe URLs and unknown or incomplete transfers', async () => {
@@ -207,7 +207,7 @@ test('status requires the original receipt and matching time when supplied', asy
   assert.deepEqual(await connection.status({ submissionId: '../fixture', utc: UTC }), { state: 'checking' });
   assert.equal(calls.length, 15);
   for (const call of calls) assert.deepEqual(call, { url: `${API}/posts/${ID}`, method: 'GET',
-    headers: { 'blotato-api-key': PLACEHOLDER }, redirect: 'error', credentials: 'omit' });
+    headers: { 'blotato-api-key': PLACEHOLDER }, redirect: 'manual', credentials: 'omit' });
 });
 
 test('malformed discovery never leaks provider errors or pretends that no profiles exist', async () => {
@@ -220,4 +220,37 @@ test('malformed discovery never leaks provider errors or pretends that no profil
     await assert.rejects(connection.profiles(), error => error instanceof Refusal && !error.message.includes(PLACEHOLDER));
     assert.equal(calls.length, 1);
   }
+});
+
+test('Worker accepts the request options and streams media without following redirects',async t=>{
+  const {Miniflare,convertV4MiniflareOptions}=await import('miniflare');
+  const {ROOT}=await import('../scripts/lib.mjs');
+  const entry=`
+    import {service} from './src/post-blotato.js';
+    export default {async fetch(){
+      const calls=[];
+      const client=service.connect(crypto.randomUUID(),async (_,init)=>{
+        const req=new Request('https://example.invalid',init);
+        calls.push([req.method,req.redirect]);
+        if(req.method==='GET')return Response.json({items:[]});
+        if(req.method==='POST')return Response.json({presignedUrl:${JSON.stringify(SIGNED)},publicUrl:${JSON.stringify(IMAGE_A)}},{status:201});
+        const bytes=await req.arrayBuffer();
+        return new Response(null,{status:bytes.byteLength===3?204:400});
+      });
+      await client.profiles();
+      await client.upload({mime:'image/jpeg',bytes:3,body:new Response(new Uint8Array(3)).body});
+      return Response.json(calls);
+    }}
+  `;
+  const mf=new Miniflare(convertV4MiniflareOptions({
+    modulesRoot:ROOT,compatibilityDate:'2026-12-01',compatibilityFlags:['nodejs_compat'],
+    modules:[{type:'ESModule',path:ROOT+'fixture.js',contents:entry},
+      ...['src/post-blotato.js','src/refusal.js','public/content-rules.js'].map(file=>({type:'ESModule',path:ROOT+file}))],
+    outboundService:()=>assert.fail('no outbound calls'),
+  }));
+  t.after(()=>mf.dispose());
+  const result=await mf.dispatchFetch('https://example.invalid');
+  const body=await result.text();
+  assert.equal(result.status,200,body);
+  assert.deepEqual(JSON.parse(body),[['GET','manual'],['POST','manual'],['PUT','manual']]);
 });

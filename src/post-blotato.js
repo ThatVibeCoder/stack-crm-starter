@@ -94,7 +94,7 @@ function connect(key, request) {
 
   async function send(url, init) {
     try {
-      const response = await request(url, { ...init, redirect: 'error', credentials: 'omit' });
+      const response = await request(url, { ...init, redirect: 'manual', credentials: 'omit' });
       return response?.redirected ? null : response;
     } catch {
       return null;
@@ -218,7 +218,7 @@ function connect(key, request) {
 export const service = Object.freeze({
   id: 'blotato',
   label: 'Blotato',
-  cost: 'Solo is $29 a month for five accounts. Connecting one more on a full Solo plan costs $5 a month and adds a charge that day. Lower paid slots in Billing after disconnecting an account. Check when the seven-day trial ends. Posting by hand is free.',
+  cost: 'Solo is $29 a month for five accounts. Connecting one more on a full Solo plan costs $5 a month and adds a charge that day. Lower paid slots in Billing after disconnecting an account. The seven-day trial needs a card. Cancel before it ends to avoid a charge. Posting by hand is free.',
   steps: 'Open Accounts in Blotato and connect the profile you want to use. Instagram needs a Business or Creator account. Choose a personal LinkedIn profile. Find the full key in Blotato’s API settings, including any = at the end, and follow the CRM’s connection steps. Check available slots before sending media. The trial allows five published posts total and five bookings up to seven days ahead. Solo allows 200 open bookings up to nine months ahead and three TikTok accounts in any 24 hours.',
   links: [
     { label: 'Accounts', url: 'https://my.blotato.com/accounts' },
