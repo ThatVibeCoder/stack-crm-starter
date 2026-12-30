@@ -6,7 +6,7 @@ Why our copy is the way it is, so nobody undoes it by accident.
 
 ## Next
 - [x] Save one execution per run and check History, copies and access.
-- [ ] Report starts and finishes from scheduled jobs and teams.
+- [x] Report starts and finishes from scheduled jobs and teams.
 - [ ] Link Automations to Executions and check the table on phones and computers.
 - [x] Keep one claim per approved post and turn posting off on restore.
 - [x] Connect a service, send once and read back the result.
