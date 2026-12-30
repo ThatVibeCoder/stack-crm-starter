@@ -2,6 +2,15 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 17. A calmer look (December 30, 2026)
+- Closed, the menu is a strip of icons. Point at it and it opens over the page. Click the button at the top to keep it open.
+- White cards with thin edges, near-black main buttons, one matching set of icons and a new logo. Color is kept for what needs attention.
+- Content's calendar shows the whole month.
+- Approving a post offers the next free time if the one asked for is taken.
+- `docs/how-it-looks.md` is new, so agents keep the look when they change a screen.
+
+The files in `public/` for the menu, styles, icons and Content changed. The database didn't.
+
 ## 16. A simpler menu (December 29, 2026)
 - While the menu is closed, move the mouse to the left edge and it slides out over the page. Move away and it goes back.
 - Click a place and its links open under it, while the last ones close. Click it again to close them. There's no separate arrow.

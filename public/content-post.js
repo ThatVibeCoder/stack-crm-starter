@@ -21,7 +21,8 @@ export function moveForm(ctx,p,approve=false) {
   const profile=account(ctx,p);
   const busy=ctx.posts.filter(r=>r.profile_id===profile.id && r.slot_at).map(r=>r.slot_at);
   const free=openings(profile.weekly,zone,now,busy);
-  const initial=p.slot_at || (p.proposed_at>now?p.proposed_at:free[0]);
+  // Someone else's post may have taken the time this one asked for.
+  const initial=p.slot_at || (p.proposed_at>now && !busy.includes(p.proposed_at)?p.proposed_at:free[0]);
   const first=local(initial || now,zone);
   const day=el('input',{type:'date',required:true,value:first.day,min:local(now,zone).day});
   const time=el('input',{type:'time',required:true,value:initial?first.time:''});

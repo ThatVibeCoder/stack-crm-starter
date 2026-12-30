@@ -58,7 +58,7 @@ for (const [width, height, zone] of [[390, 844, 'Pacific/Kiritimati'], [1440, 76
     await page.route('**/api/content/setup', route => route.fulfill({ json: setup }));
     await page.route('**/api/content/posts?platform=x', route => route.fulfill({ json: posts }));
     const calendar = base + '/#content/x/calendar?brand=' + brand.id + '&mode=month';
-    for (const [month, start, end] of [['', 2, 4], ['2091-12', 0, 4], ['2092-01', 2, 6], ['2092-02', 4, 8]]) {
+    for (const [month, start, end] of [['', 0, 4], ['2091-12', 0, 4], ['2092-01', 2, 6], ['2092-02', 4, 8]]) {
       await page.goto(calendar + (month ? '&month=' + month : ''));
       await page.locator('.content[data-here="' + new URL(page.url()).hash + '"] .cc-calendar-grid').waitFor();
       const grid = page.locator('.cc-calendar-grid');

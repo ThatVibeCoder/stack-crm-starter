@@ -1,4 +1,4 @@
-// The menu down the side. Click a place and its links open under it. Closed, it slides out when the mouse reaches the left edge. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
+// The menu down the side. Click a place and its links open under it. Closed, it's a strip of icons that opens over the page for the mouse or the keyboard. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { PLATFORMS } from './content-rules.js';
 import { el } from './ui.js';
 import { icon } from './icons.js';
@@ -18,7 +18,7 @@ const remembered = (key) => { try { return key && localStorage.getItem(key); } c
 
 export function showBadge(badge, { name, color }) {
   badge.textContent = [...name.trim()][0]?.toUpperCase() ?? '';
-  badge.style.borderBottom = '4px solid var(--' + color + ')';
+  badge.style.backgroundColor = 'var(--' + color + ')';
 }
 
 export function showBusiness(me) {
@@ -78,7 +78,10 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       toggle.setAttribute('aria-expanded', String(open));
       links.classList.toggle('open',open);
     }
-    toggle.onclick = () => expand(!links.classList.contains('open'));
+    toggle.onclick = () => {
+      // A tap on the closed strip has no hover to open it first.
+      if (strip() && !document.body.classList.contains('peek')) { showMenu(true); expand(true); } else expand(!links.classList.contains('open'));
+    };
     links.onkeydown = event => {
       if (event.key === 'Escape') { event.stopPropagation(); expand(false); }
     };
@@ -86,6 +89,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
       const active = location.hash.match(/^#content\/([a-z]+)/)?.[1];
       const brand = new URLSearchParams(location.hash.split('?')[1]).get('brand');
       if (active) expand(true);
+      toggle.classList.toggle('here', Boolean(active));
       for (const link of links.querySelectorAll('a')) {
         const network = link.dataset.platform;
         link.href = '#content/'+network+(active && /^[a-f0-9-]{36}$/.test(brand)?'?brand='+brand:'');
@@ -108,7 +112,14 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   };
   choices.addEventListener('toggle', (event) => { if (event.newState === 'open') place(); });
 
-  const fold = el('button', { type: 'button', class: 'fold', 'aria-label': 'Close the menu', title: 'Close the menu  [', onclick: () => (phone.matches ? closeMenu() : showMenu(false)) }, icon('fold'));
+  const fold = el('button', { type: 'button', class: 'fold', onclick: () => (phone.matches ? closeMenu() : showMenu(strip())) }, icon('fold'));
+  const strip = () => !phone.matches && document.body.classList.contains('no-menu');
+  // In the strip opened by the mouse, the same button keeps it open.
+  function nameFold() {
+    const label = strip() ? 'Keep the menu open' : 'Close the menu';
+    fold.setAttribute('aria-label', label);
+    fold.title = label + '  [';
+  }
   const unfold = document.getElementById('show-menu');
   unfold.replaceChildren(icon('fold'));
   unfold.onclick = () => showMenu(true);
@@ -117,23 +128,26 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     document.body.classList.add('smooth'); // only now, so the page doesn't slide as it first opens
     document.body.classList.toggle('no-menu', !open);
     remember(key('width'), open ? 'open' : 'folded');
+    nameFold();
     (open ? fold : unfold).focus({ preventScroll: true });
   }
 
-  // Closed, it slides out over the page for a mouse at the left edge or on the button, and back when the mouse leaves.
+  // The strip opens over the page while the mouse or the keyboard is in it, and closes after.
   let soon, going = false;
-  const near = [document.getElementById('menu-edge'), unfold, side];
+  const near = [unfold, side];
   function peek(open) {
     // Someone using it keeps it: an open list, or the keyboard inside.
     if (!open && (choices.matches(':popover-open') || side.querySelector(':focus-visible'))) open = document.body.classList.contains('peek');
-    going = open && !phone.matches && document.body.classList.contains('no-menu');
+    going = open && strip();
+    if (going) document.body.classList.add('smooth');
     document.body.classList.toggle('peek', going);
   }
   function hide() {
     clearTimeout(soon);
     if (choices.matches(':popover-open')) choices.hidePopover();
-    if (document.body.classList.contains('peek') && side.contains(document.activeElement)) unfold.focus({ preventScroll: true });
+    const inside = document.body.classList.contains('peek') && side.contains(document.activeElement);
     document.body.classList.remove('peek');
+    if (inside) unfold.focus({ preventScroll: true });
     going = false;
   }
   const later = (open, wait) => {
@@ -144,13 +158,14 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   };
   for (const spot of near) {
     // A real move, so closing the menu with the mouse resting here doesn't bring it straight back.
-    spot.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' && !event.buttons && !phone.matches && document.body.classList.contains('no-menu')) later(true, 80); });
+    spot.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' && !event.buttons && strip()) later(true, 60); });
     // From one of these to another is still the menu. Out of the window gets longer, as it's easy to overshoot the edge.
     spot.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch' && !near.some((one) => one.contains(event.relatedTarget))) later(false, event.relatedTarget ? 250 : 800); });
   }
   main.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') later(false, 250); });
   // Done with the keyboard or the list, and the mouse is elsewhere.
   const done = () => { if (!near.some((one) => one.matches(':hover'))) later(false, 250); };
+  side.addEventListener('focusin', (event) => { if (strip() && event.target.matches(':focus-visible')) { clearTimeout(soon); peek(true); } });
   side.addEventListener('focusout', done);
   choices.addEventListener('toggle', (event) => { if (event.newState === 'closed') done(); });
 
@@ -179,9 +194,10 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   // A narrow window starts with the menu closed, so the board gets the room. After that it is their choice.
   document.body.classList.toggle('no-menu', (remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
+  nameFold();
   markPlace(...location.hash.slice(1).split('/'));
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(null); hide(); groups.forEach((update) => update()); });
+  phone.addEventListener('change', () => { closeMenu(null); hide(); nameFold(); groups.forEach((update) => update()); });
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || choices.matches(':popover-open') || document.querySelector('dialog[open]')) return; // that closes first

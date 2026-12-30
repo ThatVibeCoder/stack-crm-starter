@@ -71,7 +71,7 @@
   align-items: center;
   justify-items: center;
   overflow: hidden;
-  background: var(--page);
+  background: var(--soft);
 }
 
 .preview-stage img, .preview-stage video {
@@ -206,7 +206,7 @@
   pointer-events: none;
 }
 .preview-tiktok .preview-tiktok-info button { pointer-events: auto; color: white; }
-.preview-tiktok .preview-handle { color: #dfe6f1; }
+.preview-tiktok .preview-handle { color: var(--line); }
 .preview-tiktok .preview-caption-text { max-height: 8rem; overflow: auto; pointer-events: auto; }
 .preview-tiktok .preview-avatar { height: 26px; width: 26px; }
 .preview-tiktok .preview-identity { padding-block: 5px; }
@@ -243,7 +243,7 @@
 
 .preview-youtube .preview-video-stage video { max-height: 33rem; }
 .preview-youtube-title { display: block; padding: 12px 12px 2px; font-size: 1.15rem; overflow-wrap: anywhere; }
-.preview-youtube .preview-caption { margin: 0 12px 10px; padding: 8px; border-radius: 8px; background: var(--page); }
+.preview-youtube .preview-caption { margin: 0 12px 10px; padding: 8px; border-radius: 8px; background: var(--soft); }
 
 .preview-linkedin .preview-actions { justify-content: space-around; border-top: 1px solid var(--line); font-size: .9rem; }
 .preview-linkedin .preview-media { min-height: 8rem; }

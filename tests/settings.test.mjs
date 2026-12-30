@@ -113,7 +113,7 @@ test('settings links work by keyboard, survive reload and stay on the phone scre
   for (const value of await color.locator('option').evaluateAll((options) => options.map((option) => option.value))) {
     await color.selectOption(value);
     assert.equal(await page.locator('.preview-name .letter').evaluate((badge) =>
-      getComputedStyle(badge).borderBottomColor === getComputedStyle(document.querySelector('.business-dot')).backgroundColor), true, value);
+      getComputedStyle(badge).backgroundColor === getComputedStyle(document.querySelector('.business-dot')).backgroundColor), true, value);
   }
   await color.selectOption('teal');
   assert.equal(await page.locator('.preview-name strong').innerText(), 'Maple Studio');

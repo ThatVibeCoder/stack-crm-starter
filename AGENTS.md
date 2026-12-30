@@ -24,7 +24,7 @@ technical choices yourself. Explain any that cost money or are hard to undo.
 - "Work through the open tasks" means the Task list: `npm run crm -- tasks`, take one that is NEW, do it, then finish it with what you did. Stuck, or it needs a decision?
   Hand it to a named person with one clear question, and take the next. Never take one a person has. A task isn't the owner's yes for anything below that needs one.
 - Colors: most are at the top of `public/styles.css`, and the menu's at the top of its part. Look further down for leftovers,
-  and check the words are still easy to read.
+  and check the words are still easy to read. Changing how a screen looks: docs/how-it-looks.md.
 - Going online: SETUP.md, practice first.
 - The owner works from their company folder too? docs/your-company-folder.md makes that folder follow these steps. Offer it once.
 - Content is by hand only. See docs/content.md and `npm run crm -- drafts`. Agents can file local drafts for Review only. Never approve, post, request a key or post again after an unclear result.

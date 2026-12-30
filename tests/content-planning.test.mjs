@@ -162,7 +162,7 @@ test('review actions fit a laptop and the post has the same Needs review label',
   assert.deepEqual({ visible: bottom <= desktop.viewport.height, state }, { visible: true, state: 'Needs review' });
 });
 
-test('late in a month, Calendar opens at today with earlier posts one click away', { skip }, async () => {
+test('late in a month, Month shows all of it, and a list opens at today with earlier posts one click away', { skip }, async () => {
   const page = await open('owner', 'leads', desktop);
   const { brand, profile } = await setup(page, 'Late');
   const data = await api(page, 'GET', '/content/setup');
@@ -174,12 +174,14 @@ test('late in a month, Calendar opens at today with earlier posts one click away
   }));
   await page.route('**/api/content/posts?platform=x', route => route.fulfill({ json: posts }));
   await go(page, 'x/calendar?brand=' + brand.id);
-  const today = page.locator('.cc-calendar-day-number[aria-current=date]');
-  const top = await today.evaluate(node => node.getBoundingClientRect().top);
+  await page.locator('.cc-calendar-day-number[aria-current=date]').waitFor();
+  assert.equal(await page.locator('.cc-calendar-day:not(.cc-calendar-outside)').count(), 31, 'the whole month');
+  await page.getByText('Paper 15').waitFor();
+  assert.equal(await page.getByText('Show earlier').count(), 0);
   await page.setViewportSize(PHONE.viewport);
   await page.reload();
   const first = await page.locator('.cc-calendar-list h3').first().innerText();
-  assert.ok(top > 0 && top < desktop.viewport.height && first.includes('Dec 30'), JSON.stringify({ top, first }));
+  assert.ok(first.includes('Dec 30'), first);
   await page.getByText('Show earlier', { exact: true }).click();
   await page.getByText('Paper 15').waitFor();
   await page.getByText('Today', { exact: true }).click();
@@ -302,4 +304,33 @@ test('a distant calendar opening stays weekly through Review, approval and Move'
   await page.locator('.cc-form [type=submit]').click();
   await page.locator('.cc-form').waitFor({ state: 'hidden' });
   await check('slot_at', instants(next, '09:00', zone)[0]);
+});
+
+test('two posts want the same opening: approving the second offers the next one', { skip }, async () => {
+  const page = await open('owner');
+  const { brand, profile } = await setup(page, 'Same time', 'x', crypto.randomUUID());
+  await api(page, 'PATCH', '/content/profiles/' + profile.id + '/times', { version: 1, weekly: [[5, '09:00']] });
+  await go(page, 'x/calendar?brand=' + brand.id + '&month=' + (year + 6) + '-11');
+  const opening = await page.locator('.cc-calendar-day:not(.cc-calendar-outside) .cc-calendar-opening').first().getAttribute('href');
+  const wanted = new URLSearchParams(opening.split('?')[1]).get('at');
+  const ids = [];
+  for (const caption of ['First', 'Second']) {
+    await page.goto(base + '/' + opening);
+    await page.getByLabel('Caption').fill(caption);
+    const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/content/posts'));
+    await click(page, 'Send to Review');
+    ids.push((await (await created).json())[0].id);
+    await page.locator('.cc-controls').waitFor();
+  }
+  const slots = [];
+  for (const id of ids) {
+    await go(page, 'x/post/' + id);
+    await page.reload();
+    await click(page, 'Approve');
+    await page.locator('.cc-form [type=submit]').click();
+    await page.getByText('Move', { exact: true }).waitFor();
+    slots.push((await api(page, 'GET', '/content/posts/' + id)).slot_at);
+  }
+  assert.equal(slots[0], wanted);
+  assert.ok(slots[1] && slots[1] !== wanted, slots[1]);
 });

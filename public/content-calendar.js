@@ -34,8 +34,8 @@ export function calendar(ctx) {
   const mode = list ? 'list' : 'month';
   const first = month + '-01';
   const next = monthStep(month, 1) + '-01';
-  // An explicit month (arrows or Show earlier) always gives the whole month.
-  const fromToday = !selectedDay && !filter && !validMonth(requestedMonth);
+  // Month always shows the whole month. A list starts at today, with the days before it one click away.
+  const fromToday = list && !selectedDay && !filter && !validMonth(requestedMonth);
   // The grid draws complete weeks. Use those very same bounds for cards and openings.
   // Lists stay within the requested day or month. The end is exclusive.
   const single = selectedDay && list;
@@ -205,7 +205,7 @@ export function calendar(ctx) {
       el('strong', {}, monthLabel.format(date(first))),
       link('›', calendarLink({ month: monthStep(month, 1), mode }), 'cc-calendar-arrow', { 'aria-label': 'Next month' }),
       link('Today', calendarLink({ mode }), 'cc-calendar-button'),
-      fromToday && (list ? today > first : monday(today) > monday(first)) &&
+      fromToday && today > first &&
         link('Show earlier', calendarLink({ month, mode }), 'cc-calendar-button')),
     el('div', { class: 'cc-calendar-nav' },
       link('Month', calendarLink({ month: fromToday ? '' : month, mode: 'month' }), 'cc-calendar-button', { 'aria-current': !list ? 'page' : null }),
