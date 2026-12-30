@@ -121,8 +121,9 @@ async function start() {
   });
   addEventListener('hashchange', async () => {
     if (document.querySelector('.signed-out')) return;
-    if (document.querySelector('dialog[open] .cc-form') && !leaveDialog()) {
-      history.replaceState(history.state, '', document.querySelector('dialog[open] .cc-form').dataset.here);
+    const tied = document.querySelector('dialog[open] form[data-here]');
+    if (tied && !leaveDialog()) {
+      history.replaceState(history.state, '', tied.dataset.here);
       return;
     }
     if (!leaveBoard() || (leaveSettings && !leaveSettings())) return;

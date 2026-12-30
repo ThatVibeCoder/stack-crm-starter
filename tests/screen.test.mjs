@@ -314,6 +314,11 @@ test('a name typed at the end of a column becomes a lead there, and survives a r
   await page.keyboard.type('Next Nell'); // the box is ready for the next one
   await page.getByRole('button', { name: 'More details' }).click();
   assert.deepEqual([await page.locator('#field-name').inputValue(), await page.locator('#field-stage_id').inputValue()], ['Next Nell', 'stage-talking']);
+  assert.equal(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
+  page.once('dialog', prompt => prompt.dismiss());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('dialog[open] #field-name').count(), 1);
+  page.once('dialog', prompt => prompt.accept());
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Add a lead to Talking' }).press('Enter');
   await name.press('Escape');

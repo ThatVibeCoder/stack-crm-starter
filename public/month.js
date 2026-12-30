@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 
 let main, me;
 let clients = [], plans = [];
-let order = [];            // hold rows still while someone ticks things off
+let places = new Map();    // row order and section while someone ticks things off
 let opened = new Set();    // whose tasks are showing
 let removed = new Map();   // tasks just taken off, by id, so they can be put back
 let ticking = new Map();   // boxes just changed, by id, so a refresh that lands before the save can't flip them back
@@ -17,7 +17,7 @@ let drawn = '';
 let asked = 0, newest = 0; // so an earlier answer that arrives late can't replace a later one
 
 export async function monthScreen(container, person) {
-  main = container; me = person; order = []; opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
+  main = container; me = person; places = new Map(); opened = new Set(); removed = new Map(); ticking = new Map(); drawn = '';
   await reload();
 }
 
@@ -46,17 +46,7 @@ export async function reload() {
 // What needs someone comes first. The server's order (src/months.js) already follows this.
 const GROUPS = [['Needs help', ['behind']], ['On the way', ['under pace', 'on pace', 'part month', 'not opened']], ['All done', ['all done']], ['Not active now', ['paused', 'not started', 'not set up', 'ended']]];
 
-// Keep the row order while tasks are open. If a status changes, start a new heading
-// right there. Closing the last row puts everyone back in the server's order.
-function groups(rows) {
-  const sections = [];
-  for (const client of rows) {
-    const group = GROUPS.find(([, states]) => states.includes(client.state)) ?? GROUPS.at(-1);
-    if (sections.at(-1)?.group !== group) sections.push({ group, theirs: [] });
-    sections.at(-1).theirs.push(client);
-  }
-  return sections;
-}
+const groupOf = client => GROUPS.find(([, states]) => states.includes(client.state)) ?? GROUPS.at(-1);
 
 // The date counts too: overnight, everyone is a day further on.
 const state = () => today() + JSON.stringify([clients, plans]);
@@ -67,16 +57,22 @@ function draw() {
   const isOwner = me.role === 'owner';
   const behind = clients.filter((client) => client.state === 'behind').length;
   const about = !clients.length || !plans.length ? '' : !behind ? 'Nobody is behind' : behind === 1 ? '1 client is behind' : `${behind} clients are behind`;
-  const ids = clients.map(client => client.id);
-  order = opened.size ? [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))] : ids;
-  const inOrder = [...clients].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  // Keep the rows and headings in place until the last task list closes.
+  if (!opened.size) places.clear();
+  const byId = new Map(clients.map(client => [client.id, client]));
+  for (const client of clients) if (!places.has(client.id)) places.set(client.id, groupOf(client));
+  const inOrder = [...places.keys()].map(id => byId.get(id)).filter(Boolean);
   const mine = isOwner ? [] : inOrder.filter((client) => client.is_mine);
   const rest = inOrder.filter((client) => !mine.includes(client));
   const list = (some) => el('div', { class: 'list' },
     el('div', { class: 'columns', 'aria-hidden': 'true' }, ['Client', 'Left to do', 'Done', 'Time left', 'Looked after by', 'Status'].map((title) => el('span', {}, title))),
-    groups(some).flatMap(({ group, theirs }) => {
+    GROUPS.flatMap(section => {
+      const theirs = some.filter(client => places.get(client.id) === section);
+      if (!theirs.length) return [];
+      const group = groupOf(theirs[0]);
+      const mixed = theirs.some(client => groupOf(client) !== group);
       const left = theirs.reduce((sum, client) => sum + leftFor(client), 0);
-      return [el('h3', { class: `group-name ${group[1][0].replace(' ', '-')}` }, group[0], left > 0 && el('span', {}, `${plural(left, 'task')} left`)),
+      return [el('h3', { class: `group-name ${mixed ? 'mixed' : group[1][0].replace(' ', '-')}` }, mixed ? 'Mixed progress' : group[0], left > 0 && el('span', {}, `${plural(left, 'task')} left`)),
         ...theirs.flatMap((client) => [row(client), opened.has(client.id) && inside(client)])];
     }));
   const summary = [about && `${about}. `, "What each client's plan owes."];

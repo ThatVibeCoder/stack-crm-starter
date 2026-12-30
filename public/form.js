@@ -94,6 +94,7 @@ function openForm(table, record, { request: addRequest, stages, onSaved, just, t
 
   const typed = (key) => (key === 'value' ? Number(inputs[key].value || 0) : inputs[key].value.trim());
   const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
+  if (addRequest) start.name = ''; // a name brought over from the board is still unsaved
   const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
 
   // The owner can change the stages while this form is open. The choices follow, and everything typed stays. If the picked
@@ -270,6 +271,7 @@ function openForm(table, record, { request: addRequest, stages, onSaved, just, t
     } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   };
 
+  if (addRequest) form.dataset.here = location.hash;
   openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past),
     () => Object.keys(changes()).length > 0, () => removeEventListener('stages', followStages));
   if (inputs.stage_id) {

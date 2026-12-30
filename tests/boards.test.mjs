@@ -149,10 +149,13 @@ test('unticking changes the group without moving the row or keyboard', { skip },
     return heading.firstChild.textContent;
   });
   assert.equal(await group(), 'All done');
+  const top = () => page.locator('.their-month:has(#open-done)').evaluate(row => row.getBoundingClientRect().top);
+  const start = await top();
   await page.locator('#task-finished').uncheck();
   await page.locator('.their-month.on-pace #open-done').waitFor();
   assert.equal(await group(), 'On the way');
   assert.deepEqual(await order(), before);
+  assert.equal(await top(), start);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'task-finished');
   await page.keyboard.press('Space');
   await page.locator('.their-month.all-done #open-done').waitFor();
@@ -254,4 +257,32 @@ test('if a teammate removes the empty stage, the unfinished name stays available
   await page.getByRole('button', { name: 'More details' }).click();
   assert.equal(await page.locator('#field-name').inputValue(), 'Keep this');
   assert.equal(await page.locator('#field-stage_id').inputValue(), '');
+});
+
+test('More details keeps the draft warning across a page change', { skip }, async () => {
+  const page = await open('owner');
+  await (await quick(page)).fill('In progress');
+  await page.getByRole('button', { name: 'More details' }).click();
+  let warned = false;
+  page.once('dialog', dialog => { warned = true; return dialog.dismiss(); });
+  await go(page, 'clients');
+  await page.waitForFunction(() => location.hash === '#leads' || document.querySelector('.screen.clients'));
+  assert.ok(warned);
+  assert.equal(await page.locator('dialog[open] #field-name').inputValue(), 'In progress');
+  assert.equal(new URL(page.url()).hash, '#leads');
+});
+
+test('a retry of a completed task after midnight keeps its original date', { skip }, async () => {
+  const page = await open('owner');
+  const [first, retry] = await page.evaluate(async dates => {
+    const body = JSON.stringify({ name: 'Finished yesterday', status: 'Done', request: crypto.randomUUID() });
+    const results = [];
+    for (const date of dates) {
+      const response = await fetch('/api/to_dos', { method: 'POST', body, headers: { 'x-client-board': '1', 'x-today': date } });
+      results.push(await response.json());
+    }
+    return results;
+  }, [-1, 0].map(offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)));
+  assert.ok(first.id);
+  assert.deepEqual(retry, first);
 });

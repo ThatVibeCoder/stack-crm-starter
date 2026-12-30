@@ -510,7 +510,8 @@ function dataFor(db, user, today, copy) {
     const wanted = linksOf(clean(TO_DO, input));
     if (!wanted.name) throw new Refusal(400, "What needs doing can't be empty.");
     const record = withStatus({ person_id: '' }, wanted);
-    return writeAdd('to_dos', request, record, (sql, now, id) => newToDo(sql, now, record, { id }));
+    // A retry the next day must keep the original completion date and byline.
+    return writeAdd('to_dos', request, { ...wanted, status: record.status }, (sql, now, id) => newToDo(sql, now, record, { id }));
   }
 
   async function newToDo(sql, now, record, { id, ...source }) {
