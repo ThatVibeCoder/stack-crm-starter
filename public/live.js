@@ -22,6 +22,9 @@ export async function checkSession(path, me, firstCheck = false) {
 // Keep the draft in this tab, out of sight until the same person signs back in.
 function signedOut(me, firstCheck) {
   if (document.querySelector('.signed-out')) return;
+  document.querySelector('.content-editor')?.signedOut();
+  document.querySelectorAll('video').forEach(video=>video.pause());
+  document.querySelectorAll('.content-preview').forEach(box=>box.dispose?.());
   const draft = unsaved();
   const title = document.title;
   const here = location.hash;
@@ -38,6 +41,7 @@ function signedOut(me, firstCheck) {
       box.close();
       box.remove();
       document.title = title;
+      document.querySelector('.content-editor')?.signedIn();
       if (location.hash !== here) dispatchEvent(new HashChangeEvent('hashchange'));
       await current.refreshLate();
     }));

@@ -1,3 +1,4 @@
+import { preview } from './content-preview.js';
 import { button, el, toast } from './ui.js';
 import { post } from './server.js';
 import { local, instants, openings, PLATFORMS } from './content-rules.js';
@@ -49,6 +50,7 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
   if(ctx.brand.archived || account(ctx,p).archived) return el('p',{},'Archived. Restore in Settings to make changes.');
   const add=(title,run,cls)=>controls.append(button(title,run,cls));
   if(!full) controls.append(el('a',{href:ctx.href('post/'+p.id)},'Open'));
+  if(['draft','review','rejected'].includes(p.state)) controls.append(el('a',{href:ctx.href('post/'+p.id+'/edit')},'Edit'));
   if(!ctx.owner) return controls;
   if(p.state==='review') {
     add('Reject',()=>{
@@ -82,18 +84,21 @@ export function detail(ctx,p,siblings) {
   const at=p.slot_at || p.proposed_at;
   const when=at && local(at,zone);
   const screen=el('div',{class:'cc-detail'});
-  const media=el('section',{class:'cc-panel cc-originals'});
+  let checked = !p.media.length;
+  const media = preview(ctx.platform,account(ctx,p),p,files,ready=>{checked=ready;});
+  ctx.dispose=()=>media.dispose();
   const ids=[...p.media,...(p.options.coverId?[p.options.coverId]:[])];
-  for(const id of ids) {
-    const src='/api/content/files/'+id;
-    media.append(files.find(f=>f.id===id)?.mime==='video/mp4'?el('video',{src,controls:true,playsInline:true,muted:true}):el('img',{src,alt:'Post attachment'}));
-  }
-  media.append(el('p',{class:'cc-caption'},p.caption));
   const missed=p.state==='scheduled' && at<=ctx.now;
-  const ready=()=>[...media.querySelectorAll('img,video')].every(n=>n.tagName==='IMG'?n.naturalWidth:n.played.length);
+  const ready=()=>checked;
   const info=el('div',{class:'cc-side'},el('section',{class:'cc-panel'},
     el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},missed?'Missed':p.state)),
     el('p',{},when?[when.day,when.time,zone,when.offset].join(' · '):'No time yet'),
+    p.caption && el('p',{class:'cc-caption'},p.caption),
+    Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{
+      const name=key.replace(/([A-Z])/g,' $1').toLowerCase();
+      const shown=key==='coverId'?'Separate JPEG':key==='coverIndex'?'Photo '+(value+1):key==='frameMs'?value/1000+' seconds':typeof value==='boolean'?(value?'Yes':'No'):value;
+      return el('span',{class:'cc-tag'},name+' · '+shown);
+    })),
     p.reason && el('p',{class:'cc-error'},p.reason),
     p.agent && el('p',{},'Filed by '+p.agent),
     p.posted_at && el('p',{},'Marked posted '+new Date(p.posted_at).toLocaleString()),

@@ -1,4 +1,5 @@
 // One platform at a time. Keep the entire set of reservations when narrowing the visible list.
+import { editor } from './content-editor.js';
 import { PLATFORMS, local, openings } from './content-rules.js';
 import { button, el, handsOff, keepFocus, toast } from './ui.js';
 import { getFresh } from './server.js';
@@ -37,7 +38,7 @@ function header(ctx) {
   const tabs = [['','Overview'],['review','Review'],['calendar','Calendar']];
   const heading = el('div',{class:'cc-heading'},el('div',{class:'cc-identity'},icon(platform),el('div',{},
     el('h1',{},PLATFORMS[platform].name),quiet(brand?brand.name+' · '+brand.zone:'Content'))),
-    el('div',{class:'cc-tools'},
+    !ctx.editing && el('div',{class:'cc-tools'},
       brands.length>1 && filter('Brand',brands.map(b=>[b.id,b.name]),'brand'),
       allProfiles.length>0 && filter('Account',[['','All accounts'],...allProfiles.map(p=>[p.id,'@'+p.handle])],'profile'),
       allProfiles.length>0 && link(href('new'),'+ Create post','cc-primary')));
@@ -114,6 +115,7 @@ function setup(ctx) {
 export function reload() { return document.querySelector('.screen.content')?.refresh?.(); }
 export async function contentScreen(box,me,view) {
   const [path,search] = view.split('?');
+  const personKey = crypto.subtle && await crypto.subtle.digest('SHA-256',new TextEncoder().encode(me.email));
   const [platform,tab='',id,edit] = path.split('/');
   let generation=0, ctx, timer;
   box.dispose=()=>{clearTimeout(timer);ctx?.dispose?.();generation++;};
@@ -125,6 +127,8 @@ export async function contentScreen(box,me,view) {
     await handsOff();
     if (!box.isConnected || request!==generation || (!force && (ctx?.dragging || document.querySelector('dialog[open]')))) return;
     const {now,files,storage}=data;
+    const revision = id && JSON.stringify([all.find(p=>p.id===id),data.profiles,data.brands]);
+    if (id && !force && revision===ctx?.revision) return;
     const post=id && all.find(p=>p.id===id);
     const target=post && data.profiles.find(p=>p.id===post.profile_id);
     const brands=data.brands.filter(b=>!b.archived || b.id===target?.brand_id);
@@ -149,13 +153,17 @@ export async function contentScreen(box,me,view) {
       return p.state===filter;
     }
     ctx?.dispose?.();
-    ctx={me,owner:me.role==='owner',brand,brands,platform,tab,query,profiles,allProfiles,now,posts,files,storage,href,matches,
+    ctx={me,revision,person:personKey && btoa(String.fromCharCode(...new Uint8Array(personKey))),owner:me.role==='owner',brand,brands,platform,tab,query,profiles,allProfiles,now,posts,files,storage,href,matches,
       thumb:p=>thumb(p,files),refresh:()=>draw(true),openMove:p=>moveForm(ctx,p),move:(p,when)=>movePost(ctx,p,when)};
+    ctx.editing=Boolean((tab==='new' || (edit && post && ['draft','review','rejected'].includes(post.state))) && brand && allProfiles.length && !brand.archived && !target?.archived);
+    ctx.allPosts=all.filter(p=>allProfiles.some(s=>s.id===p.profile_id));
     const content = id && !post ? el('p',{class:'empty'},'Post unavailable') :
       !brand || !allProfiles.length ? setup(ctx) :
+      ctx.editing ? editor(ctx,post || null) :
       tab==='post' ? detail(ctx,post,all.filter(p=>p.batch===post.batch)) :
       tab==='calendar' ? el('section',{class:'cc-panel'},el('h2',{},'Calendar'),posts.filter(p=>matches(p,query.get('filter')||'scheduled')).sort((a,b)=>a.slot_at.localeCompare(b.slot_at)).map(p=>link(href('post/'+p.id),date(p.slot_at,brand.zone)+' · '+titleOf(p)))) :
       tab==='review' ? review(ctx) : overview(ctx);
+    if(ctx.editing) ctx.dispose=()=>content.dispose();
     keepFocus(box,()=>box.replaceChildren(header(ctx),content));
     if (brand && (query.get('brand')!==brand.id || search!==query.toString())) {
       query.set('brand',brand.id);
@@ -164,7 +172,7 @@ export async function contentScreen(box,me,view) {
     }
     box.dataset.here=location.hash;
     clearTimeout(timer);
-    timer=setTimeout(()=>draw().catch(error=>toast(error.message,true)),61000-Date.parse(now)%60000);
+    if(!ctx.editing) timer=setTimeout(()=>draw().catch(error=>toast(error.message,true)),61000-Date.parse(now)%60000);
   }
   box.refresh=()=>draw();
   await draw();

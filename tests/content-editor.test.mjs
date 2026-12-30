@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {after,before,test} from 'node:test';
+import {api,open,PHONE,skip,startApp,stopApp} from './browser.mjs';
+before(startApp);
+after(stopApp);
+test('a staff draft survives Back and creates two separate review cards', {skip}, async()=>{
+  const owner=await open('owner');
+  const brand=await api(owner,'POST','/content/brands',{name:'Paper Fleet',zone:'UTC'});
+  for (const handle of ['paperfold','paperboat']) await api(owner,'POST','/content/profiles',{brand_id:brand.id,platform:'x',handle});
+  const p=await open('staff','content/x',PHONE);
+  await p.getByText('+ Create post').click();
+  await p.locator('.editor-check input').nth(1).waitFor();
+  for (const check of await p.locator('.editor-check input').all()) await check.check();
+  const caption=p.getByLabel('Caption');
+  await caption.fill('New boats in the window.');
+  p.once('dialog',d=>d.dismiss());
+  await p.goBack();
+  await p.waitForURL(/content\/x\/new/);
+  assert.equal(await caption.inputValue(),'New boats in the window.');
+  await p.getByRole('button',{name:'Send to Review'}).click();
+  await p.locator('.cc-review article').nth(1).waitFor();
+  assert.equal(await p.getByText('Approve by hand').count(),0);
+  const rows=await api(owner,'GET','/content/posts?platform=x');
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].batch,rows[1].batch);
+  assert.notEqual(rows[0].profile_id,rows[1].profile_id);
+  assert.deepEqual(p.errors,[]);
+});

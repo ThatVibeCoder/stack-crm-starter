@@ -8,7 +8,7 @@ Why our copy is the way it is, so nobody undoes it by accident.
 - [x] Save Content, files and history and check a full copy.
 - [x] Set up brands, social accounts and posting times.
 - [x] Open a platform, review a post and mark it posted by hand.
-- [ ] Write and preview posts for six platforms.
+- [x] Write and preview posts for six platforms.
 - [ ] Plan and move posts on a calendar.
 - [ ] Try the examples and add a draft from the guide.
 

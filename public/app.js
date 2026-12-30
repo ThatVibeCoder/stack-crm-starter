@@ -58,8 +58,8 @@ async function show() {
   document.getElementById('main').replaceChildren(box);
   try {
     await SCREENS[name].open(box, me, view, back);
-    const form = box.querySelector('.business-form, .setup-form');
-    if (box.isConnected && form) leaveSettings = guardSettings(form);
+    const form = box.querySelector('.business-form, .setup-form, .content-editor');
+    if (box.isConnected && form && form.dirty) leaveSettings = guardSettings(form);
   } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
