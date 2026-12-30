@@ -1,7 +1,7 @@
 // The same meeting and promise buttons on the list, the client page and the lead form.
 import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, heading, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { getFresh, patch, post } from './server.js';
-import { address } from './views.js';
+import { address, pageOn } from './views.js';
 
 let main, which, drawn;
 let asked = 0, newest = 0;
@@ -30,7 +30,8 @@ export async function reload() {
 
 function cards(rows) {
   return el('div', { class: 'list' }, rows.map((row) => {
-    const who = row.client_id ? el('a', { href: address('client', row.client_id) }, row.client) : `Lead: ${row.lead}`;
+    const who = !row.client_id ? `Lead: ${row.lead}`
+      : pageOn('clients') ? el('a', { href: address('client', row.client_id) }, row.client) : row.client;
     return el('article', { class: 'meeting', 'data-id': row.id },
       el('strong', {}, row.title),
       el('div', { class: 'quiet' }, day(row.meeting_date), ' · ', who),

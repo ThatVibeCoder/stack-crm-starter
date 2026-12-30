@@ -2,6 +2,9 @@
 import { el, plain, toast } from './ui.js';
 import { changesSoFar, getFresh } from './server.js';
 import { stageOf } from './stages.js';
+import { pageOn } from './views.js';
+
+const tables = ['clients', 'leads'].filter(pageOn);
 
 const MOST = 12;
 const digits = (text) => text.replace(/\D/g, '');
@@ -23,9 +26,9 @@ export function openFind(openPerson) {
 
   async function load() {
     const before = changesSoFar();
-    const [clients, leads] = await Promise.all([getFresh('/clients'), getFresh('/leads')]);
+    const lists = await Promise.all(tables.map((table) => getFresh('/' + table)));
     asOf = before;
-    people = [...clients.map((record) => ({ table: 'clients', record })), ...leads.map((record) => ({ table: 'leads', record }))];
+    people = lists.flatMap((records, i) => records.map((record) => ({ table: tables[i], record })));
   }
   const failed = (error) => { if (box.isConnected) { box.close(); toast(error.message, true); } };
 
@@ -57,7 +60,7 @@ export function openFind(openPerson) {
     list.replaceChildren(...shown.map((person, index) => el('div', { id: `found-${index}`, role: 'option', onclick: () => pick(person) },
       el('span', { class: 'who' }, el('strong', {}, person.record.name), el('span', {}, person.record.business || person.record.email)),
       el('span', { class: 'kind' }, person.table === 'leads' ? `Lead, ${stageOf(person.record).name}` : `Client, ${person.record.status}`))));
-    note.textContent = !people ? 'Opening...' : !words ? 'Start typing to look through your leads and clients.' : !all.length ? 'Nobody matches that.' : all.length > MOST ? `${all.length - MOST} more. Keep typing to narrow it down.` : '';
+    note.textContent = !people ? 'Opening...' : !words ? `Start typing to look through your ${tables.join(' and ')}.` : !all.length ? 'Nobody matches that.' : all.length > MOST ? `${all.length - MOST} more. Keep typing to narrow it down.` : '';
     mark();
   }
 

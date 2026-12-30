@@ -11,6 +11,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 | | Examples | What to expect |
 |---|---|---|
 | **Go ahead** | Colors, words, the order of things, a new shortcut in the menu | Quick. Look at it on your computer, at phone size too: the app doesn't open on a phone yet |
+| **Do it yourself** | Hide pages for everyone | To hide Agent teams, change `[]` to `['agents']` in `public/pages-off.js` and refresh. Change it back to show the page again. Data and access stay the same. |
 | **Fine, with a check** | The names of Active, Paused and Past | Only the name people see can change for now. The saved name has to stay |
 | **Do it yourself** | Business name and color on this copy | On Settings, under Business. Only the owner can |
 | **Do it yourself** | Your stages: names, order, adding and removing | On Settings, under Lead stages. Only the owner can |

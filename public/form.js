@@ -3,7 +3,7 @@ import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, keep
 import { get, getFresh, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
-import { address, savedMessage } from './views.js';
+import { address, pageOn, savedMessage } from './views.js';
 import { leadMeetings } from './meetings.js';
 import { taskRows } from './todo.js';
 import { stageList, stageOf } from './stages.js';
@@ -241,7 +241,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
+  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', pageOn('clients') && el('a', { href: address('client', record.client_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
     !isNew && !just && button('Move to Trash', toTrash, 'danger-text'),
@@ -262,8 +262,10 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
       const theirs = (await getFresh('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
       await handsOff();
       if (mine !== request || !tasks.isConnected) return;
-      keepFocus(list, () => list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'),
-        el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one')));
+      keepFocus(list, () => {
+        list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'));
+        if (pageOn('todo')) list.append(el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one'));
+      });
     } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   };
 

@@ -4,7 +4,7 @@ import { button, catchUpAfterSave, closeDialog, current, el, face, handsOff, hea
 import { getFresh, isSaving, newestOf, patch, post } from './server.js';
 import { openRecord } from './form.js';
 import { plansDialog } from './plans.js';
-import { address } from './views.js';
+import { address, pageOn } from './views.js';
 import { icon } from './icons.js';
 
 let main, me;
@@ -70,8 +70,10 @@ function draw() {
       return [el('h3', { class: `group-name ${group[1][0].replace(' ', '-')}` }, group[0], left > 0 && el('span', {}, `${plural(left, 'task')} left`)),
         ...theirs.flatMap((client) => [row(client), opened.has(client.id) && inside(client)])];
     }));
+  const summary = [about && `${about}. `, "What each client's plan owes."];
+  if (pageOn('todo')) summary.push(' Anything else is on the ', el('a', { href: '#todo' }, 'Task list'), '.');
   main.replaceChildren(
-    heading('This month', [about && `${about}. `, "What each client's plan owes. Anything else is on the ", el('a', { href: '#todo' }, 'Task list'), '.'], isOwner && plans.length > 0 && button('Plans', openPlans)),
+    heading('This month', summary, isOwner && plans.length > 0 && button('Plans', openPlans)),
     ...!plans.length ? [el('div', { class: 'panel start' }, el('h2', {}, 'Start with a plan'),
       el('p', {}, 'A plan is what you do for a client each month, like 5 blogs and 3 Google posts. Put a client on one, and their tasks show up here every month.'),
       isOwner ? button('Make a plan', () => plansDialog([], again, true), 'main') : el('p', { class: 'quiet' }, 'The owner makes the plans.'))]
@@ -156,7 +158,7 @@ function inside(client) {
     el('div', { class: 'actions' },
       takesWork && button('Add tasks', () => addDialog(client)),
       button('Plan and dates', () => openRecord('clients', client, { stages: me.stages, stale: true, title: client.name, just: ['plan_id', 'looked_after_by', 'start_date', 'renewal_date', 'end_date', 'status'], onSaved: () => current.refresh() })),
-      el('a', { href: address('client', client.id) }, 'Open their page')));
+      pageOn('clients') && el('a', { href: address('client', client.id) }, 'Open their page')));
 }
 const byKind = (tasks) => [...new Set(tasks.map((task) => task.item ?? ''))].map((item) => [item, tasks.filter((task) => (task.item ?? '') === item)]);
 const inPlace = (tasks) => tasks.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));

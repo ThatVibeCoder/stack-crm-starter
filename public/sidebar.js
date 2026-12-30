@@ -2,7 +2,7 @@
 import { PLATFORMS } from './content-rules.js';
 import { el } from './ui.js';
 import { icon } from './icons.js';
-import { VIEWS, address } from './views.js';
+import { VIEWS, address, canFind, pageOn } from './views.js';
 
 export const signOutLabel = (me) => (me.copy === 'local' ? 'Switch person' : 'Sign out');
 const COPIES = { local: 'On this computer', practice: 'Practice copy' };
@@ -55,7 +55,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     },
   }, !view && icon(name), el('span', {}, label));
   const quick = (name) => el('a', { href: address(name, ''), onclick: (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onSame(name, address(name, '') === location.hash); } }, icon(name), el('span', {}, screens[name].label));
-  const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
+  const allowed = (name) => pageOn(name) && screens[name] && (!screens[name].role || screens[name].role === me.role);
   function group(name) {
     const label = screens[name].label;
     if (!VIEWS[name]) return el('div', { class: 'group' }, link(name, '', label));
@@ -119,7 +119,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     return el('div',{class:'group'},toggle,links);
   }
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
-    [['leads', 'New lead'], ['clients', 'New client']].map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
+    [['leads', 'New lead'], ['clients', 'New client']].filter(([name]) => allowed(name)).map(([table, label]) => el('button', { type: 'button', onclick: () => { choices.hidePopover(); closeMenu(); onAdd(table); } }, label)));
   const add = el('button', { type: 'button', class: 'add', 'aria-label': 'Add someone', title: 'Add someone', popoverTargetElement: choices }, icon('add'));
   // Beside the button, also when the menu scrolls a little under it, as a short phone does while it opens.
   const place = () => {
@@ -199,9 +199,11 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     el('div', { class: copy ? 'brand not-real' : 'brand' },
       el('span', { class: 'letter', 'aria-hidden': 'true', title: copy ? `${me.account.name}. ${copy}` : me.account.name }, letter(me.account.name)),
       el('span', { class: 'names' }, el('strong', { id: 'account' }, me.account.name), copy && el('span', { class: 'copy' }, copy)), fold),
-    el('div', { class: 'quick' },
+    canFind && el('div', { class: 'quick' },
       el('button', { type: 'button', class: 'find', title: 'Find anyone', onclick: () => { closeMenu(); onFind(); } }, icon('find'), el('span', {}, 'Find anyone'), el('kbd', { 'aria-hidden': 'true' }, '/')), add, choices),
-    el('nav', { 'aria-label': 'Main' }, group('dashboard'), set(group('leads')), group('clients'), group('month'), group('todo'), group('meetings'), set(contentGroup()), group('agents'),
+    el('nav', { 'aria-label': 'Main' }, group('dashboard'),
+      ['leads', 'clients', 'month', 'todo', 'meetings'].filter(allowed).map((name, i) => i ? group(name) : set(group(name))),
+      allowed('content') && set(contentGroup()), allowed('agents') && group('agents'),
       el('div', { class: 'group last' }, ['history', 'team', 'trash', 'settings'].filter(allowed).map((key) => link(key, '', screens[key].label)))),
     el('div', { class: 'person' },
       el('a', { class: 'you', href: address('settings', ''), title: 'Settings', 'aria-label': `${me.name}, Settings`, onclick: (event) => {
@@ -226,7 +228,10 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     el('span', { class: 'where' }, el('span', { class: 'business-name' }, me.account.name), el('span', { 'aria-hidden': 'true' }, '/'), el('b', {})), look);
   showLook();
   showBusiness(me);
-  bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
+  const places = ['leads', 'clients', 'month'].filter(allowed);
+  if (!canFind) places.unshift('dashboard');
+  bar.replaceChildren(...places.map(quick));
+  if (canFind) bar.append(el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
   // A narrow window starts with the menu closed, so the board gets the room. After that it is their choice.
   document.body.classList.toggle('no-menu', (remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
@@ -252,7 +257,7 @@ function openMenu() {
   document.body.classList.add('menu-open');
   for (const behind of [main, topBar, bar]) behind.inert = true;
   document.getElementById('open-menu').setAttribute('aria-expanded', 'true');
-  side.querySelector('.find').focus();
+  side.querySelector('.find, nav a').focus();
 }
 // Focus has to land somewhere you can see: the menu button, or the screen that was just picked.
 export function closeMenu(focusOn = document.getElementById('open-menu')) {

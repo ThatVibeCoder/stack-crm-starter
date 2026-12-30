@@ -2,6 +2,7 @@ import { servicePanel } from './content-service.js';
 import { button, closeDialog, el, handsOff, keepFocus, openDialog, toast } from './ui.js';
 import { getFresh, patch, post } from './server.js';
 import { PLATFORMS, dateLabel, zoneLabel, clockLabel, local, openings, validateZone } from './content-rules.js';
+import { pageOn } from './views.js';
 import { icon } from './icons.js';
 
 const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -42,7 +43,8 @@ export function contentForm(title, fields, save, done, submit = 'Save') {
 export async function contentSettings(panel, key, back) {
   if (key === 'automations') {
     const service=el('div',{class:'cc-settings'});
-    panel.append(service,el('a',{href:'#agents/_automations'},'View team automations'));
+    panel.append(service);
+    if (pageOn('agents')) panel.append(el('a',{href:'#agents/_automations'},'View team automations'));
     return servicePanel(service,true);
   }
   const box = el('div',{class:'cc-settings'});
@@ -141,7 +143,7 @@ export async function contentSettings(panel, key, back) {
         const future = el('section',{class:'cc-opening'},el('h3',{},'Next openings'),
           upcoming.length ? upcoming.map(t=>el('div',{class:'cc-setting'},
             el('time',{dateTime:t},dateLabel(t,brand.zone)),
-            el('a',{href:'#content/'+p.platform+'/new?'+new URLSearchParams({brand:brand.id,profile:p.id,at:t})},'Create post')))
+            pageOn('content') && el('a',{href:'#content/'+p.platform+'/new?'+new URLSearchParams({brand:brand.id,profile:p.id,at:t})},'Create post')))
           : hint('No openings yet. You can still pick a date when you write a post.'));
         nodes.push(hint(zoneLabel(brand.zone)+' · '+local(now,brand.zone).offset+' now'),
           el('div',{class:'cc-time-panels'},weekly,future));
