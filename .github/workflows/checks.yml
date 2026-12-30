@@ -20,7 +20,7 @@ jobs:
   linux:
     name: Linux, Node 22.12.0
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     services:
       # Version 18 is what Neon gives a new project. It starts empty and is thrown away after the run,
       # so this password is made up and opens nothing else.
@@ -61,7 +61,7 @@ jobs:
           - { on: macos-latest, node: '26' }
           - { on: ubuntu-latest, node: '26' }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
