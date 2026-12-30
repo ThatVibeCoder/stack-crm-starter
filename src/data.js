@@ -7,7 +7,7 @@
 // first, so two people saving at the same moment take turns. The second one then sees what the first one
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
-import { PLATFORMS, validatePost, validateZone, validateWeekly, openings, instants, local } from '../public/content-rules.js';
+import { PLATFORMS, validatePost, validateZone, validateWeekly, isOpening, instants, local } from '../public/content-rules.js';
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
 import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
@@ -1002,7 +1002,10 @@ function dataFor(db, user, today, copy) {
     if (typeof platform !== 'string' || !Object.hasOwn(PLATFORMS, platform)) invalid('Choose a platform.');
     const handle = old?.handle ?? words(body.handle, 'a handle', 101).replace(/^@/, '').toLowerCase();
     if (!handle || handle.length > 100 || /[\s@/]/u.test(handle)) invalid('Use a handle without spaces, up to 100 characters.');
-    const display_name = words(body.display_name ?? old?.display_name ?? handle, 'a display name');
+    const display = body.display_name ?? old?.display_name ?? '';
+    // Only shorten the fallback. Leave whole characters at the input's 80-unit limit.
+    const fallback = handle.slice(0, 80).replace(/\p{Cs}$/u, '');
+    const display_name = words(typeof display === 'string' && !display.trim() ? fallback : display, 'a display name');
     const archived = await archiveCheck(sql, id, body.archived ?? old?.archived ?? false);
     return setting(sql, now, 'content_profiles', old, { brand_id, platform, handle, display_name, archived }, '@' + handle);
   }, { owner: true });
@@ -1070,7 +1073,7 @@ function dataFor(db, user, today, copy) {
       if (last?.actor_id !== user.id || last.action !== 'moved' || JSON.parse(last.before)?.slot_at !== utc)
         conflict('This move can no longer be undone. Check the calendar.');
     }
-    if (source === 'weekly' && (ruleVersion !== p.rule_version || !openings(JSON.parse(p.weekly), brand.zone, now, [], day, 1).includes(utc)))
+    if (source === 'weekly' && (ruleVersion !== p.rule_version || !isOpening(JSON.parse(p.weekly), brand.zone, now, [], utc)))
       conflict('Posting times changed. Choose an opening again.');
     if ((await sql('SELECT 1 FROM content_posts WHERE account_id = $1 AND profile_id = $2 AND slot_at = $3 AND id <> $4', account, p.id, utc, except)).length)
       conflict('That time is taken. Choose another opening.');

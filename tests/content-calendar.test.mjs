@@ -1,6 +1,7 @@
+import { instants } from '../public/content-rules.js';
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
-import {api,open,skip,startApp,stopApp} from './browser.mjs';
+import {api,base,open,PHONE,skip,startApp,stopApp} from './browser.mjs';
 before(startApp);
 after(stopApp);
 
@@ -35,4 +36,69 @@ test('all future posts, month drag, Undo and a phone move', {skip}, async()=>{
   await page.locator('.cc-calendar-group time[datetime="2090-02-02T11:30:00.000Z"]').waitFor();
   assert.equal((await api(page,'GET','/content/posts/'+card.id)).version,6);
   assert.deepEqual(page.errors,[]);
+});
+
+const dayCell = (page, day) => page.locator('.cc-calendar-day').filter({
+  has: page.locator('.cc-calendar-day-number[href*="day=' + day + '"]'),
+});
+
+for (const [width, height, zone] of [[390, 844, 'Pacific/Kiritimati'], [1440, 768, 'Pacific/Pago_Pago'], [2000, 1100, 'Pacific/Kiritimati']]) {
+  test('whole weeks show bookings and openings across months at ' + width, { skip }, async () => {
+    const page = await open('owner', 'leads', { ...(width === 390 ? PHONE : { viewport: { width, height } }),
+      timezoneId: zone === 'Pacific/Kiritimati' ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati' });
+    const brand = await api(page, 'POST', '/content/brands', { name: 'Weeks ' + width, zone });
+    const profile = await api(page, 'POST', '/content/profiles', { brand_id: brand.id, platform: 'x', handle: crypto.randomUUID() });
+    const weekly = Array.from({ length: 7 }, (_, i) => [i + 1, '10:00']);
+    await api(page, 'PATCH', '/content/profiles/' + profile.id + '/times', { version: 1, weekly });
+    const dates = ['2091-11-30', '2091-12-01', '2091-12-31', '2092-01-01', '2092-01-31', '2092-02-01', '2092-02-29', '2092-03-01'];
+    const posts = dates.map(day => ({ profile_id: profile.id, id: day, state: 'scheduled', caption: day,
+      options: {}, media: [], slot_at: instants(day, '00:15', zone)[0] }));
+    const setup = await api(page, 'GET', '/content/setup');
+    setup.now = instants('2091-12-31', '00:01', zone)[0];
+    await page.route('**/api/content/setup', route => route.fulfill({ json: setup }));
+    await page.route('**/api/content/posts?platform=x', route => route.fulfill({ json: posts }));
+    const calendar = base + '/#content/x/calendar?brand=' + brand.id + '&mode=month';
+    for (const [month, start, end] of [['', 2, 4], ['2091-12', 0, 4], ['2092-01', 2, 6], ['2092-02', 4, 8]]) {
+      await page.goto(calendar + (month ? '&month=' + month : ''));
+      await page.locator('.content[data-here="' + new URL(page.url()).hash + '"] .cc-calendar-grid').waitFor();
+      const grid = page.locator('.cc-calendar-grid');
+      assert.deepEqual(await grid.locator('.cc-calendar-post').evaluateAll(cards => cards.map(c => c.dataset.id)), dates.slice(start, end));
+      const missing = await grid.locator('.cc-calendar-day').evaluateAll(cells => cells.filter(cell => {
+        const day = new URLSearchParams(cell.querySelector('.cc-calendar-day-number').hash.split('?')[1]).get('day');
+        return day >= '2091-12-31' && !cell.querySelector('.cc-calendar-opening');
+      }).map(cell => cell.ariaLabel));
+      assert.deepEqual(missing, []);
+    }
+    const outside = dayCell(page, '2092-03-01');
+    if (width === 390) {
+      assert.equal(await outside.locator('.cc-calendar-count').innerText(), '2');
+      await outside.tap();
+    } else await outside.locator('.cc-calendar-day-number').click();
+    await page.locator('.cc-calendar-group [data-id="2092-03-01"]').waitFor();
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('dragging across New Year keeps the saved card in the same grid and Undo restores it', { skip }, async () => {
+  const page = await open('owner');
+  const brand = await api(page, 'POST', '/content/brands', { name: 'Year turn', zone: 'UTC' });
+  const profile = await api(page, 'POST', '/content/profiles', { brand_id: brand.id, platform: 'x', handle: crypto.randomUUID() });
+  const rule = await api(page, 'PATCH', '/content/profiles/' + profile.id + '/times', {
+    version: 1, weekly: [[1, '11:30'], [2, '07:00'], [2, '08:00'], [2, '09:00']],
+  });
+  const [card] = await api(page, 'POST', '/content/posts', { batch: crypto.randomUUID(), brand: brand.id, platform: 'x',
+    caption: 'Year turn', intent: 'review', choices: [{ profile: profile.id }] });
+  const when = { source: 'weekly', ruleVersion: rule.rule_version, day: '2091-12-31', time: '11:30', offset: 'UTC+00:00', utc: '2091-12-31T11:30:00.000Z' };
+  await api(page, 'POST', '/content/posts/' + card.id + '/hand', { version: 1, profileVersion: rule.version, brandVersion: 1, when });
+  await page.goto(base + '/#content/x/calendar?brand=' + brand.id + '&month=2091-12');
+  const before = dayCell(page, when.day).locator('.cc-calendar-post');
+  const after = dayCell(page, '2092-01-01');
+  await before.dragTo(after, { targetPosition: { x: 10, y: 10 } });
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await undo.waitFor();
+  assert.equal(await after.locator('.cc-calendar-post').count(), 1);
+  await undo.click();
+  await before.waitFor();
+  const restored = await api(page, 'GET', '/content/posts/' + card.id);
+  assert.deepEqual([restored.slot_at, restored.time_source], [when.utc, 'weekly']);
 });

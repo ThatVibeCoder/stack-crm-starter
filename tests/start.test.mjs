@@ -20,6 +20,13 @@ test('an install that lost a piece is noticed and done again', async () => {
     if (name !== 'wrangler') Object.keys(lock[`node_modules/${name}`].dependencies ?? {}).forEach(need);
   };
   ['workerd', 'esbuild', 'wrangler', 'pg', '@electric-sql/pglite', ...engines].forEach(need);
+  // A temporary folder may be inside another install. Block fallback to its packages
+  // when we move a local piece away, including engine subpaths and package.json.
+  for (const name of wanted) {
+    const guard = join(folder, 'node_modules', name);
+    mkdirSync(guard, { recursive: true });
+    writeFileSync(join(guard, 'package.json'), '{"exports":{}}');
+  }
   for (const name of wanted) cpSync(`${ROOT}node_modules/${name}`, join(packages, name), { recursive: true, mode: constants.COPYFILE_FICLONE });
   for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
   const mark = join(packages, '.package-lock.json');

@@ -36,7 +36,7 @@
 }
 .cc-calendar-weekday { padding: .4rem .55rem; font-weight: 600; }
 .cc-calendar-day { padding: .35rem; min-height: 8rem; min-width: 0; }
-.cc-calendar-outside { opacity: .65; }
+.cc-calendar-outside .cc-calendar-post { color: var(--ink); }
 .cc-calendar-day-head { justify-content: space-between; margin-bottom: .35rem; }
 .cc-calendar-day-number {
   color: inherit;

@@ -85,7 +85,7 @@ export async function contentSettings(panel, key, back) {
       const display = el('input',{maxLength:80,value:p?.display_name || '',placeholder:'Use the handle'});
       contentForm(p?'Edit @'+p.handle:'Add account',[el('strong',{},brand.name),!p && label('Platform',network),
         !p && label('Handle',handle),label('Display name',display),hint('Post by hand. This saves the account name without signing in.')],()=>{
-        const display_name = display.value.trim() || p?.handle || handle.value.replace(/^@/,'');
+        const display_name = display.value.trim();
         return p ? patch('/content/profiles/'+p.id,{version:p.version,display_name})
           : post('/content/profiles',{brand_id:brand.id,platform:network.value,handle:handle.value,display_name});
       },done,p?'Save changes':'Add account');

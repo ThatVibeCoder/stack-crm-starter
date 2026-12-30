@@ -1,7 +1,7 @@
 import { getFresh, patch, post as savePost } from './server.js'
 import { el, toast } from './ui.js'
 import {
-  addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, instants, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
+  addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, instants, isOpening, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
 } from './content-rules.js'
 import { inspectMedia, preview } from './content-preview.js'
 
@@ -41,20 +41,23 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
   })()
   const existing = requestedTime(prior?.proposed_at)
   const requested = requestedTime(at)
-  const initial = existing || requested
+  const unavailable = existing && (existing <= now() || busy.includes(existing))
+  const initial = unavailable ? '' : existing || requested
   const parts = initial ? local(initial, zone) : null
   let rules = ruleSet(profile)
   let ruleVersion = profile.rule_version
   let occupied = busy
   let opening = openings(rules, zone, now(), occupied)[0]
-  const isOpening = requested && openings(rules, zone, now(), occupied, local(requested, zone).day, 1).includes(requested)
-  const wasWeekly = existing && prior.time_source === 'weekly'
-  if (isOpening || wasWeekly) opening = initial
+  // A brand clock change keeps the instant but can move it off the weekly schedule.
+  const weeklyChoice = initial && (!existing || prior.time_source === 'weekly')
+  const useOpening = weeklyChoice && isOpening(rules, zone, now(), occupied, initial)
+  if (useOpening) opening = initial
   const mode = el('select', { 'aria-label': `Time choice for ${handle(profile)}` },
     option('none', 'Choose later'), option('weekly', 'Use an opening'), option('custom', 'Pick day and time'),
   )
-  mode.value = isOpening || wasWeekly ? 'weekly' : parts || validDay ? 'custom' : prior ? 'none' : opening ? 'weekly' : 'none'
-  let confirmedRuleVersion = wasWeekly ? prior.rule_version : ruleVersion
+  if (useOpening) mode.value = 'weekly'
+  else if (parts || validDay) mode.value = 'custom'
+  else mode.value = opening && (!prior || unavailable) ? 'weekly' : 'none'
   const day = el('input', { type: 'date', value: parts?.day || validDay, 'aria-label': `Day for ${handle(profile)}` })
   const clock = el('input', { type: 'time', value: parts?.time || '', 'aria-label': `Time for ${handle(profile)}` })
   const offset = el('select', { 'aria-label': `Which time for ${handle(profile)}` })
@@ -69,7 +72,6 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
     status.textContent = ''
     if (mode.value === 'weekly') {
       if (!opening) status.textContent = 'No openings in the next 90 days. Pick a day and time.'
-      else if (confirmedRuleVersion !== ruleVersion) status.textContent = 'Posting times changed. Check the next opening.'
       else status.textContent = dateLabel(opening, zone, true) + ' (' + local(opening, zone).offset + ')'
     }
     if (mode.value !== 'custom' || !day.value || !clock.value) return
@@ -101,7 +103,6 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
       ruleVersion = fresh.profile.rule_version
       occupied = fresh.busy
       opening = openings(rules, zone, now(), occupied)[0]
-      confirmedRuleVersion = ruleVersion
       render()
     } catch (err) {
       status.textContent = err.message
@@ -132,7 +133,7 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
           : `Pick a local time that exists for ${handle(profile)}.`)
       if (utc <= now()) throw new Error(`Pick a future time for ${handle(profile)}.`)
       if (occupied.includes(utc)) throw new Error(`That time is taken for ${handle(profile)}. Pick another time.`)
-      return { ...local(utc, zone), utc, source: weekly ? 'weekly' : 'custom', ruleVersion: weekly ? confirmedRuleVersion : null }
+      return { ...local(utc, zone), utc, source: weekly ? 'weekly' : 'custom', ruleVersion: weekly ? ruleVersion : null }
     },
   }
 }

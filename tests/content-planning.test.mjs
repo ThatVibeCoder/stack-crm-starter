@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { api, base, open, PHONE, skip, startApp, stopApp } from './browser.mjs';
-import { instants, local } from '../public/content-rules.js';
+import { addDays, instants, local } from '../public/content-rules.js';
 
 before(startApp);
 after(stopApp);
@@ -239,4 +239,67 @@ test('dropping photos shows small previews and applies the same file checks as p
   assert.equal(await files.locator('.editor-mini').count(), 1);
   await files.getByLabel('Add photos or video').setInputFiles('scripts/content-examples/arches.jpg');
   assert.equal(await files.locator('.editor-mini').count(), 2);
+});
+
+test('editing after a brand clock change keeps the instant as a usable custom time', { skip }, async () => {
+  const page = await open('owner');
+  const { brand, profile, create, schedule, post } = await setup(page, 'Clocks', 'x', crypto.randomUUID());
+  Object.assign(profile, await api(page, 'PATCH', '/content/profiles/' + profile.id + '/times',
+    { version: 1, weekly: [[7, '09:00']] }));
+  const id = await create();
+  assert.equal((await schedule(id, march, 1, 'weekly')).state, 'scheduled');
+  await api(page, 'PATCH', '/content/brands/' + brand.id, { version: 1, zone: 'Asia/Kolkata', confirmZone: true });
+  await post('posts/' + id + '/release', { version: 2 });
+  await go(page, 'x/post/' + id + '/edit');
+  await page.getByLabel('Caption').fill('New caption');
+  const saved = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/posts/' + id));
+  await click(page, 'Send to Review');
+  const row = await (await saved).json();
+  assert.deepEqual([row.caption, row.time_source, row.proposed_at], ['New caption', 'custom', march], row.error);
+
+  await page.locator('.cc-controls').waitFor();
+  // Another post can claim a released time before the next edit.
+  const other = await create();
+  const taken = await post('posts/' + other + '/hand', {
+    version: 1, brandVersion: 2, profileVersion: profile.version,
+    when: { ...local(march, 'Asia/Kolkata'), utc: march, source: 'custom' },
+  });
+  assert.equal(taken.state, 'scheduled');
+  await go(page, 'x/post/' + id + '/edit');
+  assert.equal(await page.locator('.editor-schedule select').first().inputValue(), 'weekly');
+  await click(page, 'Send to Review');
+  await page.locator('.cc-controls').waitFor();
+  assert.equal((await api(page, 'GET', '/content/posts/' + id)).time_source, 'weekly');
+});
+
+test('a distant calendar opening stays weekly through Review, approval and Move', { skip }, async () => {
+  const page = await open('owner');
+  const { brand, profile } = await setup(page, 'Distant', 'x', crypto.randomUUID());
+  const rule = await api(page, 'PATCH', '/content/profiles/' + profile.id + '/times',
+    { version: 1, weekly: [[7, '09:00']] });
+  const month = (year + 7) + '-11';
+  await go(page, 'x/calendar?brand=' + brand.id + '&month=' + month);
+  const opening = page.locator('.cc-calendar-day:not(.cc-calendar-outside) .cc-calendar-opening').first();
+  const proposed = new URLSearchParams((await opening.getAttribute('href')).split('?')[1]).get('at');
+  await opening.click();
+  await page.getByLabel('Caption').fill('Next season');
+  const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/content/posts'));
+  await click(page, 'Send to Review');
+  const [card] = await (await created).json();
+  const path = '/content/posts/' + card.id;
+  const check = async (field, expected) => {
+    const row = await api(page, 'GET', path);
+    assert.deepEqual([row[field], row.time_source, row.rule_version], [expected, 'weekly', rule.rule_version]);
+  };
+  await check('proposed_at', proposed);
+  await click(page, 'Approve');
+  await page.locator('.cc-form [type=submit]').click();
+  await page.getByText('Move', { exact: true }).waitFor();
+  await check('slot_at', proposed);
+  await click(page, 'Move');
+  const next = addDays(local(proposed, zone).day, 7);
+  await page.locator('.cc-form [type=date]').fill(next);
+  await page.locator('.cc-form [type=submit]').click();
+  await page.locator('.cc-form').waitFor({ state: 'hidden' });
+  await check('slot_at', instants(next, '09:00', zone)[0]);
 });

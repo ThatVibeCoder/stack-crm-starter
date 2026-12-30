@@ -277,3 +277,8 @@ export function openings(weekly, zone, nowISO, busy, startDay, days = 90) {
   }
   return results.sort()
 }
+
+// A chosen opening can be well beyond the next 90 days. Check its own brand day.
+export function isOpening(weekly, zone, now, busy, utc) {
+  return openings(weekly, zone, now, busy, local(utc, zone).day, 1).includes(utc)
+}

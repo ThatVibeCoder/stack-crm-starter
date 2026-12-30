@@ -1,7 +1,7 @@
 import { preview } from './content-preview.js';
 import { button, el, toast } from './ui.js';
 import { post } from './server.js';
-import { dateLabel, zoneLabel, local, instants, openings, PLATFORMS } from './content-rules.js';
+import { dateLabel, zoneLabel, local, instants, isOpening, openings, PLATFORMS } from './content-rules.js';
 import { contentForm } from './content-settings.js';
 import { historyList } from './history.js';
 
@@ -19,7 +19,8 @@ export async function movePost(ctx,p,when,undo=false) {
 export function moveForm(ctx,p,approve=false) {
   const {brand:{zone},now}=ctx;
   const profile=account(ctx,p);
-  const free=openings(profile.weekly,zone,now,ctx.posts.filter(r=>r.profile_id===profile.id && r.slot_at).map(r=>r.slot_at));
+  const busy=ctx.posts.filter(r=>r.profile_id===profile.id && r.slot_at).map(r=>r.slot_at);
+  const free=openings(profile.weekly,zone,now,busy);
   const initial=p.slot_at || (p.proposed_at>now?p.proposed_at:free[0]);
   const first=local(initial || now,zone);
   const day=el('input',{type:'date',required:true,value:first.day,min:local(now,zone).day});
@@ -50,7 +51,8 @@ export function moveForm(ctx,p,approve=false) {
       const utc=offset.value;
       if(!utc) throw Error('Pick a time and UTC offset.');
       if(!approve && utc===p.slot_at) throw Error('Choose a different date or time to move this post.');
-      const when={...local(utc,zone),utc,source:free.includes(utc)?'weekly':'custom',ruleVersion:profile.rule_version};
+      const weekly=isOpening(profile.weekly,zone,now,busy,utc);
+      const when={...local(utc,zone),utc,source:weekly?'weekly':'custom',ruleVersion:profile.rule_version};
       return approve?action(p,'hand',{...timing(ctx,p,when),previewed:attested.checked}):movePost(ctx,p,when);
     },saved(ctx),submit);
 }

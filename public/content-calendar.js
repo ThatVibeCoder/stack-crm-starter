@@ -1,4 +1,4 @@
-import { addDays, clockLabel, instants, local, openings, zoneLabel } from './content-rules.js';
+import { addDays, clockLabel, instants, isOpening, local, openings, zoneLabel } from './content-rules.js';
 import { button, el, toast } from './ui.js';
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -36,12 +36,18 @@ export function calendar(ctx) {
   const next = monthStep(month, 1) + '-01';
   // An explicit month (arrows or Show earlier) always gives the whole month.
   const fromToday = !selectedDay && !filter && !validMonth(requestedMonth);
-  const startDay = fromToday ? today : first;
+  // The grid draws complete weeks. Use those very same bounds for cards and openings.
+  // Lists stay within the requested day or month. The end is exclusive.
+  const single = selectedDay && list;
+  const startDay = single ? selectedDay : fromToday ? today : first;
+  const start = list ? startDay : monday(startDay);
+  const end = !list ? monday(addDays(next, 6)) : single ? addDays(selectedDay, 1) : next;
+  const days = (date(end) - date(start)) / 86_400_000;
   const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
   const rulesFor = (profile) => typeof profile.weekly === 'string' ? JSON.parse(profile.weekly) : profile.weekly ?? [];
   const scope = brand.id + ':' + ctx.platform;
   ctx.rememberMove = (post, updated) => {
-    if (post.slot_at !== updated.slot_at) undoByBrand.set(scope, { post: updated, before: post.slot_at });
+    if (post.slot_at !== updated.slot_at) undoByBrand.set(scope, { post: updated, before: post.slot_at, source: post.time_source });
   };
   const calendarLink = (params) => href('calendar', params);
   const dayLink = (day) => calendarLink({ month: day.slice(0, 7), mode: compact && !list ? 'month' : 'list', day });
@@ -50,7 +56,6 @@ export function calendar(ctx) {
   });
   const link = (label, target, className, extra) => el('a', { href: target, class: className, ...extra }, label);
 
-  const single = selectedDay && list;
   const slots = new Map();
   const unplaced = [];
   function put(day, entry) {
@@ -65,14 +70,12 @@ export function calendar(ctx) {
       continue;
     }
     const { day } = local(utc, zone);
-    if (filter || (single ? day === selectedDay : day >= first && day < next)) put(day, { utc, post });
+    if (filter || (day >= start && day < end)) put(day, { utc, post });
   }
   if (!filter) {
     for (const profile of profiles) {
       const busy = posts.filter((post) => post.profile_id === profile.id && post.slot_at).map((post) => post.slot_at);
       const weekly = rulesFor(profile);
-      const start = single ? selectedDay : first;
-      const days = single ? 1 : Math.round((date(next) - date(first)) / 86_400_000);
       for (const utc of openings(weekly, zone, now, busy, start, days)) {
         put(local(utc, zone).day, { utc, profile });
       }
@@ -190,7 +193,8 @@ export function calendar(ctx) {
       if (undoByBrand.get(scope) !== undo) return;
       const profile = profileMap.get(undo.post.profile_id);
       if (!profile) throw new Error('Open the account’s calendar to undo this move.');
-      await ctx.move(undo.post, when(undo.before, 'custom', profile), true);
+      const weekly = undo.source === 'weekly' && isOpening(rulesFor(profile), zone, now, [], undo.before);
+      await ctx.move(undo.post, when(undo.before, weekly ? 'weekly' : 'custom', profile), true);
       undoByBrand.delete(scope);
       try { await ctx.refresh(); } catch { toast('Move undone. Refresh the calendar to see the original time.', true); }
     }));
@@ -209,29 +213,28 @@ export function calendar(ctx) {
       profiles.length > 0 && link('+ Create', create(selectedDay), 'cc-calendar-button cc-calendar-create')));
 
   function monthGrid() {
-    const start = monday(startDay);
-    const end = addDays(next, (7 - (date(next).getUTCDay() + 6) % 7) % 7);
-    const days = [];
+    const cells = [];
     for (let day = start; day < end; day = addDays(day, 1)) {
       const entries = slots.get(day) ?? [];
       const outside = !day.startsWith(month);
-      days.push(el('section', { class: 'cc-calendar-day' + (outside ? ' cc-calendar-outside' : ''), 'aria-label': dayLabel.format(date(day)), ...dropOn(day) },
+      const visible = entries.filter((entry, index) => index < 3 || entry.post?.slot_at);
+      cells.push(el('section', { class: 'cc-calendar-day' + (outside ? ' cc-calendar-outside' : ''), 'aria-label': dayLabel.format(date(day)), ...dropOn(day) },
         el('div', { class: 'cc-calendar-day-head' },
           link(String(Number(day.slice(-2))), dayLink(day), 'cc-calendar-day-number', { 'aria-current': day === today ? 'date' : null }),
           profiles.length > 0 && link('+', create(day), 'cc-calendar-plus', { 'aria-label': 'Create on ' + dayLabel.format(date(day)) })),
         link(entries.length ? String(entries.length) : '+',entries.length ? dayLink(day) : create(day),'cc-calendar-count',{'aria-label':entries.length ? dayLabel.format(date(day))+', '+entries.length+' items' : 'Create for '+dayLabel.format(date(day))}),
-        entries.slice(0, 3).map((entry) => entryRow(day, entry)),
-        entries.length > 3 && link((entries.length - 3) + ' more', dayLink(day), 'cc-calendar-more')));
+        visible.map((entry) => entryRow(day, entry)),
+        entries.length > visible.length && link((entries.length - visible.length) + ' more', dayLink(day), 'cc-calendar-more')));
     }
     return el('div', { class: 'cc-calendar-overflow', tabIndex: 0, 'aria-label': 'Month calendar' },
       el('div', { class: 'cc-calendar-grid' },
-        weekdays.map((weekday) => el('div', { class: 'cc-calendar-weekday' }, weekday)), days));
+        weekdays.map((weekday) => el('div', { class: 'cc-calendar-weekday' }, weekday)), cells));
   }
 
   const listTitle = { scheduled: 'Scheduled', posted: 'Posted', attention: 'Needs attention' }[filter] ||
     (selectedDay && dayLabel.format(date(selectedDay)));
   if (list && fromToday && !slots.has(today)) slots.set(today, []);
-  const groups = [...slots].filter(([day]) => !fromToday || day >= today).sort(([left], [right]) => left.localeCompare(right));
+  const groups = [...slots].sort(([left], [right]) => left.localeCompare(right));
   const showUnplaced = !selectedDay && unplaced.length > 0 && (!filter || filter === 'attention');
   const listView = () => el('div', { class: 'cc-calendar-list' },
     listTitle && el('h2', {}, listTitle),
