@@ -67,7 +67,7 @@ test('desktop keyboard: setup, win, client meeting, task, backlink, edit, Trash 
   await press(page, 'Restore');
   await page.getByText('Trash is empty.').waitFor();
   await page.locator('nav a[href="#meetings"]').click();
-  await page.getByText('Revised call').waitFor();
+  await page.getByText('Revised call', { exact: true }).waitFor();
   assert.deepEqual(page.errors, []);
   await page.close();
 });

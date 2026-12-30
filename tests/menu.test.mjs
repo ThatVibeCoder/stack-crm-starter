@@ -1,14 +1,14 @@
 // The menu, its shortcuts and Find, used the way a person would.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { PHONE, api, base, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { PHONE, api, base, day, open, skip, startApp, stopApp } from './browser.mjs';
 
 before(startApp);
 after(stopApp);
 const names = (page) => page.locator('.card strong, .list .row strong').allTextContents().then((all) => all.sort());
 const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
 
-test('shortcuts: the counts match the lists, and late, soon and closed land in the right place', { skip }, async () => {
+test('shortcuts: late, soon and closed land in the right place', { skip }, async () => {
   const page = await open('owner');
   // Set every date here, so this passes on any day of the year.
   for (const lead of await api(page, 'GET', '/leads')) await api(page, 'PATCH', `/leads/${lead.id}`, { version: lead.version, changes: { next_step: 'Later', next_step_date: day(90) } });
@@ -17,8 +17,7 @@ test('shortcuts: the counts match the lists, and late, soon and closed land in t
     'Blank Lead': {}, 'Words Lead': { next_step: 'Call' }, 'Lost Lead': { stage_id: 'stage-lost', next_step_date: day(1) },
   })) await api(page, 'POST', '/leads', { name, ...extra });
   await page.reload();
-  await count(page, 'leads/due', 2);
-  await count(page, 'leads/no-next-step', 1);
+  assert.equal(await page.locator('nav b').count(), 0, 'no numbers in the menu');
   await page.getByRole('link', { name: /^Due soon/ }).click();
   await page.getByRole('heading', { name: 'Due soon' }).waitFor();
   assert.deepEqual(await names(page), ['Late Lead', 'Week Lead']);
@@ -94,16 +93,15 @@ test('Find opens with a slash, searches both lists, and opens the person', { ski
   assert.deepEqual(page.errors, []);
 });
 
-test('add from the menu on any screen, and the count goes up', { skip }, async () => {
+test('add from the menu on any screen', { skip }, async () => {
   const page = await open('staff', 'trash');
   const now = (await api(page, 'GET', '/clients')).length;
-  await count(page, 'clients', now);
   await page.getByRole('button', { name: 'Add someone' }).click();
   await page.getByRole('button', { name: 'New client' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Menu Made');
   await page.locator('dialog button[type=submit]').click();
   await page.getByText('Saved.').waitFor();
-  await count(page, 'clients', now + 1);
+  assert.equal((await api(page, 'GET', '/clients')).length, now + 1);
 });
 
 test('the menu closes all the way, stays closed after a refresh, and opens again', { skip }, async () => {
@@ -112,7 +110,7 @@ test('the menu closes all the way, stays closed after a refresh, and opens again
   const close = page.getByRole('button', { name: 'Close the menu' });
   const show = page.getByRole('button', { name: 'Open the menu' });
   await close.click();
-  assert.equal(await side.isVisible(), false);
+  await side.waitFor({ state: 'hidden' });
   assert.equal(await focused(page), 'show-menu');
   await page.reload();
   await show.waitFor();
@@ -129,7 +127,7 @@ test('the menu closes all the way, stays closed after a refresh, and opens again
   assert.equal(await show.isVisible(), false, 'Settings has its own menu');
   await page.goto(`${base}/#clients`);
   await show.click();
-  assert.equal((await side.boundingBox()).width, 250);
+  await page.waitForFunction(() => { const box = document.getElementById('side').getBoundingClientRect(); return box.left === 0 && box.width === 250; });
   assert.equal(await focused(page), 'fold');
   await page.keyboard.press('[');
   await side.waitFor({ state: 'hidden' });
@@ -160,7 +158,6 @@ test('on a phone: the menu slides in, closes three ways, and every screen fits',
   await page.touchscreen.tap(370, 400);
   await side.waitFor({ state: 'hidden' });
   await opener.click();
-  await page.getByRole('button', { name: 'Clients views' }).click();
   await page.getByRole('link', { name: /^Paused/ }).click();
   await page.getByRole('heading', { name: 'Paused clients' }).waitFor();
   await side.waitFor({ state: 'hidden' });
@@ -232,16 +229,52 @@ test('letting go of a card over the menu puts it back', { skip }, async () => {
   assert.equal(new URL(page.url()).hash, '#leads');
 });
 
-test('with its group closed, the menu still shows where you are', { skip }, async () => {
-  const page = await open('owner', 'leads/due');
-  const toggle = page.getByRole('button', { name: 'Leads views' });
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'the group you are in starts open');
-  await toggle.click();
-  assert.equal(await page.locator('#views-leads').isVisible(), false);
-  const color = (name) => page.locator(`nav a.place[href="#${name}"]`).evaluate((a) => [a.getAttribute('aria-current'), getComputedStyle(a).backgroundColor]);
-  const [here, other] = [await color('leads'), await color('clients')];
-  assert.equal(here[0], 'true');
-  assert.notEqual(here[1], other[1]);
+test('closed, the menu slides out for the mouse and goes back, and a pick inside it works', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  const side = page.locator('#side');
+  await page.keyboard.press('[');
+  await side.waitFor({ state: 'hidden' });
+  await page.mouse.move(700, 500);
+  const title = (await page.locator('h1').boundingBox()).x;
+  await page.mouse.move(3, 400);
+  await side.waitFor();
+  assert.equal((await page.locator('h1').boundingBox()).x, title, 'the page stays where it is');
+  await page.locator('nav a[href="#clients"]').click();
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(await side.isVisible(), true, 'it stays while the mouse is on it');
+  await page.mouse.move(700, 500, { steps: 5 });
+  await side.waitFor({ state: 'hidden' });
+  await page.locator('#show-menu').hover();
+  await side.waitFor();
+  await page.keyboard.press('Escape');
+  await side.waitFor({ state: 'hidden' });
+  await page.mouse.move(700, 500);
+  await page.mouse.move(11, 400); // the panel slides in under a mouse that stays still
+  await side.waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await side.isVisible(), true);
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.mouse.move(700, 500);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#add-menu').isVisible(), true, 'an open list keeps it');
+  await page.keyboard.press('Escape');
+  assert.equal(await side.isVisible(), true, 'the list closes first');
+  await page.keyboard.press('Escape');
+  await side.waitFor({ state: 'hidden' });
+  assert.equal(await focused(page), 'show-menu');
+  await page.mouse.move(3, 400);
+  await page.keyboard.press('Escape'); // before it has slid out
+  await page.waitForTimeout(400);
+  assert.equal(await side.isVisible(), false);
+  await page.mouse.move(700, 500);
+  await page.mouse.move(3, 400);
+  await side.waitFor();
+  await page.reload();
+  await page.locator('#show-menu').waitFor();
+  await page.mouse.move(700, 500);
+  await side.waitFor({ state: 'hidden' }); // only a click keeps it open
+  assert.deepEqual(page.errors, []);
 });
 
 test('on a phone, picking a screen shows it from the top', { skip }, async () => {
@@ -273,50 +306,40 @@ test('someone who asked for less motion gets no sliding', { skip }, async () => 
   assert.deepEqual(await page.locator('#side').evaluate((side) => [getComputedStyle(side).transitionDuration, side.getBoundingClientRect().left]), ['0s', 0]);
 });
 
-test('groups open and close anywhere, keep their counts and remember each person separately', { skip }, async () => {
+test('a place opens its own links, one at a time, and a second click closes them', { skip }, async () => {
   const page = await open('owner', 'dashboard');
-  const toggle = page.getByRole('button', { name: 'Clients views' });
-  const views = page.locator('#views-clients');
-  const clients = page.locator('nav a[href="#clients"]');
-  const expanded = () => toggle.getAttribute('aria-expanded');
-  assert.equal(await toggle.getAttribute('aria-controls'), 'views-clients');
-  assert.equal(await expanded(), 'false');
+  const [leads, clients] = ['leads', 'clients'].map((name) => page.locator(`nav a.place[href="#${name}"]`));
+  const [due, paused] = [page.locator('nav a[href="#leads/due"]'), page.locator('nav a[href="#clients/paused"]')];
+  assert.equal(await due.isVisible(), false);
+  await leads.click();
+  await due.waitFor();
+  assert.equal(await leads.getAttribute('aria-expanded'), 'true');
   await clients.press('Enter');
-  await views.waitFor(); // going there opens it
-  const before = await clients.locator('b').innerText();
-  await toggle.press('Space');
-  assert.equal(await expanded(), 'false', 'the group you are in closes too');
-  assert.equal(await views.isVisible(), false);
-  assert.equal(await clients.locator('b').innerText(), before);
-  assert.equal(await clients.locator('b').isVisible(), true);
-  await page.reload();
-  await page.locator('.clients h1').waitFor();
-  assert.equal(await expanded(), 'false');
-  await toggle.click();
-  await page.locator('nav a[href="#history"]').click();
-  await page.getByRole('heading', { name: 'History' }).waitFor();
-  assert.equal(await expanded(), 'true', 'opened by hand, it stays open');
-  await page.goto(base + '/made-up-login?as=staff');
-  await page.locator('nav').waitFor();
-  assert.equal(await expanded(), 'false', 'another person has their own');
-  await page.context().close();
+  await paused.waitFor();
+  await due.waitFor({ state: 'hidden' });
+  await clients.click();
+  await paused.waitFor({ state: 'hidden' });
+  assert.equal(await clients.getAttribute('aria-expanded'), 'false');
+  assert.equal(new URL(page.url()).hash, '#clients', 'closing the links stays on the screen');
+  await clients.click();
+  await paused.click();
+  await page.getByRole('heading', { name: 'Paused clients' }).waitFor();
+  assert.equal(await paused.isVisible(), true);
+  await clients.click(); // from one of its links, the place is the way back to everyone
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  assert.equal(await paused.isVisible(), true);
+  assert.deepEqual(page.errors, []);
 });
 
-test('groups open and close inside the phone drawer', { skip }, async () => {
+test('on a phone, every link in the menu is one tap away', { skip }, async () => {
   const page = await open('staff', 'history', PHONE);
   await page.locator('#open-menu').click();
-  const tasks = page.getByRole('button', { name: 'Task list views' });
-  await tasks.click();
-  assert.equal(await tasks.getAttribute('aria-expanded'), 'true');
-  await tasks.click();
-  assert.equal(await tasks.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('nav a.short').evaluateAll((all) => all.every((a) => a.checkVisibility({ visibilityProperty: true }))), true);
   assert.equal(await page.locator('#main').evaluate((main) => main.inert), true);
-  await tasks.click();
   await page.locator('#views-todo a').click();
   await page.locator('.todo h1').waitFor();
   await page.locator('#side').waitFor({ state: 'hidden' });
   assert.deepEqual(page.errors, []);
-  await page.context().close();
 });
 
 test('the ten CRM screens fit phones and use the space next to the menu on wide displays', { skip }, async () => {
@@ -335,7 +358,8 @@ test('the ten CRM screens fit phones and use the space next to the menu on wide 
     await page.locator('.screen.' + name.split('/')[0] + ' ' + ready).first().waitFor();
     for (const width of [390, 1440, 1900, 2560]) {
       await page.setViewportSize({ width, height: 900 });
-      const result = await page.evaluate(() => {
+      const result = await page.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().map((one) => one.finished)); // the menu slides in as the window grows
         const box = document.querySelector('.settings-panel .list, .screen:not(.settings)').getBoundingClientRect();
         const side = document.querySelector('.settings-menu') ?? document.querySelector('#side');
         return [document.documentElement.scrollWidth <= innerWidth, box.left - side.getBoundingClientRect().right, innerWidth - box.right];

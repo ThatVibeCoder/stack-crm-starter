@@ -17,7 +17,7 @@ import { guardSettings } from './business-form.js';
 import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { checkSession, watch } from './live.js';
-import { showBusiness, buildSidebar, closeMenu, markPlace, refreshCounts } from './sidebar.js';
+import { showBusiness, buildSidebar, closeMenu, markPlace } from './sidebar.js';
 import { address, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
@@ -130,11 +130,9 @@ async function start() {
   // Coming back to this window picks up what others changed.
   addEventListener('focus', async () => {
     if (document.querySelector('.signed-out')) return;
-    refreshCounts();
     try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
-  watch(async () => { refreshCounts(); await current.refreshLate(); }, me);
-  refreshCounts();
+  watch(() => current.refreshLate(), me);
   await show();
 }
 

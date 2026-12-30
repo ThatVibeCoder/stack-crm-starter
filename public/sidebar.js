@@ -1,8 +1,7 @@
-// The menu down the side. It closes all the way, and each group of links opens and closes. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
+// The menu down the side. Click a place and its links open under it. Closed, it slides out when the mouse reaches the left edge. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { el } from './ui.js';
-import { get, getFresh } from './server.js';
 import { icon } from './icons.js';
-import { VIEWS, address, inPlay } from './views.js';
+import { VIEWS, address } from './views.js';
 
 export const signOutLabel = (me) => (me.copy === 'local' ? 'Switch person' : 'Sign out');
 const COPIES = { local: 'On this computer', practice: 'Practice copy' };
@@ -11,8 +10,6 @@ const side = document.getElementById('side');
 const topBar = document.getElementById('top');
 const bar = document.getElementById('bar');
 const main = document.getElementById('main');
-let counts = {};
-let asked = 0;
 
 const groups = [];
 const remember = (key, value) => { try { if (key) localStorage.setItem(key, value); } catch { /* private window: just don't remember */ } };
@@ -39,38 +36,36 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const key = (part) => person && `menu:${person}:${part}`;
   const copy = COPIES[me.copy];
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
-  const link = (name, view, label) => el('a', {
-    href: address(name, view), class: view ? 'short' : 'place', title: view ? null : label, 'data-count': view ? `${name}/${view}` : name,
+  const link = (name, view, label, again) => el('a', {
+    href: address(name, view), class: view ? 'short' : 'place',
     onclick: (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return; // opening another tab leaves this one alone
-      onSame(name, address(name, view) === location.hash);
+      const already = address(name, view) === location.hash;
+      if (already && again && !phone.matches) { event.preventDefault(); again(); return; } // only the links open or close
+      onSame(name, already);
       closeMenu(main);
     },
-  }, !view && icon(name), el('span', {}, label), el('b', {}));
+  }, !view && icon(name), el('span', {}, label));
   const quick = (name) => el('a', { href: address(name, ''), onclick: (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onSame(name, address(name, '') === location.hash); } }, icon(name), el('span', {}, screens[name].label));
   const allowed = (name) => screens[name] && (!screens[name].role || screens[name].role === me.role);
   function group(name) {
     const label = screens[name].label;
-    const place = link(name, '', label);
-    if (!VIEWS[name]) return el('div', { class: 'group' }, place);
-    const shortcuts = el('div', { id: `views-${name}`, class: 'shortcuts' },
-      Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label)));
-    // Until they choose, only the group they're in is open.
-    let choice = remembered(key(name));
-    const isOpen = () => (choice ? choice === 'open' : place.hasAttribute('aria-current'));
-    const arrow = el('button', { type: 'button', class: 'disclose', 'aria-label': label + ' views', 'aria-controls': shortcuts.id, onclick: () => {
-      choice = isOpen() ? 'closed' : 'open';
-      remember(key(name), choice);
-      update();
-    } });
+    if (!VIEWS[name]) return el('div', { class: 'group' }, link(name, '', label));
+    // Its links are open while you're there. Click the place you're on to close them, and again to open them.
+    let shut = false;
+    const place = link(name, '', label, () => { shut = !shut; update(); });
+    const links = el('div', { id: `views-${name}`, class: 'shortcuts' }, el('div', {}, Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label))));
+    place.setAttribute('aria-controls', links.id);
     function update() {
-      const open = isOpen();
-      shortcuts.hidden = !open;
-      arrow.title = (open ? 'Hide ' : 'Show ') + label + ' views';
-      arrow.setAttribute('aria-expanded', String(open));
+      const here = place.getAttribute('aria-current');
+      if (here !== 'page') shut = false;
+      const open = phone.matches || (Boolean(here) && !shut); // the phone's menu closes on each tap, so there everything shows
+      if (!open && links.contains(document.activeElement)) place.focus({ preventScroll: true });
+      links.classList.toggle('open', open);
+      place.setAttribute('aria-expanded', String(open));
     }
     groups.push(update);
-    return el('div', { class: 'group' }, el('div', { class: 'group-head' }, place, arrow), shortcuts);
+    return el('div', { class: 'group' }, place, links);
   }
 
   const choices = el('div', { id: 'add-menu', popover: 'auto', class: 'choices' },
@@ -90,11 +85,46 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   unfold.replaceChildren(icon('fold'));
   unfold.onclick = () => showMenu(true);
   function showMenu(open) {
-    if (!open && choices.matches(':popover-open')) choices.hidePopover();
+    hide();
+    document.body.classList.add('smooth'); // only now, so the page doesn't slide as it first opens
     document.body.classList.toggle('no-menu', !open);
     remember(key('width'), open ? 'open' : 'folded');
     (open ? fold : unfold).focus({ preventScroll: true });
   }
+
+  // Closed, it slides out over the page for a mouse at the left edge or on the button, and back when the mouse leaves.
+  let soon, going = false;
+  const near = [document.getElementById('menu-edge'), unfold, side];
+  function peek(open) {
+    // Someone using it keeps it: an open list, or the keyboard inside.
+    if (!open && (choices.matches(':popover-open') || side.querySelector(':focus-visible'))) open = document.body.classList.contains('peek');
+    going = open && !phone.matches && document.body.classList.contains('no-menu');
+    document.body.classList.toggle('peek', going);
+  }
+  function hide() {
+    clearTimeout(soon);
+    if (choices.matches(':popover-open')) choices.hidePopover();
+    if (document.body.classList.contains('peek') && side.contains(document.activeElement)) unfold.focus({ preventScroll: true });
+    document.body.classList.remove('peek');
+    going = false;
+  }
+  const later = (open, wait) => {
+    if (open === going) return;
+    going = open;
+    clearTimeout(soon);
+    soon = setTimeout(peek, wait, open);
+  };
+  for (const spot of near) {
+    // A real move, so closing the menu with the mouse resting here doesn't bring it straight back.
+    spot.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' && !event.buttons && !phone.matches && document.body.classList.contains('no-menu')) later(true, 80); });
+    // From one of these to another is still the menu. Out of the window gets longer, as it's easy to overshoot the edge.
+    spot.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch' && !near.some((one) => one.contains(event.relatedTarget))) later(false, event.relatedTarget ? 250 : 800); });
+  }
+  main.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') later(false, 250); });
+  // Done with the keyboard or the list, and the mouse is elsewhere.
+  const done = () => { if (!near.some((one) => one.matches(':hover'))) later(false, 250); };
+  side.addEventListener('focusout', done);
+  choices.addEventListener('toggle', (event) => { if (event.newState === 'closed') done(); });
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
@@ -121,18 +151,20 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
 
   // A narrow window starts with the menu closed, so the board gets the room. After that it is their choice.
   document.body.classList.toggle('no-menu', (remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
-  groups.forEach((update) => update());
+  markPlace(...location.hash.slice(1).split('/'));
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(null); });
+  phone.addEventListener('change', () => { closeMenu(null); hide(); groups.forEach((update) => update()); });
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
-  addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || choices.matches(':popover-open') || document.querySelector('dialog[open]')) return; // that closes first
+    if (document.body.classList.contains('menu-open')) closeMenu(); else hide();
+  });
   addEventListener('keydown', (event) => {
     if (event.key !== '[' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
     if (document.querySelector('dialog[open], .settings-menu') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
     showMenu(document.body.classList.contains('no-menu'));
   });
-  addEventListener('saved', refreshCounts);
   document.body.classList.add('ready');
 }
 
@@ -151,37 +183,14 @@ export function closeMenu(focusOn = document.getElementById('open-menu')) {
   focusOn?.focus({ preventScroll: true });
 }
 
-export function markPlace(name, view, parent = name) {
+export function markPlace(name, view = '', parent = name) {
   const here = address(name, view);
   for (const link of [...side.querySelectorAll('nav a, .you'), ...bar.querySelectorAll('a')]) {
     const href = link.getAttribute('href');
-    // Inside a shortcut, its parent is marked too. When its group is closed, that is the only one showing.
+    // Inside a shortcut, its parent is marked too.
     if (href === here) link.setAttribute('aria-current', 'page');
     else if (href === `#${parent}`) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
   }
   groups.forEach((update) => update());
-}
-
-// The numbers beside each place. If they can't be fetched, the last ones stay.
-export async function refreshCounts() {
-  // Dashboard already asks for these lists on each visit and refresh.
-  if (!location.hash || location.hash === '#dashboard') return;
-  try { await menuLists(); } catch { /* keep the last counts */ }
-}
-
-export async function menuLists(...extra) {
-  const mine = ++asked;
-  const paths = ['/leads', '/clients', '/months', '/to_dos'];
-  const lists = extra.length ? await getFresh(...paths, ...extra) : await Promise.all(paths.map(get));
-  const [leads, clients, months, { items: todo }] = lists;
-  if (months.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
-  if (mine === asked) {
-    counts = { leads: leads.filter(inPlay).length, clients: clients.length, month: months.clients.filter((client) => client.state === 'behind').length || '', todo: todo.filter((task) => task.status !== 'Done').length };
-    for (const [name, rows] of Object.entries({ leads, clients, todo })) {
-      for (const [view, { has }] of Object.entries(VIEWS[name])) counts[`${name}/${view}`] = rows.filter(has).length;
-    }
-    for (const link of side.querySelectorAll('nav a')) link.querySelector('b').textContent = counts[link.dataset.count] ?? '';
-  }
-  return lists;
 }

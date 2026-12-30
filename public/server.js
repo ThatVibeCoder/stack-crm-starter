@@ -85,8 +85,6 @@ async function send(method, path, body) {
     throw new ServerError(data?.error ?? "The app didn't answer properly. Refresh and check before trying again.", response.status, data ?? {});
   }
   if (method !== 'GET' && data.id && !(ours.get(data.id)?.version > data.version)) ours.set(data.id, data);
-  // Something may have been saved, so the menu counts again.
-  if (method !== 'GET') dispatchEvent(new Event('saved'));
   return data;
 }
 

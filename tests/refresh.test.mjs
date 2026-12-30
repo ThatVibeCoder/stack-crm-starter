@@ -1,13 +1,13 @@
 // Screens refresh while people use them. Nothing they are doing may be lost.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { api, base, count, open, skip, startApp, stopApp } from './browser.mjs';
+import { api, base, open, skip, startApp, stopApp } from './browser.mjs';
 
 before(startApp);
 after(stopApp);
 const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
 
-test('coming back to the window: the count and the client list agree, and the search stays', { skip }, async () => {
+test('coming back to the window: the client list is current, and the search stays', { skip }, async () => {
   const page = await open('owner', 'clients/paused');
   await page.getByLabel('Search clients').fill('window');
   await api(page, 'POST', '/clients', { name: 'Other Window', status: 'Paused' });
@@ -15,7 +15,7 @@ test('coming back to the window: the count and the client list agree, and the se
   await page.locator('.row', { hasText: 'Other Window' }).waitFor();
   assert.equal(await page.getByLabel('Search clients').inputValue(), 'window');
   const shown = (await page.locator('.heading p').textContent()).match(/\d+/)[0];
-  await count(page, 'clients/paused', shown);
+  assert.equal(Number(shown), (await api(page, 'GET', '/clients')).filter((client) => client.status === 'Paused').length);
 });
 
 test('saving from the menu keeps your place, and says when someone does not fit the shortcut', { skip }, async () => {
@@ -139,15 +139,15 @@ test('save someone and open them again at once: the new details show, even if th
 });
 
 // Asks for the list now, but hands over those answers only when told to. Later ones come straight through.
-// Coming back to the window asks twice: once for the menu's counts and once for the screen.
+// Coming back to the window asks for the screen's list again.
 async function holdNextList(page, table) {
   let letGo, got, asked = 0;
   const until = new Promise((go) => { letGo = go; });
   const ready = new Promise((go) => { got = go; });
   await page.route(`**/api/${table}`, async (route) => {
-    if (route.request().method() !== 'GET' || ++asked > 2) { await route.fallback(); return; }
+    if (route.request().method() !== 'GET' || ++asked > 1) { await route.fallback(); return; }
     const response = await route.fetch();
-    if (asked === 2) got();
+    got();
     await until;
     await route.fulfill({ response });
   });

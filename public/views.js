@@ -1,5 +1,5 @@
-// The shortcuts under Leads and Clients. The menu counts them and the screens show them,
-// from the same rule, so a count always matches its list.
+// The shortcuts under Leads and Clients. The menu links to them, and the screens
+// and Dashboard use the same rule, so a number always matches its list.
 import { today } from './ui.js';
 import { stageOf } from './stages.js';
 

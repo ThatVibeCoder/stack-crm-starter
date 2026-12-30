@@ -1,7 +1,7 @@
 // A slow connection: nothing waits too long, shows old details, or covers what someone is doing.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { api, base, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { api, base, day, open, skip, startApp, stopApp } from './browser.mjs';
 import { change, comeBack, drag, focused, go, hold, lead, save, title } from './slow.mjs';
 
 before(() => startApp());

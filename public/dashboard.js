@@ -1,6 +1,6 @@
-// The menu and Dashboard count the same lists. History adds only changes we can open here.
+// What needs attention today, from every list. History adds only changes we can open here.
 import { button, current, day, el, handsOff, heading, keepFocus, moment, today } from './ui.js';
-import { menuLists } from './sidebar.js';
+import { getFresh } from './server.js';
 import { address, VIEWS, renewalOrder, workLeft } from './views.js';
 import { clearSearch } from './clients.js';
 import { openRecord } from './form.js';
@@ -18,7 +18,9 @@ export async function dashboardScreen(container, person) {
 
 export async function reload() {
   const [box, mine] = [main, ++asked];
-  const lists = await menuLists('/history');
+  const lists = await getFresh('/leads', '/clients', '/months', '/to_dos', '/history');
+  const months = lists[2];
+  if (months.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
   await handsOff();
   if (mine < newest || box !== main || !box.isConnected) return;
   newest = mine;

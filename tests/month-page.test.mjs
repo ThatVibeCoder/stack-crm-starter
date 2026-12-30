@@ -1,7 +1,7 @@
 // The monthly page, used the way a person would.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { PHONE, api, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { PHONE, api, day, open, skip, startApp, stopApp } from './browser.mjs';
 import { listed } from './client.mjs';
 
 // Months that began a while ago can only be made in the database. These are for people nobody else in this file uses.
@@ -25,7 +25,7 @@ const names = (page) => page.locator('.their-month .name button').allTextContent
 const says = (page, text) => page.locator('#toast', { hasText: text }).waitFor();
 const box = (page, name) => page.getByRole('checkbox', { name });
 
-test('who is behind shows first, in red and in the menu, and the rest say where they are', { skip }, async () => {
+test('who is behind shows first, in red, and the rest say where they are', { skip }, async () => {
   const page = await open('owner', 'month');
   await row(page, 'Tina Today').waitFor();
   assert.deepEqual(await names(page), ['Late Larry', 'Owing Olga', 'Calm Cara', 'Tina Today', 'Ben Moss']);
@@ -34,7 +34,6 @@ test('who is behind shows first, in red and in the menu, and the rest say where 
   assert.match(await row(page, 'Owing Olga').textContent(), /3 left · 2 this month · 1 overdue/);
   assert.match(await row(page, 'Tina Today').textContent(), /Month 1, day 1 of.*0 of 3 done/, 'her month was opened by looking');
   await page.getByText('2 clients are behind').waitFor();
-  await count(page, 'month', 2);
   assert.deepEqual(page.errors, []);
 });
 
@@ -46,7 +45,7 @@ test('ticking keeps your place and the row where it was, survives a refresh, and
   const old = page.getByRole('group', { name: "Owing Olga's tasks" }).locator('ul').last();
   await old.getByRole('checkbox', { name: /Blog 3/ }).click();
   await page.getByRole('heading', { name: 'From an earlier month' }).waitFor({ state: 'detached' });
-  await count(page, 'month', 1);
+  await page.getByText('1 client is behind').waitFor();
   assert.equal(await state(page, 'Owing Olga'), 'On pace');
   await box(page, 'Blog 2').focus();
   await page.keyboard.press('Space');
@@ -92,10 +91,10 @@ test('a refresh from before a tick, still waiting for the plans, does not take t
   await openRow(page, 'Calm Cara');
   let letGo;
   const held = new Promise((go) => { letGo = go; });
-  const both = listed(page, '/api/months', 2); // the menu's count asks for it too
+  const list = listed(page, '/api/months', 1);
   await page.route('**/api/plans', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
   await page.evaluate(() => { dispatchEvent(new Event('focus')); }); // coming back to the window refreshes the page
-  await both;
+  await list;
 
   await page.route('**/api/months', (route) => route.abort()); // so no newer list can put it right
   await box(page, 'Blog 2').click();

@@ -1,7 +1,7 @@
 // The screens when a business has renamed, reordered, recolored and added stages. Nothing may depend on a name.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { PHONE, api, base, count, day, open, skip, startApp, stopApp } from './browser.mjs';
+import { PHONE, api, base, day, open, skip, startApp, stopApp } from './browser.mjs';
 
 const LONG = 'Waiting on the signed contract and the deposit';
 before(() => startApp({ sql: [
@@ -27,7 +27,7 @@ async function drag(page, name, to) {
   await page.mouse.up();
 }
 
-test('add a lead, win it, and the totals and the menu counts follow the kind of stage', { skip }, async () => {
+test('add a lead, win it, and the totals follow the kind of stage', { skip }, async () => {
   const page = await open('owner', 'leads', { viewport: { width: 1700, height: 900 } });
   const names = await page.locator('.column').evaluateAll((all) => all.map((one) => one.ariaLabel));
   assert.deepEqual(names, ['New', 'Won', LONG, 'Extra', 'Lost', 'Booked']);
@@ -35,7 +35,6 @@ test('add a lead, win it, and the totals and the menu counts follow the kind of 
   const open_ = leads.filter((lead) => !['stage-won', 'stage-lost'].includes(lead.stage_id));
   const worth = (more) => `$${(open_.reduce((sum, lead) => sum + lead.value, 0) + more).toLocaleString('en-US')}`;
   assert.equal(await about(page), `${leads.length} leads, ${open_.length} in play, worth ${worth(0)}`);
-  await count(page, 'leads', open_.length);
 
   await page.getByRole('button', { name: 'Add lead' }).click();
   const stage = page.getByLabel('Stage');
@@ -47,15 +46,13 @@ test('add a lead, win it, and the totals and the menu counts follow the kind of 
   await page.locator('dialog button[type=submit]').click();
   await column(page, 'Won').getByText('Rena Named').waitFor();
   assert.equal(await about(page), `${leads.length + 1} leads, ${open_.length + 1} in play, worth ${worth(500)}`);
-  await count(page, 'leads', open_.length + 1);
 
   const clients = (await api(page, 'GET', '/clients')).length;
   await drag(page, 'Rena Named', 'Booked');
   await page.getByText('Rena Named is now a client too.').waitFor();
   await column(page, 'Booked').getByText('Rena Named').waitFor();
   assert.equal(await about(page), `${leads.length + 1} leads, ${open_.length} in play, worth ${worth(0)}`);
-  await count(page, 'leads', open_.length);
-  await count(page, 'clients', clients + 1);
+  assert.equal((await api(page, 'GET', '/clients')).length, clients + 1);
   await page.goto(`${base}/#leads/due`);
   await page.getByRole('heading', { name: 'Due soon' }).waitFor();
   assert.equal(await page.locator('.card', { hasText: 'Rena Named' }).count(), 0, 'a won lead is not due');
