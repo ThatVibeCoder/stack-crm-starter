@@ -67,6 +67,7 @@ async function show() {
 
 // Whichever screen is open gets the latest, keeping its place.
 const RELOAD = {
+  agents: () => document.querySelector('.screen.agents')?.refreshRuns?.(),
   content: reloadContent, dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth,
   todo: reloadTodo, meetings: reloadMeetings, history: reloadHistory, team: reloadTeam, trash: show, settings: reloadSettings,
 };

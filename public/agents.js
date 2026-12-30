@@ -1,6 +1,8 @@
 // Your agent teams: departments, their teams, how each one works, who is on it and what they can do.
 // It shows what is in agent-teams.json. `npm run teams` writes that file from your departments folder. Until then, it shows the examples.
-import { el, heading, toast } from './ui.js';
+import { el, handsOff, heading, toast } from './ui.js';
+import { get } from './server.js';
+import { executionPage, lastRun } from './executions.js';
 import { icon } from './icons.js';
 import { colorOf, flowPicture } from './flow.js';
 
@@ -51,7 +53,21 @@ export async function agentsScreen(main, me, view) {
   const data = await answer.json();
   // Each navigation gets its own screen. An old response must not consume a newer return trip.
   if (!main.isConnected) return;
-  if (view === '_automations') { automationPage(main, data, examples); return; }
+  if (view === '_automations' || view.startsWith('_executions')) {
+    const render = view === '_automations'
+      ? runs => automationPage(main, data, examples, runs)
+      : executionPage(main, sections('executions'), examples ? [] : data.automations, view.split('/')[1]);
+    let asked = 0;
+    main.refreshRuns = async () => {
+      const mine = ++asked;
+      const reports = await get('/executions');
+      await handsOff();
+      if (!main.isConnected || mine !== asked) return;
+      const demo = examples && !reports.length;
+      render(demo ? data.exampleRuns : reports, demo);
+    };
+    return main.refreshRuns();
+  }
   const { teams, departments } = directory(data.departments);
   if (view) {
     if (returning?.id !== view) returning = null;
@@ -89,20 +105,21 @@ export async function agentsScreen(main, me, view) {
 }
 
 // Generated team IDs contain letters, numbers and hyphens only. The underscore keeps this address separate.
-function sections(jobs) {
+function sections(active) {
   const link = (href, label, active) => el('a', { href, 'aria-current': active ? 'page' : null }, label);
   return el('div', { class: 'directory-links', role: 'navigation', 'aria-label': 'Team directory' },
-    link('#agents', 'Agent teams', !jobs), link('#agents/_automations', 'Automations', jobs));
+    link('#agents', 'Agent teams', !active), link('#agents/_automations', 'Automations', active === 'automations'),
+    link('#agents/_executions', 'Executions', active === 'executions'));
 }
 
 const total = (name, label, value) => el('div', {},
   el('dt', {}, icon(name), label), el('dd', {}, value));
 
-function automationPage(main, { automations = [], automationError }, example) {
-  const help = 'Ask your AI to add automations/index.json in the CRM folder, then run npm run teams in the CRM folder. See docs/your-company-folder.md.';
+function automationPage(main, { automations = [], automationError }, example, runs) {
+  const help = 'Ask your AI to add automations/index.json in the CRM folder, then run npm run teams in the CRM folder. Add start and finish reports to each scheduled job. See docs/your-company-folder.md.';
   const examples = example && el('details', { class: 'team-help' },
     el('summary', {}, 'These automations are examples. ', el('span', {}, 'How to show your own')), el('p', {}, help));
-  main.replaceChildren(el('header', {}, heading('Automations', 'See when jobs run and where to check them. This list can’t run jobs or track results.', sections(true)), examples));
+  main.replaceChildren(el('header', {}, heading('Automations', 'Open the last run to see all reports for that job.', sections('automations')), examples));
   if (automationError) {
     main.append(empty('Couldn’t read the automation list', 'Check automations/index.json against docs/your-company-folder.md, then run npm run teams again.'));
     return;
@@ -120,14 +137,14 @@ function automationPage(main, { automations = [], automationError }, example) {
       el('div', {}, el('strong', {}, timed ? 'Schedule' : 'Trigger'), el('span', {}, job.when)),
       el('div', {}, el('strong', {}, job.team), el('span', {}, job.runner)),
       el('div', {}, el('strong', {}, 'Where to check'), el('span', {}, job.check)),
-      el('span', { class: 'job-status' }, 'No runs reported'));
+      lastRun(job, runs.find(row => row.automation === job.id)));
   })));
 }
 
 function overviewHeader(example, size) {
   const help = example && el('details', { class: 'team-help' },
     el('summary', {}, 'These teams are examples. ', el('span', {}, 'How to show your own')), el('p', {}, setup));
-  return el('header', {}, heading('Agent teams', size > 0 && !example && 'Edit teams in your departments folder. Run “npm run teams” to refresh.', sections(false)), help);
+  return el('header', {}, heading('Agent teams', size > 0 && !example && 'Edit teams in your departments folder. Run “npm run teams” to refresh.', sections()), help);
 }
 
 function totals(teams, departments) {

@@ -116,6 +116,14 @@ The note (up to 2,000 characters) and http or https link are optional. Keep them
 
 **Online.** The terminal command only reaches this computer. Nothing syncs. A job already working inside the signed-in CRM can send the same JSON to `POST /api/executions/start` and `POST /api/executions/finish` on that copy with `x-client-board: 1`. It needs an active team member's normal sign-in. Reports are visible to staff even if the job list stays private.
 
+Inside that signed-in page, the CRM’s own helper adds the header. Use the same fields as above.
+
+```js
+const { post } = await import('/server.js');
+await post('/executions/start', { run_id: 'monday-report-42', automation: 'monday-report', name: 'Monday lead report', team: 'Sales Team' });
+await post('/executions/finish', { run_id: 'monday-report-42', result: 'Done', note: 'Three leads need a call.' });
+```
+
 GitHub Actions cannot sign in this way by itself. Before scheduling remote reports, the owner's agent needs to plan a separate, limited sign-in with the owner, get approval and a security review, and test it on practice. Never copy a session, share a database address or open a public webhook.
 
 ## Content drafts
