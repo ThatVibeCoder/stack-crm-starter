@@ -21,11 +21,15 @@ Everything we build goes through the same two lines. Do this by yourself, withou
 
 **Have agent teams in that folder?** The app can show them on its Agent teams page. From the app's folder, run this with the path to the folder
 that holds the departments, in quotes: `npm run teams -- "../My Company/departments"`. It expects `department/team/member/skills/skill/SKILL.md`, and shows names, descriptions, team flows and the optional automation list. A member with no `description` gets the first plain sentence on its page.
-After that, `npm start` keeps the page current on this computer. The reader skips HTML comments, keeps the words in a link and removes email addresses and paths it spots. It checks the whole path in your company folder or in departments to tell paths from words like "and/or". Put quotes around a full folder path or the reader may remove the rest of that line too. It can't tell which other words are private.
+After that, `npm start` refreshes the page on this computer. For the list, the reader skips HTML comments, keeps the words in a link and removes email addresses and paths it spots. It checks the whole path in your company folder or in departments to tell paths from words like "and/or". Put quotes around a full folder path or the reader may remove the rest of that line too. It can't tell which other words are private.
 
-**The list stays on this computer.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
+**Read files on this computer.** Open a team, choose **Files**, then pick the whole team or a member. Choose a Markdown file or a skill to see its exact text beside a preview. On a phone, scroll down for the preview. **Copy** copies the text. The path below shows where to edit it in your company folder. Run `npm run teams` and reload to see changes.
+
+The local owner can read these pages. Anyone using this computer can pick the made-up owner, so keep this computer private. The reader takes Markdown files directly inside team and member folders and each skill’s `SKILL.md`. It skips hidden files, links outside the chosen folder, hard links, files over 128 KB and anything it spots that looks like a key or password. It keeps up to 64 files per team or member and 4 MB of file entries in all. The check can miss secrets. Keep them out of these files.
+
+**The list stays on this computer by default.** Online, the page shows the made-up examples. To put your own list online, look through it first, because everyone who can sign in
 to your business will see it. Then run `npm run teams -- online owner@example.com`, with the email you sign in with. Each publish says it's included, and
-`npm run teams -- offline` takes that back.
+`npm run teams -- offline` takes that back. Your Files tab stays on this computer either way. The shared list still includes descriptions and workflow steps, so check those words before sharing.
 
 **For the agent:** putting the list online is the owner's choice. Never run `online` unless they asked for exactly that. The list is in `public/agent-teams.json`, and git leaves it
 out, so there's nothing to commit. If it says something wasn't shown, `npm run teams` names it and says why.
