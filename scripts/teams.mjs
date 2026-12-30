@@ -19,8 +19,8 @@ const FILE_LIMIT = 128 * 1024;
 const LIBRARY_LIMIT = 4 * 1024 * 1024;
 // A setup note can mention a password without containing one. Keep such notes
 // out of Files, but let the directory keep its usual summary and workflow.
-const mentionsCredentials = (text) => /password|passwd|passphrase|(?:api|private|access)[ _-]?key|client[ _-]?secret|(?:auth|access|refresh)[ _-]?token/i.test(text);
-const looksLikeSecret = (text) => /(?:key|password|passwd|passphrase|pwd|\bpass|secret|token|authorization|credential)["'\x60* \t]*(?:[:=]|\bis\s)|bearer\s+\S+|:\/\/[^/\s]+:[^/\s]+@|BEGIN [A-Z ]*PRIVATE KEY/i.test(text)
+const mentionsCredentials = (text) => /password|passwd|passphrase|(?:api|private|access)[ _-]?key|client[ _-]?secret|(?:auth|access|refresh)[ _-]?token|\b(?:key|pwd|secret|token|credential)\s+is\s/i.test(text);
+const looksLikeSecret = (text) => /(?:key|password|passwd|passphrase|pwd|\bpass|secret|token|authorization|credential)["'\x60* \t]*[:=]|bearer\s+\S+|:\/\/[^/\s]+:[^/\s]+@|BEGIN [A-Z ]*PRIVATE KEY/i.test(text)
   || /(?:\b(?:sk[-_]|pk_live_|rk_live_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ|glpat-|npm_|whsec_)[\w.-]{6,}|[A-Za-z0-9_+]{40,}|\b[a-fA-F0-9]{32,}\b)/.test(text);
 const sensitive = (value) => mentionsCredentials(value) || looksLikeSecret(value);
 

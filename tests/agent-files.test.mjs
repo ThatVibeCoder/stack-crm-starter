@@ -79,7 +79,7 @@ test('outside links, hard links, hidden pages, binary and oversized files and po
 
 test('a reminder about credentials does not remove a safe workflow from the directory', () => {
   const options = { shown: join(folder, 'notes.json'), files: join(folder, 'notes-files.json'), remembered: join(folder, 'notes-folder'), say() {} };
-  put('notes/support/guide/team.md', '# Guide\n\nAsk the owner to enter their API key.\n\n## Workflow: Help\n### Begin\n1. **Guide** Start setup.');
+  put('notes/support/guide/team.md', '# Guide\n\nAsk the owner to enter their API key.\n\nThe key is good lighting.\n\n## Workflow: Help\n### Begin\n1. **Guide** Start setup.');
   put('notes/support/guide/reader/reader.md', '# Reader\n\nLook up the API key first.');
   updateTeams(join(folder, 'notes'), options);
   const [team] = JSON.parse(readFileSync(options.shown, 'utf8')).departments[0].teams;
