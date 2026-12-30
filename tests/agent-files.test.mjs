@@ -55,7 +55,15 @@ test('outside links, hard links, hidden pages, binary and oversized files and po
   symlinkSync(dirname(other), join(folder, desk, 'skills'), 'junction');
   if (process.platform !== 'win32') symlinkSync(other, join(folder, desk, 'away.md'));
   linkSync(put('second.md', 'Hard-linked words'), join(folder, desk, 'hard.md'));
-  put(desk + '.hidden.md', 'Hidden words');
+  const hidden = put(desk + '.hidden.md', 'Hidden words');
+  const hiddenDir = put('departments/.notes/reader/reader.md', '# Reader\n\nHidden words.');
+  symlinkSync(dirname(dirname(hiddenDir)), join(folder, desk, 'alias'), 'junction');
+  if (process.platform !== 'win32') {
+    symlinkSync(hidden, join(folder, desk, 'visible.md'));
+    symlinkSync(put(desk + 'password.md', 'Discard this'), join(folder, desk, 'manual.md'));
+    symlinkSync(put(desk + 'private.txt', 'Discard this'), join(folder, desk, 'renamed.md'));
+    symlinkSync(join(folder, desk, 'README.md'), join(folder, desk, 'safe.md'));
+  }
   put(desk + 'large.md', 'Too large\n' + 'a '.repeat(66000));
   put(desk + 'binary.md', 'Binary\0');
   const suspicious = ['password: ', 'API_KEY=', 'Bearer ', 'token: ', 'sk-' + 'x'.repeat(20), 'ghp_' + 'x'.repeat(24), '-----' + 'BEGIN RSA PRIVATE KEY'];
@@ -65,7 +73,19 @@ test('outside links, hard links, hidden pages, binary and oversized files and po
   for (const path of [files, shown]) assert.doesNotMatch(readFileSync(path, 'utf8'), /Discard this|Outside words|Hard-linked words|Hidden words|Too large|Binary/);
   assert.doesNotMatch(notes.join(' '), /Discard this/);
   assert.match(notes.join(' '), /outside the folder/);
-  assert.equal(JSON.parse(readFileSync(files, 'utf8'))[0].files[0].length, 2);
+  const included = JSON.parse(readFileSync(files, 'utf8'))[0].files[0];
+  assert.deepEqual(included.map((file) => file.path), [desk + 'team.md', desk + 'README.md', ...(process.platform === 'win32' ? [] : [desk + 'safe.md'])]);
+});
+
+test('a reminder about credentials does not remove a safe workflow from the directory', () => {
+  const options = { shown: join(folder, 'notes.json'), files: join(folder, 'notes-files.json'), remembered: join(folder, 'notes-folder'), say() {} };
+  put('notes/support/guide/team.md', '# Guide\n\nAsk the owner to enter their API key.\n\nThe key is good lighting.\n\n## Workflow: Help\n### Begin\n1. **Guide** Start setup.');
+  put('notes/support/guide/reader/reader.md', '# Reader\n\nLook up the API key first.');
+  updateTeams(join(folder, 'notes'), options);
+  const [team] = JSON.parse(readFileSync(options.shown, 'utf8')).departments[0].teams;
+  assert.equal(team.workflows[0].nodes[0].detail, 'Start setup.');
+  assert.doesNotMatch(readFileSync(options.shown, 'utf8'), /API key/);
+  assert.deepEqual(JSON.parse(readFileSync(options.files, 'utf8'))[0].files, [[], []]);
 });
 
 test('one folder and the whole library both have limits, and a refresh clears old words', () => {
@@ -117,7 +137,7 @@ test('Files opens Markdown as text, follows only web links, copies the raw file 
   assert.match(await page.locator('.file-preview').innerText(), /<img src=x>/);
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   assert.equal(await page.evaluate(() => window.copied), raw);
-  await page.locator('.file-cards button').last().click();
+  await page.locator('.file-cards button').filter({ hasText: 'README.md' }).click();
   assert.equal(await source.textContent(), '# Notes');
   await page.getByRole('button', { name: 'hello', exact: true }).click();
   assert.match(await source.textContent(), /Private greeting/);
