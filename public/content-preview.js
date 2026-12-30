@@ -426,7 +426,7 @@ export function preview(platform, profile, post, files, onReady = () => {}) {
     dots.forEach((dot, dotIndex) => dot.setAttribute('aria-current', dotIndex === slide ? 'true' : 'false'))
   }
 
-  function showVideo() {
+  async function showVideo() {
     stage.classList.add('preview-video-stage')
     const control = el('button', {
       type: 'button', class: 'preview-play', 'aria-label': 'Play video', disabled: true,
@@ -444,22 +444,6 @@ export function preview(platform, profile, post, files, onReady = () => {}) {
       poster: cover ? source(cover) : undefined,
     })
     const { signal } = life
-    player.addEventListener('loadedmetadata', () => {
-      try {
-        checkVideo(player, platform, options)
-      } catch (error) {
-        control.remove()
-        extras.querySelector('.preview-profile-crop')?.remove()
-        issue(error.message)
-        return
-      }
-      if (platform === 'youtube' && player.videoWidth >= player.videoHeight) {
-        box.classList.add('preview-wide')
-        box.insertBefore(stage.querySelector('.preview-overlay'), extras)
-      }
-      if (options.frameMs) player.currentTime = options.frameMs / 1000
-      control.disabled = false
-    }, { once: true, signal })
     player.addEventListener('ended', () => {
       // Seeking past part of the clip doesn't count as reviewing it.
       const ranges = player.played
@@ -471,12 +455,6 @@ export function preview(platform, profile, post, files, onReady = () => {}) {
         status.hidden = false
       }
     }, { signal })
-    player.addEventListener('error', () => {
-      issue('This video could not be opened. Try an MP4 with H.264 video and AAC audio.')
-      control.remove()
-      extras.querySelector('.preview-profile-crop')?.remove()
-      mediaWindow.append(el('p', { class: 'preview-placeholder' }, 'Video unavailable'))
-    }, { once: true, signal })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) player.pause()
     }, { signal })
@@ -497,7 +475,38 @@ export function preview(platform, profile, post, files, onReady = () => {}) {
       }
       extras.append(el('div', { class: 'preview-profile-crop' }, crop, 'Profile crop'))
     }
+    const openError = 'This video could not be opened. Try an MP4 with H.264 video and AAC audio.'
+    function unavailable() {
+      player.removeAttribute('src')
+      player.load()
+      mediaWindow.replaceChildren(el('p', { class: 'preview-placeholder' }, 'Video unavailable'))
+      extras.querySelector('.preview-profile-crop')?.remove()
+      issue(openError)
+    }
+    const metadata = watchMedia(player, 'loadedmetadata', openError, signal)
     player.src = source(clip)
+    try {
+      await metadata
+    } catch {
+      if (!signal.aborted) unavailable()
+      return
+    }
+    if (signal.aborted) return
+    try {
+      checkVideo(player, platform, options)
+    } catch (error) {
+      control.remove()
+      extras.querySelector('.preview-profile-crop')?.remove()
+      issue(error.message)
+      return
+    }
+    player.addEventListener('error', unavailable, { once: true, signal })
+    if (platform === 'youtube' && player.videoWidth >= player.videoHeight) {
+      box.classList.add('preview-wide')
+      box.insertBefore(stage.querySelector('.preview-overlay'), extras)
+    }
+    if (options.frameMs) player.currentTime = options.frameMs / 1000
+    control.disabled = false
   }
 
   if (selectionError) {

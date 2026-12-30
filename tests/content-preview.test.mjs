@@ -210,3 +210,27 @@ test('an Instagram video supplies a visible 3:4 crop when no cover was picked', 
     await page.context().close()
   }
 })
+
+test('a stalled video times out and never marks the post ready', { skip }, async () => {
+  const page = await open('owner')
+  try {
+    await page.clock.install()
+    await page.route('**/api/content/files/stalled', () => {})
+    const requested = page.waitForRequest('**/api/content/files/stalled')
+    await page.evaluate(async () => {
+      const { preview } = await import('/content-preview.js')
+      const files = [{ id: 'stalled', mime: 'video/mp4' }]
+      const box = preview('tiktok', null, { media: ['stalled'] }, files, ready => { box.dataset.ready = String(ready) })
+      document.getElementById('main').replaceChildren(box)
+    })
+    await requested
+    await page.clock.fastForward(20_001)
+    const box = page.locator('.content-preview')
+    await box.getByRole('status').filter({ hasText: 'could not be opened' }).waitFor()
+    assert.equal(await box.getAttribute('data-ready'), 'false')
+    assert.equal(await box.locator('video, .preview-play').count(), 0)
+    assert.deepEqual(page.errors, [])
+  } finally {
+    await page.context().close()
+  }
+})
