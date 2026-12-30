@@ -131,7 +131,7 @@ test('settings links work by keyboard, survive reload and stay on the phone scre
   assert.equal(await page.getByLabel('Business name').inputValue(), 'Maple Studio');
   assert.equal(await page.getByLabel('Business color').inputValue(), 'teal');
   await page.getByRole('link', { name: 'Back to CRM' }).click();
-  await page.locator('#top').getByText('Maple Studio').waitFor();
+  await page.locator('#top .names').getByText('Maple Studio').waitFor();
   assert.deepEqual(page.errors, []);
 });
 

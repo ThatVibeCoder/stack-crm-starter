@@ -117,3 +117,4 @@
   #views-content .short,#side .cc-disclosure,.content :is(button,select),.cc-controls a { min-height:44px; }
   .cc-controls a { display:flex; align-items:center; }
 }
+.cc-tools > :is(a, button):last-child { border-radius:999px; }
