@@ -19,7 +19,7 @@ import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { checkSession, watch } from './live.js';
 import { showBusiness, buildSidebar, closeMenu, markPlace } from './sidebar.js';
-import { address, readAddress } from './views.js';
+import { address, canFind, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
 const SCREENS = {
@@ -47,7 +47,8 @@ async function show() {
   if (name !== 'settings') { back = location.hash; settingChoice = {}; }
   else {
     // Keep the return link with this Settings visit, even across a reload.
-    back = history.state?.back ?? back;
+    const previous = readAddress(SCREENS, history.state?.back ?? back);
+    back = address(previous.name, previous.view);
     history.replaceState({ ...settingChoice, ...history.state, back }, '');
   }
   markPlace(name, view, SCREENS[name].under);
@@ -134,7 +135,7 @@ async function start() {
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });
   addEventListener('keydown', (event) => {
-    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
+    if (!canFind || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
     closeMenu();
     find();

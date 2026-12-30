@@ -4,6 +4,8 @@ import { servicePanel } from './content-service.js';
 import { backups, contentSettings } from './content-settings.js';
 import { button, el, moment, toast } from './ui.js';
 import { get, patch } from './server.js';
+import { exportDialog } from './clients.js';
+import { pageOn } from './views.js';
 import { icon } from './icons.js';
 import { showBadge, showBusiness, signOutLabel } from './sidebar.js';
 import { drawStages, stagesPart } from './stage-list.js';
@@ -29,7 +31,7 @@ function rows(found, view) {
     last ? row('Last full copy', `${moment(last.at)}, by ${last.by}`, { note: "The app can't tell where that file is now, or see backups made in the Terminal." })
       : row('Last full copy', null, { note: "The app can't see backups made in the Terminal.", off: 'None yet', missing: guide('SETUP.md#looking-after-it', 'How and when to make one: SETUP.md, Looking after it') }),
     row('Make a full copy', 'Choose Export, then Full copy. Database only. Save media separately.'),
-    el('div', { class: 'row still' }, el('a', { href: '#clients' }, 'Open Clients')),
+    el('div', { class: 'row still' }, pageOn('clients') ? el('a', { href: '#clients' }, 'Open Clients') : button('Export', exportDialog)),
   ];
   if (view === 'developer') return [
     row('App version', found.version),
@@ -152,7 +154,7 @@ export async function settingsScreen(main, me, view, back) {
     el('strong', { class: 'settings-name' }, me.account.name),
     owner && el('nav', { 'aria-label': 'Settings sections' }, Object.entries({
       Account:['you'], Workspace:['business','brands','stages','setup'], Content:['profiles','times','automations'], App:['connections','agents','backups','developer'],
-    }).flatMap(([group,ids]) => [el('span',{class:'cc-group'},group), ...ids.map(id=>
+    }).flatMap(([group,ids]) => [el('span',{class:'cc-group'},group), ...ids.filter(id => id !== 'agents' || pageOn('agents')).map(id=>
       el('a', { href: '#settings/' + id, 'aria-current': key === id ? 'page' : null }, icon(sections[id][1]), sections[id][0]))])));
   const panel = el('section', { class: 'settings-panel' });
   main.replaceChildren(menu, panel);

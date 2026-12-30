@@ -449,7 +449,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
   #top .names { flex: 1; }
   #top button { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; }
   #top :focus-visible { outline-offset: -4px; }
-  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
+  #bar { position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--bar); padding-bottom: env(safe-area-inset-bottom); background: var(--card); border-top: 1px solid var(--line); }
   #bar > * { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 0; padding: 0; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; color: var(--quiet); font-size: 13px; line-height: 1.3; text-decoration: none; }
   #bar [aria-current] { border-top-color: var(--ink); color: var(--ink); font-weight: 600; }
   #bar :focus-visible { outline-offset: -4px; }
@@ -527,7 +527,9 @@ main:has(.settings-menu) { padding: 0; }
 
 /* Dashboard */
 .dashboard .heading { align-items: center; }
-.dashboard .totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 0 0 20px; }
+.dashboard .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(20%, 1fr)); gap: 20px; margin: 0 0 20px; }
+.dashboard .totals:empty { display: none; }
+.dashboard .grid > :only-child { grid-column: 1 / -1; }
 .dashboard .totals > div { display: grid; gap: 4px; align-content: start; padding: 20px 22px; border: 1px solid var(--rim); border-radius: var(--round); background: var(--card); }
 .dashboard .totals :is(span, small), .figures > div > div > span { color: var(--quiet); font-size: 14px; }
 .dashboard .totals b { font-size: 32px; font-weight: 550; line-height: 1.2; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -554,7 +556,7 @@ main:has(.settings-menu) { padding: 0; }
 .stage-count .track { margin: 0; }
 
 .figures { margin-bottom: 20px; }
-.figures > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 0 22px; }
+.figures > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(20%, 1fr)); padding: 8px 0 22px; }
 .figures > div > div { padding: 2px 22px; }
 .figures > div > div + div { border-left: 1px solid var(--line); }
 .figures strong { display: block; font-size: 22px; font-weight: 550; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
