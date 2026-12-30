@@ -172,7 +172,7 @@
   color: var(--quiet);
 }
 .preview-actions > span { display: inline-flex; align-items: center; gap: 4px; }
-.preview-action-mark { font-size: 1.25rem; line-height: 1; }
+.preview-action-mark { display: inline-flex; font-size: 1.25rem; line-height: 1; }
 
 .preview-instagram .preview-media { aspect-ratio: 4 / 5; }
 .preview-instagram .preview-media > .preview-photo-button { height: 100%; }
@@ -207,7 +207,7 @@
 }
 .preview-tiktok .preview-tiktok-info button { pointer-events: auto; color: white; }
 .preview-tiktok .preview-handle { color: var(--line); }
-.preview-tiktok .preview-caption-text { max-height: 8rem; overflow: auto; pointer-events: auto; }
+.preview-tiktok .preview-caption-text { max-height: 8rem; overflow: auto; pointer-events: auto; scrollbar-width: none; }
 .preview-tiktok .preview-avatar { height: 26px; width: 26px; }
 .preview-tiktok .preview-identity { padding-block: 5px; }
 .preview-tiktok .preview-actions {

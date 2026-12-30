@@ -1,5 +1,6 @@
 import { el } from './ui.js'
 import { PLATFORMS } from './content-rules.js'
+import { icon } from './icons.js'
 
 const letters = (name) => name.trim().split(/\s+/u).slice(0, 2).map((word) => Array.from(word)[0]).join('').toUpperCase()
 const aspect = (width, height) => width / height
@@ -143,16 +144,16 @@ function identity(profile) {
 }
 
 const actionsFor = {
-  tiktok: [['Like', '♡'], ['Comment', '◌'], ['Save', '☆'], ['Share', '↗']],
-  instagram: [['Like', '♡'], ['Comment', '◌'], ['Share', '↗'], ['Save', '☆']],
-  x: [['Reply', '◌'], ['Repost', '↻'], ['Like', '♡'], ['Share', '↗']],
-  threads: [['Like', '♡'], ['Reply', '◌'], ['Repost', '↻'], ['Share', '↗']],
-  linkedin: [['Like', '♡'], ['Comment', '◌'], ['Repost', '↻'], ['Send', '↗']],
+  tiktok: [['Like', 'like'], ['Comment', 'comment'], ['Save', 'save'], ['Share', 'share']],
+  instagram: [['Like', 'like'], ['Comment', 'comment'], ['Share', 'share'], ['Save', 'save']],
+  x: [['Reply', 'comment'], ['Repost', 'repost'], ['Like', 'like'], ['Share', 'share']],
+  threads: [['Like', 'like'], ['Reply', 'comment'], ['Repost', 'repost'], ['Share', 'share']],
+  linkedin: [['Like', 'like'], ['Comment', 'comment'], ['Repost', 'repost'], ['Send', 'share']],
 }
 
 function actions(platform) {
   return el('div', { class: 'preview-actions', 'aria-hidden': 'true' }, (actionsFor[platform] ?? []).map(([label, mark]) => (
-    el('span', {}, el('span', { class: 'preview-action-mark' }, mark), platform === 'linkedin' && label)
+    el('span', {}, el('span', { class: 'preview-action-mark' }, icon(mark)), platform === 'linkedin' && label)
   )))
 }
 

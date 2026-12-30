@@ -1,7 +1,7 @@
 import { preview } from './content-preview.js';
 import { button, el, toast } from './ui.js';
 import { post } from './server.js';
-import { dateLabel, zoneLabel, local, instants, isOpening, openings, PLATFORMS } from './content-rules.js';
+import { OPTION_NAMES, dateLabel, zoneLabel, local, instants, isOpening, openings, PLATFORMS } from './content-rules.js';
 import { contentForm } from './content-settings.js';
 import { historyList } from './history.js';
 
@@ -108,8 +108,8 @@ export function detail(ctx,p,siblings) {
     el('p',{},when?[dateLabel(at,zone,true),zoneLabel(zone),when.offset].join(' · '):'No time yet'),
     p.caption && el('p',{class:'cc-caption'},p.caption),
     Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{
-      const name=key.replace(/([A-Z])/g,' $1').toLowerCase();
-      const shown=key==='coverId'?'Separate JPEG':key==='coverIndex'?'Photo '+(value+1):key==='frameMs'?value/1000+' seconds':typeof value==='boolean'?(value?'Yes':'No'):value;
+      const name=OPTION_NAMES[key]??key;
+      const shown=key==='coverId'?'Separate JPEG':key==='coverIndex'?'Photo '+(value+1):key==='frameMs'?'The video at '+value/1000+' seconds':typeof value==='boolean'?(value?'Yes':'No'):value;
       return el('span',{class:'cc-tag'},name+' · '+shown);
     })),
     p.reason && el('p',{class:'cc-error'},p.reason),

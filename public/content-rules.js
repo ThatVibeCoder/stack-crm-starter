@@ -1,5 +1,12 @@
 const tikTokFlags = Object.freeze(['allowComments', 'allowDuet', 'allowStitch', 'paidPartnership', 'ownBrand', 'synthetic'])
 const youTubeFlags = Object.freeze(['notify', 'forKids', 'synthetic'])
+// What people see for each setting, in Create and on the post's own page.
+export const OPTION_NAMES = Object.freeze({
+  allowComments: 'Allow comments', allowDuet: 'Allow Duet', allowStitch: 'Allow Stitch',
+  paidPartnership: 'Paid partnership', ownBrand: 'Promotes your own brand', synthetic: 'AI-generated or altered media',
+  notify: 'Notify subscribers', forKids: 'Made for kids', audience: 'Who can see this?', visibility: 'Visibility',
+  title: 'Title', coverId: 'Cover', coverIndex: 'Cover', frameMs: 'Cover',
+})
 const audiences = Object.freeze(['only me', 'public', 'friends', 'followers'])
 const visibilities = Object.freeze(['private', 'unlisted', 'public'])
 

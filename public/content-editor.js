@@ -1,7 +1,7 @@
 import { getFresh, patch, post as savePost } from './server.js'
 import { el, toast } from './ui.js'
 import {
-  addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, instants, isOpening, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
+  addDays, clockLabel, dateLabel, zoneLabel, captionLength, COVER_BYTES, OPTION_NAMES as labels, instants, isOpening, local, openings, PHOTO_BYTES, PLATFORMS, validatePost, VIDEO_BYTES, xLength,
 } from './content-rules.js'
 import { inspectMedia, preview } from './content-preview.js'
 
@@ -72,7 +72,7 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
     status.textContent = ''
     if (mode.value === 'weekly') {
       if (!opening) status.textContent = 'No openings in the next 90 days. Pick a day and time.'
-      else status.textContent = dateLabel(opening, zone, true) + ' (' + local(opening, zone).offset + ')'
+      else status.textContent = dateLabel(opening, zone, true) + repeatedHour(opening, zone)
     }
     if (mode.value !== 'custom' || !day.value || !clock.value) return
     try {
@@ -85,7 +85,7 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
     if (!candidates.length) {
       status.textContent = 'That local time is skipped when the clocks change. Pick another time.'
     } else if (candidates.length === 1) {
-      status.textContent = local(candidates[0], zone).offset
+      status.textContent = zoneLabel(zone)
     } else {
       const previous = offset.value
       offsetField.hidden = false
@@ -138,10 +138,10 @@ function schedule(profile, zone, { now, busy, prior, day: date, at, refresh }) {
   }
 }
 
-const labels = {
-  allowComments: 'Allow comments', allowDuet: 'Allow Duet', allowStitch: 'Allow Stitch',
-  paidPartnership: 'Paid partnership', ownBrand: 'Promotes your own brand', synthetic: 'AI-generated or altered media',
-  notify: 'Notify subscribers', forKids: 'Made for kids', audience: 'Who can see this?', visibility: 'Visibility',
+// The offset only matters in the one hour a year that comes twice.
+function repeatedHour(utc, zone) {
+  const { day, time, offset } = local(utc, zone)
+  return instants(day, time, zone).length > 1 ? ' (' + offset + ')' : ''
 }
 
 function platformFields(rules, platform, previous, updatePreview) {
