@@ -264,6 +264,11 @@ test('closed, the menu slides out for the mouse and goes back, and a pick inside
   await side.waitFor({ state: 'hidden' });
   assert.equal(await focused(page), 'show-menu');
   await page.mouse.move(3, 400);
+  await page.keyboard.press('Escape'); // before it has slid out
+  await page.waitForTimeout(400);
+  assert.equal(await side.isVisible(), false);
+  await page.mouse.move(700, 500);
+  await page.mouse.move(3, 400);
   await side.waitFor();
   await page.reload();
   await page.locator('#show-menu').waitFor();

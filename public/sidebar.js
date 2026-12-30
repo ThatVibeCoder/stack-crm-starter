@@ -118,9 +118,13 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     // A real move, so closing the menu with the mouse resting here doesn't bring it straight back.
     spot.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' && !event.buttons && !phone.matches && document.body.classList.contains('no-menu')) later(true, 80); });
     // From one of these to another is still the menu. Out of the window gets longer, as it's easy to overshoot the edge.
-    spot.addEventListener('pointerleave', (event) => { if (!near.some((one) => one.contains(event.relatedTarget))) later(false, event.relatedTarget ? 250 : 800); });
+    spot.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch' && !near.some((one) => one.contains(event.relatedTarget))) later(false, event.relatedTarget ? 250 : 800); });
   }
-  main.addEventListener('pointermove', () => later(false, 250));
+  main.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') later(false, 250); });
+  // Done with the keyboard or the list, and the mouse is elsewhere.
+  const done = () => { if (!near.some((one) => one.matches(':hover'))) later(false, 250); };
+  side.addEventListener('focusout', done);
+  choices.addEventListener('toggle', (event) => { if (event.newState === 'closed') done(); });
 
   side.replaceChildren(
     el('div', { class: copy ? 'brand not-real' : 'brand' },
@@ -153,7 +157,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || choices.matches(':popover-open') || document.querySelector('dialog[open]')) return; // that closes first
-    if (document.body.classList.contains('menu-open')) closeMenu(); else if (document.body.classList.contains('peek')) hide();
+    if (document.body.classList.contains('menu-open')) closeMenu(); else hide();
   });
   addEventListener('keydown', (event) => {
     if (event.key !== '[' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
