@@ -44,10 +44,17 @@ export function createApp(login, transport) {
           const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
           if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
           if (TEAMS_LIST.test(plainly(pathname)) && !(await data.ownedBy(env.TEAMS_FOR))) throw new Refusal(404, 'There is nothing at that address.');
-          const result = isApi ? handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address }), env.CONTENT_FILES,
-            postingFor(env, request, transport)) : env.ASSETS.fetch(request);
-          if (pathname.endsWith('/approve')) ctx.waitUntil(result.catch(() => {}));
-          response = await result;
+          if (pathname === '/api/agent-files') {
+            if (request.method !== 'GET' || env.COPY !== 'local' || !login.teamFiles || email !== env.TEAMS_FOR || !(await data.ownedBy(email))) {
+              throw new Refusal(404, 'There is nothing at that address.');
+            }
+            response = Response.json(login.teamFiles);
+          } else {
+            const result = isApi ? handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address }), env.CONTENT_FILES,
+              postingFor(env, request, transport)) : env.ASSETS.fetch(request);
+            if (pathname.endsWith('/approve')) ctx.waitUntil(result.catch(() => {}));
+            response = await result;
+          }
         }
       } catch (error) {
         const wantsPage = request.method === 'GET' && request.headers.get('accept')?.includes('text/html');
