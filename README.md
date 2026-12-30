@@ -2,7 +2,7 @@
 
 See who needs a call, which clients are behind and what your team promised to do next. Try it on your computer with made-up people before you connect any accounts.
 
-![Dashboard showing today’s tasks, one client behind, lead follow-ups and renewals](docs/pictures/dashboard.png)
+![Dashboard showing what is late, new leads and clients over 12 weeks, and open leads](docs/pictures/dashboard.png)
 
 **[Start here with Claude Code or Codex](START-HERE.md)** to set up your business. Already have the folder? [Try it on your computer](#already-downloaded-it-try-it-on-your-computer).
 
