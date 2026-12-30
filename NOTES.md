@@ -5,6 +5,13 @@ Yours. One dated line each, newest first. No clients in it.
 Why our copy is the way it is, so nobody undoes it by accident.
 
 ## Next
+- [x] Save Content, files and history and check a full copy.
+- [ ] Set up brands, social accounts and posting times.
+- [ ] Open a platform, review a post and mark it posted by hand.
+- [ ] Write and preview posts for six platforms.
+- [ ] Plan and move posts on a calendar.
+- [ ] Try the examples and add a draft from the guide.
+
 The task list. Claude or Codex: add your own here, one small piece each, and tick it off once it's in main.
 Made-up people only, until the real copy is up.
 - [ ] Try it: run `npm start`, add a lead, and move it to Won.

@@ -13,6 +13,7 @@
     "teams": "node scripts/teams.mjs",
     "test": "node scripts/test.mjs",
     "test:server": "node scripts/test-server.mjs",
+    "check-media": "node scripts/check-media.mjs",
     "restore-check": "node scripts/restore-check.mjs",
     "practice:db": "node scripts/online.mjs practice db",
     "practice:owner": "node scripts/online.mjs practice owner",

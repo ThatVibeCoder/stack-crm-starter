@@ -39,6 +39,17 @@ export function settingsForTheTool() {
 // wrangler.jsonc is JSON with whole-line // comments.
 export const readConfig = () => JSON.parse(readFileSync(`${ROOT}wrangler.jsonc`, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 
+// File storage is optional online. A practice app must never read or write the real copy's bucket.
+export function checkContentStorage(config) {
+  const content = (part) => (part?.r2_buckets ?? []).filter((bucket) => bucket.binding === 'CONTENT_FILES');
+  const copies = [config, config.env?.practice, config.env?.real].map(content);
+  if (copies.some((list) => list.length > 1 || list.some((bucket) => !bucket.bucket_name?.trim() || bucket.remote))) {
+    throw new Refusal(400, 'Give each copy at most one CONTENT_FILES bucket, with remote development off.');
+  }
+  const names = copies.flat().map(({ bucket_name }) => bucket_name.trim());
+  if (new Set(names).size !== names.length) throw new Refusal(400, 'Use a different CONTENT_FILES bucket for each copy.');
+}
+
 // Every way two lists of rows differ, row by row and field by field. Names the field, never its contents.
 export function differences(expected, actual) {
   const found = [];

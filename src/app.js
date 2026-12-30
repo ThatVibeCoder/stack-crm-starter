@@ -8,7 +8,7 @@ import { todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
 const SAFE_HEADERS = {
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   'x-robots-tag': 'noindex',
   'referrer-policy': 'no-referrer',
@@ -43,7 +43,7 @@ export function createApp(login) {
           const data = await openData(db, email, env.COPY, { today: todayFor(request.headers.get('x-today')) });
           if (!data) throw new Refusal(403, `${email} is signed in but is not on this team. Ask the owner to add you.`);
           if (TEAMS_LIST.test(plainly(pathname)) && !(await data.ownedBy(env.TEAMS_FOR))) throw new Refusal(404, 'There is nothing at that address.');
-          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address })) : await env.ASSETS.fetch(request);
+          response = isApi ? await handleApi(request, data, { copy: env.COPY, sign_out: login.signOut }, () => connections({ data, env, request, login, address }), env.CONTENT_FILES) : await env.ASSETS.fetch(request);
         }
       } catch (error) {
         const wantsPage = request.method === 'GET' && request.headers.get('accept')?.includes('text/html');

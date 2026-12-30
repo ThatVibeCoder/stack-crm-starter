@@ -14,7 +14,7 @@ export const startingStages = (account) => STARTING_STAGES.map(([name, kind, col
 // Everything a full copy holds, in the order the tables depend on each other. A new table goes here too (an owner's own: in
 // own-changes.js): until it does,
 // checkTables() in data.js stops every full copy and backup, so nothing gets left out quietly.
-export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'meetings', 'to_dos', 'months', 'tasks', 'activity', ...OWN_TABLES];
+export const TABLES = ['accounts', 'team', 'stages', 'plans', 'plan_items', 'clients', 'leads', 'meetings', 'to_dos', 'months', 'tasks', 'activity', 'content_brands', 'content_profiles', 'content_files', 'content_posts', ...OWN_TABLES];
 
 const text = (label, max, required = false) => (value) => {
   if (typeof value !== 'string') throw new Refusal(400, `${label} must be text.`);
@@ -58,7 +58,7 @@ const money = (value) => {
 // For the day clients get their own login. Nothing here may ever reach a client, in any form.
 // History counts: it holds the old and new values of everything, staff notes too.
 export const STAFF_ONLY = {
-  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos', 'meetings'],
+  tables: ['stages', 'leads', 'activity', 'team', 'plans', 'plan_items', 'months', 'tasks', 'to_dos', 'meetings', 'content_brands', 'content_profiles', 'content_files', 'content_posts'],
   clientColumns: ['staff_notes', 'next_step', 'next_step_date', 'plan_id', 'looked_after_by', 'end_date', 'deleted_at', 'deleted_by'],
 };
 

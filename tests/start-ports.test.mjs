@@ -10,7 +10,7 @@ test('several ports in a row turn out to be taken: it keeps trying, and stops in
   // Every port here looks free, and is taken by the time the engine asks for it. So the engine is a stand-in that says what
   // the real one says when that happens, and opens only on the port it is told to.
   const copy = join(folder, 'taken');
-  for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
+  for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
   mkdirSync(join(copy, 'node_modules', 'wrangler', 'wrangler-dist'), { recursive: true });
   for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => one !== 'wrangler' && !one.startsWith('.'))) symlinkSync(`${ROOT}node_modules/${name}`, join(copy, 'node_modules', name), 'junction');
   writeFileSync(join(copy, 'node_modules', '.package-lock.json'), '{}');
