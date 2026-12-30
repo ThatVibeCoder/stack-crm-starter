@@ -135,7 +135,11 @@ test('the menu closes all the way, stays closed after a refresh, and opens again
   await side.waitFor({ state: 'hidden' });
   await page.keyboard.press('[');
   await side.waitFor();
-  await page.getByLabel('Search clients').fill('');
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.keyboard.press('[');
+  await side.waitFor({ state: 'hidden' });
+  await show.click();
+  assert.equal(await page.locator('#add-menu').isVisible(), false, 'an open list closes with the menu');
   await page.getByLabel('Search clients').press('[');
   assert.equal(await side.isVisible(), true, 'a bracket while typing is only a bracket');
   assert.deepEqual(page.errors, []);

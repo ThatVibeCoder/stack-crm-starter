@@ -90,6 +90,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   unfold.replaceChildren(icon('fold'));
   unfold.onclick = () => showMenu(true);
   function showMenu(open) {
+    if (!open && choices.matches(':popover-open')) choices.hidePopover();
     document.body.classList.toggle('no-menu', !open);
     remember(key('width'), open ? 'open' : 'folded');
     (open ? fold : unfold).focus({ preventScroll: true });
@@ -126,7 +127,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
   addEventListener('keydown', (event) => {
-    if (event.key !== '[' || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
+    if (event.key !== '[' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
     if (document.querySelector('dialog[open], .settings-menu') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
     showMenu(document.body.classList.contains('no-menu'));

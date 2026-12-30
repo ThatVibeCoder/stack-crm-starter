@@ -86,7 +86,7 @@ nav a[aria-current=page] b { color: #fff; }
 .you:hover { background: var(--side-box); } .you[aria-current=page] { background: var(--side-here); }
 .person .letter { border-radius: 50%; background: #46567f; color: #fff; font-size: 14px; }
 #top, #bar, .shade, #show-menu { display: none; }
-@media (min-width: 761px) {
+@media (width > 760px) {
   .no-menu { --side-width: 36px; }
   .no-menu #side { display: none; }
   .no-menu #show-menu { display: grid; place-items: center; position: fixed; left: 14px; top: 26px; z-index: 7; width: 36px; min-height: 36px; padding: 0; color: var(--quiet); }
