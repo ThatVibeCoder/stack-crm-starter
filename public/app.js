@@ -1,5 +1,6 @@
 // Starts the app and switches between screens.
-import { current, el, keepKeyboard, toast } from './ui.js';
+import { contentScreen, reload as reloadContent } from './content.js';
+import { current, leaveDialog, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
 import { dashboardScreen, reload as reloadDashboard } from './dashboard.js';
 import { boardScreen, reload as reloadBoard } from './board.js';
@@ -28,6 +29,7 @@ const SCREENS = {
   month: { label: 'This month', open: monthScreen },
   todo: { label: 'Task list', open: todoScreen },
   meetings: { label: 'Meetings', open: meetingsScreen },
+  content: { label: 'Content', open: contentScreen },
   agents: { label: 'Agent teams', open: agentsScreen },
   history: { label: 'History', open: historyScreen }, team: { label: 'Team', open: teamScreen, role: 'owner' },
   trash: { label: 'Trash', open: trashScreen },
@@ -36,26 +38,28 @@ const SCREENS = {
 let me;
 let back = '#leads';
 let leaveSettings;
+let settingChoice = {};
 
 async function show() {
   if (document.querySelector('.signed-out')) return;
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
-  if (name !== 'settings') back = location.hash;
+  if (name !== 'settings') { back = location.hash; settingChoice = {}; }
   else {
     // Keep the return link with this Settings visit, even across a reload.
     back = history.state?.back ?? back;
-    history.replaceState({ back }, '');
+    history.replaceState({ ...settingChoice, ...history.state, back }, '');
   }
   markPlace(name, view, SCREENS[name].under);
   document.title = `${SCREENS[name].label} - ${me.account.name}`;
   // Each visit gets its own box, so a slow answer for the last screen can't land on this one.
   const box = el('div', { class: `screen ${name}` }, el('p', { class: 'quiet' }, 'Opening...'));
+  document.querySelector('.screen.content')?.dispose?.();
   document.getElementById('main').replaceChildren(box);
   try {
     await SCREENS[name].open(box, me, view, back);
-    const form = box.querySelector('.business-form, .setup-form');
-    if (box.isConnected && form) leaveSettings = guardSettings(form);
+    const form = box.querySelector('.business-form, .setup-form, .content-editor');
+    if (box.isConnected && form && form.dirty) leaveSettings = guardSettings(form);
   } catch (error) {
     box.replaceChildren(el('p', { class: 'empty' }, error.message), el('button', { type: 'button', onclick: async () => { await show(); keepKeyboard(); } }, 'Try again'));
   }
@@ -63,7 +67,7 @@ async function show() {
 
 // Whichever screen is open gets the latest, keeping its place.
 const RELOAD = {
-  dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth,
+  content: reloadContent, dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth,
   todo: reloadTodo, meetings: reloadMeetings, history: reloadHistory, team: reloadTeam, trash: show, settings: reloadSettings,
 };
 // The owner can change the stages at any time, and every screen reads them from here.
@@ -105,6 +109,9 @@ async function start() {
     return;
   }
   setStages(me.stages);
+  document.getElementById('main').addEventListener('click', event => {
+    if (event.target.closest('a[href^="#settings"]')) settingChoice = { brand:history.state?.brand, profile:history.state?.profile };
+  });
   await buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),
@@ -112,13 +119,18 @@ async function start() {
   });
   addEventListener('hashchange', async () => {
     if (document.querySelector('.signed-out')) return;
+    if (document.querySelector('dialog[open] .cc-form') && !leaveDialog()) {
+      history.replaceState(history.state, '', document.querySelector('dialog[open] .cc-form').dataset.here);
+      return;
+    }
     if (leaveSettings && !leaveSettings()) return;
     leaveSettings = null;
     closeMenu(null);
     const showing = show();
     const screen = document.getElementById('main');
-    if (['dashboard', 'client', 'meetings', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
+    if (['dashboard', 'content', 'client', 'meetings', 'agents', 'settings'].includes(readAddress(SCREENS).name) && !document.querySelector('dialog[open]')) { scrollTo(0, 0); screen.focus({ preventScroll: true }); }
     await showing;
+    if (history.state?.contentScroll && location.hash.startsWith('#content')) scrollTo(0,history.state.contentScroll);
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });
   addEventListener('keydown', (event) => {
@@ -132,6 +144,10 @@ async function start() {
     if (document.querySelector('.signed-out')) return;
     try { await current.refreshLate(); } catch (error) { toast(error.message, true); }
   });
+  addEventListener('scroll', () => {
+    if (location.hash.startsWith('#content/') && document.querySelector('.screen.content')?.dataset.here === location.hash)
+      history.replaceState({ ...history.state, contentScroll: scrollY }, '');
+  }, { passive:true });
   watch(() => current.refreshLate(), me);
   await show();
 }

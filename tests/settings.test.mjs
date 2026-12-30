@@ -112,8 +112,14 @@ test('settings links work by keyboard, survive reload and stay on the phone scre
   const color = page.getByLabel('Business color');
   for (const value of await color.locator('option').evaluateAll((options) => options.map((option) => option.value))) {
     await color.selectOption(value);
-    assert.equal(await page.locator('.preview-name .letter').evaluate((badge) =>
-      getComputedStyle(badge).borderBottomColor === getComputedStyle(document.querySelector('.business-dot')).backgroundColor), true, value);
+    assert.equal(await page.locator('.preview-name .letter').evaluate((badge) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.backgroundColor = `color-mix(in srgb, ${getComputedStyle(document.querySelector('.business-dot')).backgroundColor} 72%, black)`;
+      const wanted = getComputedStyle(probe).backgroundColor, got = getComputedStyle(badge).backgroundColor;
+      probe.remove();
+      const [r, g, b] = got.match(/[\d.]+/g).map(Number).map((v) => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
+      return wanted === got && 1.05 / (.2126 * r + .7152 * g + .0722 * b + .05) >= 4.5; // its own color, and a white letter reads on it
+    }), true, value);
   }
   await color.selectOption('teal');
   assert.equal(await page.locator('.preview-name strong').innerText(), 'Maple Studio');

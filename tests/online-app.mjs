@@ -18,7 +18,7 @@ export const given = join(folder, 'given.txt'); // the settings each command of 
 export let database;
 before(async () => {
   database = await newDatabase('practice', true);
-  for (const name of ['scripts', 'src', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
+  for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
   mkdirSync(temporary);
   mkdirSync(join(folder, 'node_modules', 'wrangler', 'bin'), { recursive: true });
   for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => one.startsWith('pg') || ['postgres-array', 'postgres-bytea', 'postgres-date', 'postgres-interval', 'xtend', 'split2'].includes(one))) {

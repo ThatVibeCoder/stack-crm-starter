@@ -199,3 +199,25 @@ race('a tick and a change of plan at the same moment: the tick is never lost', a
     assert.deepEqual([now.length, now.filter((one) => one.done_on).length], won.includes('ticked') ? [3, 1] : [5, 0]);
   }
 });
+
+race('one content batch and one approval or move per version, even with eight windows', async()=>{
+  const owner=await as(0);
+  const b=await owner.saveBrand(null,{name:'Fold Lab',zone:'UTC'});
+  const p=await owner.saveProfile(null,{brand_id:b.id,platform:'threads',handle:'paperfolds'});
+  const input={batch:crypto.randomUUID(),brand:b.id,platform:p.platform,choices:[{profile:p.id}],caption:'Our next print',intent:'review'};
+  const saved=await everyone('sam',data=>data.createPosts(input));
+  assert.equal(saved.won.length,PEOPLE);
+  assert.equal(new Set(saved.won.map(cards=>cards[0].id)).size,1);
+  const id=saved.won[0][0].id;
+  const decision=(version,time)=>({version,brandVersion:b.version,profileVersion:p.version,
+    when:{day:'2090-01-08',time,offset:'UTC+00:00',utc:'2090-01-08T'+time+':00.000Z',source:'custom'}});
+  for (const [version,action,time] of [[1,'hand','09:00'],[2,'move','10:00']]) {
+    const result=await everyone('olive',data=>data.postAction(id,action,decision(version,time)));
+    assert.equal(result.won.length,1);
+    assert.equal(result.refused.filter(err=>err.status===409).length,PEOPLE-1);
+  }
+  const more=await everyone('sam',data=>data.createPosts({...input,batch:crypto.randomUUID()}));
+  const taken=await everyone('olive',(data,i)=>data.postAction(more.won[i][0].id,'hand',decision(1,'11:00')));
+  assert.equal(taken.won.length,1);
+  assert.equal((await owner.busyTimes()).length,2);
+});

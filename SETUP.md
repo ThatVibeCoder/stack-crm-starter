@@ -140,6 +140,10 @@ the practice policy from the menu: then anyone you add to practice later gets pa
 
 **Only when all of that passed, add real clients.** Start with five, and make a full copy that day. Add the rest after a week without surprises.
 
+## Photos and videos
+
+[Optional private storage and its cost](docs/content.md#optional-online-storage) are separate for practice and real. Without it you can still plan text posts.
+
 ## Looking after it
 - **Updating the app:** practice first, then real. If there is a database change, run `npm run real:db` first, then
   `npm run real:deploy`. The app stays closed if it is newer than its database, and the publish stops if a change is waiting.
@@ -150,6 +154,7 @@ the practice policy from the menu: then anyone you add to practice later gets pa
   old address would still be accepted here, so those details are what tells you.
 - **Every Friday:** Clients, Export, Full copy. Run `npm run restore-check -- path/to/the/file.json` on it right away, and
   compare its client and lead counts with the top of the Clients and Leads screens, and with Trash. Keep it somewhere private, outside your database company and GitHub.
+- A full copy holds the database and a file list. [Save and check media separately](docs/content.md#keep-the-originals).
 - **Once a month:** ask Claude to update the packages, and try the update on practice first.
 - **Someone leaves:** take their email off the list in Cloudflare, and turn them off on the Team screen. Turning them off
   works at once, even if they're still signed in. If they ever had the real database's address, or it leaked some
@@ -159,6 +164,8 @@ the practice policy from the menu: then anyone you add to practice later gets pa
   read it. If this computer is lost, so are these, so keep a copy somewhere else private. Delete the ones you don't need.
 
 ## Getting data back
+Before restoring a database, pause posting. Check the accounts for posts made since that copy. An old calendar can show published posts as still due. Check the [original files](docs/content.md#keep-the-originals) too.
+
 1. **One client or lead:** the Trash screen.
 2. **Everything, to an earlier time:** your database company does this, and how far back depends on the plan. This throws away
    everyone's work since then, so export a full copy first. Look up that company's current steps first.

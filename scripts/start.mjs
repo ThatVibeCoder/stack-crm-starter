@@ -40,7 +40,10 @@ if (runningIn) {
 console.log('Getting the database on this computer ready...');
 const database = await startDatabase({ folder: `${state}/data` });
 await migrate(database.db, 'local');
+const exampleNote = state + '/content-examples.json';
 if (!(await database.db.query('SELECT 1 FROM accounts')).rows.length) {
+  // Keep the same dates and resume only a demo we started here, even if all ports were busy.
+  writeFileSync(exampleNote, JSON.stringify({ day:new Date().toLocaleDateString('en-CA'), pending:true }));
   await database.db.query(readFileSync(`${root}scripts/made-up-data.sql`, 'utf8'));
   const { addMadeUpMonths } = await import('./made-up-months.mjs');
   await addMadeUpMonths(database.db, 'local', new Date().toLocaleDateString('en-CA'));
@@ -126,6 +129,23 @@ if (!url && !stopping) {
 }
 const note = `${state}/open-at.json`; // so scripts/crm.mjs can find this app, and be sure it is this one
 if (url) {
+  if (existsSync(exampleNote)) {
+    const example = JSON.parse(readFileSync(exampleNote,'utf8'));
+    if (example.pending && !stopping) {
+      try {
+        const { openData } = await import('../src/data.js');
+        const { seedContent } = await import('./made-up-content.mjs');
+        const data = await openData(database.db,'olive@example.com','local');
+        if (data?.seedPosts) {
+          await seedContent(data,url,example);
+          writeFileSync(exampleNote,JSON.stringify({pending:false}));
+          console.log('Added made-up posts and pictures for six platforms.');
+        }
+      } catch {
+        if (!stopping) console.log('The Content examples are incomplete. Check local file storage and restart to finish them.');
+      }
+    }
+  }
   writeFileSync(note, JSON.stringify({ port, word }));
   if (port !== firstPort) console.log(`\nThe app started on port ${port}, because the ports before it weren't available.`);
   console.log(`\nReady: ${url}\nTo stop it, press Control and C.\n`);

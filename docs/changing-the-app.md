@@ -24,6 +24,7 @@ Then look at it on your own computer. If it isn't right, say what's wrong. "Undo
 - Most colors are at the top of `public/styles.css`, and most of the menu's are at the top of its part. A few are fixed further down, like the board's columns and the menu's plus button when you point at it. Change the ones at the top first, then look for leftovers. Check the words are still easy to read.
 - A new field usually touches: a file in `migrations/`, `src/fields.js`, `src/data.js`, the form and page in `public/`, import and export, and tests. The full copy picks up a new field by itself.
 - Never put anything private in `public/`, like a client's name, a price for one client, a note or a key. Anyone who can sign in can open the scripts and styles there, even if they're not on your team or you've turned them off. Private things belong in the database.
+- For [Content](content.md), keep the owner’s approval tied to one account and version. Never put secrets in the app or send posts from a draft or a retry.
 - A new table: copy the example below. Also add its name to `OWN_TABLES` in `src/own-changes.js`, or every full copy stops and says so.
   Then make a full copy, run `restore-check` on it, and look for your table.
 - Active, Paused and Past are saved with each client, and the database only accepts those. Change what the screens show, never the saved name.

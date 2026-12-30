@@ -1,4 +1,5 @@
 // The list of things the screens can ask for. Rules about who may do what are in data.js.
+import { contentApi } from './content-api.js';
 import { Refusal } from './refusal.js';
 
 const MAX_BODY = 1_500_000;
@@ -72,8 +73,9 @@ const ROUTES = [
   ['PATCH', '/api/team/:id', ({ data, id, body }) => data.saveTeammate(id, body)],
 ];
 
-export async function handleApi(request, data, about, connections) {
+export async function handleApi(request, data, about, connections, bucket) {
   const url = new URL(request.url);
+  if (url.pathname.startsWith('/api/content/')) return contentApi(request, url, data, bucket, readBody);
   for (const [method, pattern, run] of ROUTES) {
     const match = new RegExp(`^${pattern.replace(':id', '([\\w-]{1,64})')}$`).exec(url.pathname);
     if (method !== request.method || !match) continue;

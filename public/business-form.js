@@ -6,7 +6,7 @@ export function guardSettings(form) {
 
   // Saving disables the controls. Return focus to the same one when the save
   // finishes, unless they moved on.
-  form.addEventListener('submit', () => {
+  if (field && !form.matches('.content-editor')) form.addEventListener('submit', () => {
     const on = document.activeElement;
     const finished = new MutationObserver(() => {
       if (field.disabled) return;

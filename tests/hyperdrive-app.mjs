@@ -24,7 +24,7 @@ export let database, server;
 before(async () => {
   database = await newDatabase('practice', true);
   server = await lockedDatabase({ url: database.url, by: signer, host: HOST });
-  for (const name of ['scripts', 'src', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
+  for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json', 'wrangler.jsonc']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
   // Two made-up signers in place of Supabase's own. This database uses the second.
   writeFileSync(join(folder, 'src', 'supabase-certificates.js'), `export const SUPABASE_CERTIFICATES = ${JSON.stringify([older.text, signer.text])};`);
   mkdirSync(temporary);

@@ -6,6 +6,10 @@ import { PHONE, api, base, day, open, skip, startApp, stopApp } from './browser.
 before(startApp);
 after(stopApp);
 const names = (page) => page.locator('.card strong, .list .row strong').allTextContents().then((all) => all.sort());
+// Closed, the menu is a strip of icons. Its width says which it is.
+const wide = (page, width) => page.waitForFunction((w) => document.getElementById('side').getBoundingClientRect().width === w, width);
+const width = (page) => page.locator('#side').evaluate((side) => side.getBoundingClientRect().width);
+const [STRIP, OPEN] = [64, 250];
 const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
 
 test('shortcuts: late, soon and closed land in the right place', { skip }, async () => {
@@ -104,22 +108,21 @@ test('add from the menu on any screen', { skip }, async () => {
   assert.equal((await api(page, 'GET', '/clients')).length, now + 1);
 });
 
-test('the menu closes all the way, stays closed after a refresh, and opens again', { skip }, async () => {
+test('the menu closes to its icons, stays closed after a refresh, and opens again', { skip }, async () => {
   const page = await open('owner');
-  const side = page.locator('#side');
   const close = page.getByRole('button', { name: 'Close the menu' });
   const show = page.getByRole('button', { name: 'Open the menu' });
   await close.click();
-  await side.waitFor({ state: 'hidden' });
+  await wide(page, STRIP);
   assert.equal(await focused(page), 'show-menu');
   await page.reload();
   await show.waitFor();
-  assert.equal(await side.isVisible(), false);
+  assert.equal(await width(page), STRIP);
   for (const screen of ['dashboard', 'leads', 'clients', 'month', 'todo', 'meetings', 'agents', 'history', 'team', 'trash']) {
     await page.goto(`${base}/#${screen}`);
     await page.locator(`.screen.${screen} h1`).waitFor();
-    const [button, title] = [await show.boundingBox(), await page.locator('h1').boundingBox()];
-    assert.ok(button.x + button.width <= title.x, `${screen}: the button covers the title`);
+    assert.ok((await page.locator('h1').boundingBox()).x > STRIP, `${screen}: the icons cover the title`);
+    assert.equal(await page.locator('nav a[aria-current] .icon').first().isVisible(), true, `${screen}: its icon shows where you are`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} is too wide`);
   }
   await page.goto(`${base}/#settings`);
@@ -130,16 +133,18 @@ test('the menu closes all the way, stays closed after a refresh, and opens again
   await page.waitForFunction(() => { const box = document.getElementById('side').getBoundingClientRect(); return box.left === 0 && box.width === 250; });
   assert.equal(await focused(page), 'fold');
   await page.keyboard.press('[');
-  await side.waitFor({ state: 'hidden' });
+  await wide(page, STRIP);
   await page.keyboard.press('[');
-  await side.waitFor();
+  await wide(page, OPEN);
   await page.getByRole('button', { name: 'Add someone' }).click();
   await page.keyboard.press('[');
-  await side.waitFor({ state: 'hidden' });
+  await wide(page, STRIP);
   await show.click();
   assert.equal(await page.locator('#add-menu').isVisible(), false, 'an open list closes with the menu');
+  await wide(page, OPEN);
   await page.getByLabel('Search clients').press('[');
-  assert.equal(await side.isVisible(), true, 'a bracket while typing is only a bracket');
+  await page.waitForTimeout(300);
+  assert.equal(await width(page), OPEN, 'a bracket while typing is only a bracket');
   assert.deepEqual(page.errors, []);
 });
 
@@ -229,51 +234,87 @@ test('letting go of a card over the menu puts it back', { skip }, async () => {
   assert.equal(new URL(page.url()).hash, '#leads');
 });
 
-test('closed, the menu slides out for the mouse and goes back, and a pick inside it works', { skip }, async () => {
+test('closed, the icons open over the page for the mouse and close again, and a pick inside works', { skip }, async () => {
   const page = await open('owner', 'leads');
-  const side = page.locator('#side');
   await page.keyboard.press('[');
-  await side.waitFor({ state: 'hidden' });
+  await wide(page, STRIP);
   await page.mouse.move(700, 500);
-  const title = (await page.locator('h1').boundingBox()).x;
-  await page.mouse.move(3, 400);
-  await side.waitFor();
-  assert.equal((await page.locator('h1').boundingBox()).x, title, 'the page stays where it is');
+  const at = (what) => page.locator(what).first().boundingBox();
+  // Every icon in the strip, up and down as well as across: a move here means the click lands on the wrong place.
+  const icons = () => page.locator('nav .group > :is(a, button) > .icon').evaluateAll((all) => all.map((one) => { const box = one.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.y)]; }));
+  const title = (await at('h1')).x, before = await icons();
+  await page.mouse.move(30, 400);
+  await wide(page, OPEN);
+  assert.equal((await at('h1')).x, title, 'the page stays where it is');
+  await page.waitForTimeout(300);
+  assert.ok(before.length > 8);
+  assert.deepEqual(await icons(), before, 'the icons stay where they are');
+  assert.equal(await page.locator('#views-leads').isVisible(), false);
   await page.locator('nav a[href="#clients"]').click();
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  await page.locator('#views-clients a').first().waitFor(); // its links open once it is clicked
+  await page.locator('nav a[href="#clients"]').click();
+  await page.locator('#views-clients a').first().waitFor({ state: 'hidden' });
   await page.waitForTimeout(400);
-  assert.equal(await side.isVisible(), true, 'it stays while the mouse is on it');
+  assert.equal(await width(page), OPEN, 'it stays while the mouse is on it');
   await page.mouse.move(700, 500, { steps: 5 });
-  await side.waitFor({ state: 'hidden' });
-  await page.locator('#show-menu').hover();
-  await side.waitFor();
-  await page.keyboard.press('Escape');
-  await side.waitFor({ state: 'hidden' });
-  await page.mouse.move(700, 500);
-  await page.mouse.move(11, 400); // the panel slides in under a mouse that stays still
-  await side.waitFor();
-  await page.waitForTimeout(500);
-  assert.equal(await side.isVisible(), true);
+  await wide(page, STRIP);
+  await page.mouse.move(30, 400);
+  await wide(page, OPEN);
   await page.getByRole('button', { name: 'Add someone' }).click();
   await page.mouse.move(700, 500);
   await page.waitForTimeout(500);
   assert.equal(await page.locator('#add-menu').isVisible(), true, 'an open list keeps it');
   await page.keyboard.press('Escape');
-  assert.equal(await side.isVisible(), true, 'the list closes first');
+  assert.equal(await width(page), OPEN, 'the list closes first');
   await page.keyboard.press('Escape');
-  await side.waitFor({ state: 'hidden' });
+  await wide(page, STRIP);
   assert.equal(await focused(page), 'show-menu');
-  await page.mouse.move(3, 400);
-  await page.keyboard.press('Escape'); // before it has slid out
-  await page.waitForTimeout(400);
-  assert.equal(await side.isVisible(), false);
-  await page.mouse.move(700, 500);
-  await page.mouse.move(3, 400);
-  await side.waitFor();
+  await page.mouse.move(30, 400);
+  await wide(page, OPEN);
   await page.reload();
-  await page.locator('#show-menu').waitFor();
   await page.mouse.move(700, 500);
-  await side.waitFor({ state: 'hidden' }); // only a click keeps it open
+  await wide(page, STRIP); // only a click keeps it open
+  await page.mouse.move(30, 400);
+  await page.getByRole('button', { name: 'Keep the menu open' }).click();
+  await page.mouse.move(700, 500);
+  await page.waitForTimeout(500);
+  assert.equal(await width(page), OPEN);
+  assert.ok((await at('h1')).x > OPEN, 'kept open, the page makes room');
+  assert.deepEqual(page.errors, []);
+});
+
+test('closed, the keyboard opens the icons, and a tap on Content opens the menu to its links', { skip }, async () => {
+  const page = await open('owner', 'dashboard');
+  await page.keyboard.press('[');
+  await wide(page, STRIP);
+  await page.locator('nav a[href="#leads"]').focus();
+  await page.keyboard.press('Tab');
+  await wide(page, OPEN);
+  await page.keyboard.press('Escape');
+  await wide(page, STRIP);
+  await page.locator('.cc-disclosure').dispatchEvent('click'); // a finger has no hover first
+  await wide(page, OPEN);
+  await page.locator('nav a[href^="#content/tiktok"]').waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a tablet, a tap on the closed icons lands on the one under the finger, also after scrolling', { skip }, async () => {
+  const page = await open('owner', 'dashboard', { viewport: { width: 1024, height: 400 }, hasTouch: true });
+  await wide(page, STRIP);
+  await page.locator('nav a[href="#leads"]').tap();
+  await page.getByRole('heading', { name: 'Leads', exact: true }).waitFor();
+  assert.equal(await page.locator('nav a[href="#leads"]').getAttribute('aria-expanded'), 'false', 'it says closed while its links are hidden');
+  await page.locator('#side').evaluate((side) => { side.scrollTop = 160; });
+  await page.waitForTimeout(100);
+  // Whichever icon is where the keep-open button sat before the scroll.
+  const under = await page.evaluate(() => [...document.querySelectorAll('nav .icon')].map((one) => { const box = one.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }).filter(({ x, y }) => y > 0 && y < 60)
+    .every(({ x, y }) => document.elementFromPoint(x, y).closest('nav')));
+  assert.equal(under, true);
+  await page.locator('#side').evaluate((side) => { side.scrollTop = 0; });
+  await page.locator('nav a[href="#leads"]').tap(); // the place you're on: opens the menu to its links
+  await wide(page, OPEN);
+  await page.locator('#views-leads a').first().waitFor();
   assert.deepEqual(page.errors, []);
 });
 

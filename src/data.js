@@ -7,6 +7,7 @@
 // first, so two people saving at the same moment take turns. The second one then sees what the first one
 // did. That is what makes the version check, "Won makes one client" and "always one owner" safe.
 // The change and its history row are in one transaction, so you never get one without the other.
+import { PLATFORMS, validatePost, validateZone, validateWeekly, isOpening, instants, local } from '../public/content-rules.js';
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
 import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
@@ -14,8 +15,8 @@ import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
-const STAFF_HISTORY = "record_type NOT IN ('teammate', 'setup') AND action <> 'exported'";
-const ONE = { accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const STAFF_HISTORY = "record_type NOT IN ('teammate', 'setup', 'content-setting') AND action <> 'exported'";
+const ONE = { content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -55,7 +56,7 @@ export async function openData(db, email, copy, { needed = CHANGES, today = toda
     `SELECT team.id, team.name, team.email, team.role, team.account_id, accounts.name AS account_name, accounts.color AS account_color
      FROM team JOIN accounts ON accounts.id = team.account_id
      WHERE team.email = $1 AND team.active = 1`, [email]);
-  return user ? dataFor(db, user, today) : null;
+  return user ? dataFor(db, user, today, copy) : null;
 }
 
 // The first question on every request, before anyone's data is read: is this the right database, and does it have every
@@ -78,7 +79,7 @@ async function checkDatabase(db, email, copy, needed) {
   throw new Refusal(503, `The app is newer than its database, so it is closed until the database catches up. Being closed loses nothing, but nothing new can be saved yet. To fix it, ${fix}`);
 }
 
-function dataFor(db, user, today) {
+function dataFor(db, user, today, copy) {
   const account = user.account_id;
   const asker = (source) => async (text, ...values) => (await source.query(text, values)).rows;
   const read = asker(db);
@@ -88,7 +89,7 @@ function dataFor(db, user, today) {
   }
 
   // Every save. `work` gets sql(), and the time on the database's clock.
-  async function write(work, { owner = false } = {}) {
+  async function write(work, { owner = false, member = false } = {}) {
     if (owner) ownerOnly();
     return db.transaction(async (tx) => {
       const sql = asker(tx);
@@ -98,6 +99,7 @@ function dataFor(db, user, today) {
         FROM team WHERE id = $1 AND account_id = $2`, user.id, account);
       if (!me?.active) throw new Refusal(403, 'You were just taken off this team. Nothing was saved.');
       if (owner) ownerOnly(me.role);
+      if (member && me.role !== 'member') throw new Refusal(403, 'Only local staff can file an agent draft.');
       return work(sql, me.now);
     }).catch(explain);
   }
@@ -916,13 +918,262 @@ function dataFor(db, user, today) {
   async function listHistory({ type = '', id = '', before = '' }) {
     const start = Number.parseInt(before, 10);
     const rows = await read(
-      `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at FROM activity
+      `SELECT id, actor_name, action, record_type, record_id, record_name, before, after, created_at,
+         CASE WHEN record_type = 'content-post' THEN (
+           SELECT b.zone FROM content_posts p
+           JOIN content_profiles s ON s.id = p.profile_id
+           JOIN content_brands b ON b.id = s.brand_id
+           WHERE p.account_id = $1 AND p.id = activity.record_id
+         ) END AS post_zone
+       FROM activity
        WHERE account_id = $1 AND ($2 = '' OR (record_type = $2 AND record_id = $3)) AND (CAST($4 AS BIGINT) = 0 OR id < CAST($4 AS BIGINT))
          AND ($5 = 'owner' OR (${STAFF_HISTORY}))
        ORDER BY id DESC LIMIT 51`, account, type.replaceAll('\0', ''), id.replaceAll('\0', ''), Number.isSafeInteger(start) ? start : 0, user.role);
     const items = rows.slice(0, 50).map((row) => ({ ...row, before: JSON.parse(row.before), after: JSON.parse(row.after) }));
     return { items, more: rows.length > 50 };
   }
+
+  // ---- Content. A profile is one social account. Each gets its own approval and time. ----
+  const missing = () => { throw new Refusal(404, 'That item is unavailable. Open Content again.'); };
+  const invalid = (message) => { throw new Refusal(400, message); };
+  const conflict = (message) => { throw new Refusal(409, message); };
+  const uuid = (s) => typeof s === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s);
+  function only(input, names) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !names.includes(k))) invalid('Check the fields and try again.');
+  }
+  function words(value, label, max = 80) {
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > max || /[\p{Cc}]/u.test(value) || !value.isWellFormed()) invalid(`Enter ${label} in 1 to ${max} characters on one line.`);
+    return value.trim().normalize();
+  }
+  function rule(f) {
+    try { return f(); } catch (error) { invalid(error.message); }
+  }
+  const profileRow = row => ({ ...show(row), weekly: JSON.parse(row.weekly) });
+  const card = row => ({ ...show(row), media: JSON.parse(row.media), options: JSON.parse(row.options) });
+  async function item(sql, table, id, active = false) {
+    if (!uuid(id)) missing();
+    const [row] = await sql(`SELECT * FROM ${table} WHERE account_id = $1 AND id = $2`, account, id);
+    if (!row) missing();
+    if (active && row.archived) conflict('This brand or account is archived. Restore it in Settings first.');
+    return row;
+  }
+  async function contentSetup() {
+    const brands = (await read('SELECT * FROM content_brands WHERE account_id = $1 ORDER BY archived, lower(name), id', account)).map(show);
+    const profiles = (await read('SELECT * FROM content_profiles WHERE account_id = $1 ORDER BY archived, handle, id', account)).map(profileRow);
+    const files = await read('SELECT id, brand_id, mime, bytes, checksum FROM content_files WHERE account_id = $1 ORDER BY created_at', account);
+    return { brands, profiles, files, now: new Date().toISOString(), bytes: files.reduce((n, f) => n + f.bytes, 0) };
+  }
+
+  // Settings have no updated_at. Compare versions after acquiring the same lock as posts.
+  async function setting(sql, now, table, old, fields, name) {
+    const columns = Object.keys(fields);
+    const [row] = old ? await sql(`UPDATE ${table} SET ${columns.map((k,i) => k + ' = $' + (i+3)).join(', ')}, version = version + 1
+      WHERE account_id = $1 AND id = $2 RETURNING *`, account, old.id, ...Object.values(fields))
+      : await insert(sql, table, [{ id: crypto.randomUUID(), account_id: account, ...fields }]);
+    await history(sql, now, old ? 'changed' : 'added', table, [{ id: row.id, name }],
+      old && Object.fromEntries(columns.map(k => [k, old[k]])), fields);
+    return table === 'content_profiles' ? profileRow(row) : show(row);
+  }
+  async function archiveCheck(sql, id, archived) {
+    if (typeof archived !== 'boolean') invalid('Choose Archive or Restore.');
+    if (archived && (await sql(`SELECT 1 FROM content_posts p JOIN content_profiles s ON s.id = p.profile_id
+      WHERE p.account_id = $1 AND (s.brand_id = $2 OR s.id = $2) AND p.state = 'scheduled' LIMIT 1`, account, id)).length)
+      conflict('This still has scheduled posts. Mark them posted or return them to Review first.');
+    return archived;
+  }
+  const saveBrand = (id, body) => write(async (sql, now) => {
+    only(body, id ? ['version','name','zone','archived','confirmZone'] : ['name','zone']);
+    const old = id ? await findFresh(sql, 'content_brands', id, body.version) : null;
+    const name = words(body.name ?? old?.name, 'a brand name');
+    const zone = rule(() => validateZone(body.zone ?? old?.zone));
+    if (old && zone !== old.zone && body.confirmZone !== true) conflict('Check the new local times and confirm the time zone.');
+    if ((await sql('SELECT 1 FROM content_brands WHERE account_id = $1 AND lower(name) = lower($2) AND id <> $3', account, name, id || '')).length)
+      conflict('That brand already exists. Check archived brands too.');
+    const archived = await archiveCheck(sql, id, body.archived ?? old?.archived ?? false);
+    return setting(sql, now, 'content_brands', old, { name, zone, archived }, name);
+  }, { owner: true });
+
+  const saveProfile = (id, body) => write(async (sql, now) => {
+    only(body, id ? ['version','display_name','archived'] : ['brand_id','platform','handle','display_name']);
+    const old = id ? await findFresh(sql, 'content_profiles', id, body.version) : null;
+    const brand_id = old?.brand_id ?? body.brand_id;
+    await item(sql, 'content_brands', brand_id, true);
+    const platform = old?.platform ?? body.platform;
+    if (typeof platform !== 'string' || !Object.hasOwn(PLATFORMS, platform)) invalid('Choose a platform.');
+    const handle = old?.handle ?? words(body.handle, 'a handle', 101).replace(/^@/, '').toLowerCase();
+    if (!handle || handle.length > 100 || /[\s@/]/u.test(handle)) invalid('Use a handle without spaces, up to 100 characters.');
+    const display = body.display_name ?? old?.display_name ?? '';
+    // Only shorten the fallback. Leave whole characters at the input's 80-unit limit.
+    const fallback = handle.slice(0, 80).replace(/\p{Cs}$/u, '');
+    const display_name = words(typeof display === 'string' && !display.trim() ? fallback : display, 'a display name');
+    const archived = await archiveCheck(sql, id, body.archived ?? old?.archived ?? false);
+    return setting(sql, now, 'content_profiles', old, { brand_id, platform, handle, display_name, archived }, '@' + handle);
+  }, { owner: true });
+
+  const saveTimes = (id, body) => write(async (sql, now) => {
+    only(body, ['version','weekly']);
+    const p = await findFresh(sql, 'content_profiles', id, body.version);
+    if (p.archived) conflict('Restore this account first.');
+    await item(sql, 'content_brands', p.brand_id, true);
+    const weekly = JSON.stringify(rule(() => validateWeekly(body.weekly)));
+    return setting(sql, now, 'content_profiles', p, { weekly, rule_version: p.rule_version + Number(p.weekly !== weekly) }, '@' + p.handle);
+  }, { owner: true });
+
+  const getFile = id => item(read, 'content_files', id);
+  async function checkStorage(sql, brand, bytes) {
+    await item(sql, 'content_brands', brand, true);
+    const [total] = await sql('SELECT coalesce(sum(bytes),0) AS used FROM content_files WHERE account_id = $1', account);
+    if (Number(total.used) + bytes > 4_000_000_000) throw new Refusal(413, 'This business has reached 4 GB. Save a text draft and check file storage.');
+  }
+  const prepareFile = (brand_id, bytes) => write(async sql => {
+    await checkStorage(sql, brand_id, bytes);
+    return { id: crypto.randomUUID(), account_id: account, brand_id };
+  });
+  const registerFile = ({ id, brand_id, bytes, mime, checksum }) => write(async (sql, now) => {
+    await checkStorage(sql, brand_id, bytes);
+    const [file] = await insert(sql, 'content_files', [{ id, account_id: account, brand_id, bytes, mime, checksum, uploader_id: user.id, created_at: now }]);
+    return show(file);
+  });
+
+  const batchRows = (sql, batch) => sql('SELECT * FROM content_posts WHERE account_id = $1 AND batch = $2 ORDER BY id', account, batch);
+  async function findBatch(batch, sql = read) {
+    if (!uuid(batch)) invalid('Use a request ID in UUID format.');
+    const rows = await batchRows(sql, batch);
+    if (rows.some(r => r.author_id !== user.id)) conflict('Use a new request ID.');
+    return rows.map(card);
+  }
+  async function getContent(id) {
+    const row = await item(read, 'content_posts', id);
+    return { ...card(row), siblings: (await batchRows(read, row.batch)).map(({id,profile_id}) => ({id,profile_id})) };
+  }
+  async function listContent({ platform, brand, profile } = {}) {
+    if (typeof platform !== 'string' || !Object.hasOwn(PLATFORMS, platform)) invalid('Choose a platform.');
+    const rows = await read(`SELECT p.* FROM content_posts p JOIN content_profiles s ON p.profile_id = s.id
+      WHERE p.account_id = $1 AND s.platform = $2 AND ($3 = '' OR s.brand_id = $3) AND ($4 = '' OR s.id = $4)
+      ORDER BY p.submitted_at, p.id`, account, platform, brand || '', profile || '');
+    return rows.map(card);
+  }
+  async function busyTimes() {
+    return read('SELECT profile_id, slot_at FROM content_posts WHERE account_id = $1 AND slot_at IS NOT NULL', account);
+  }
+
+  // Even an explicit choice must round-trip: no silent move across a clock change.
+  async function timing(sql, now, p, brand, when, reserve = false, except = '', undo = false) {
+    if (when == null && !reserve) return { proposed_at: null, time_source: null, rule_version: null };
+    only(when, ['day','time','offset','utc','source','ruleVersion']);
+    const { day, time, offset, utc, source, ruleVersion } = when;
+    const possible = rule(() => instants(day, time, brand.zone));
+    if (!possible.includes(utc) || local(utc, brand.zone).offset !== offset || !['custom','weekly'].includes(source))
+      invalid('Choose an exact time in this brand’s time zone. Check the UTC offset.');
+    if (utc <= now) {
+      // Undo can put a missed post back exactly where this owner just moved it from.
+      if (!undo) conflict('That time has passed. Choose a future time.');
+      const [last] = await sql(`SELECT actor_id, action, before FROM activity
+        WHERE account_id = $1 AND record_type = 'content-post' AND record_id = $2 ORDER BY id DESC LIMIT 1`, account, except);
+      if (last?.actor_id !== user.id || last.action !== 'moved' || JSON.parse(last.before)?.slot_at !== utc)
+        conflict('This move can no longer be undone. Check the calendar.');
+    }
+    if (source === 'weekly' && (ruleVersion !== p.rule_version || !isOpening(JSON.parse(p.weekly), brand.zone, now, [], utc)))
+      conflict('Posting times changed. Choose an opening again.');
+    if ((await sql('SELECT 1 FROM content_posts WHERE account_id = $1 AND profile_id = $2 AND slot_at = $3 AND id <> $4', account, p.id, utc, except)).length)
+      conflict('That time is taken. Choose another opening.');
+    return { proposed_at: utc, time_source: source, rule_version: source === 'weekly' ? ruleVersion : null };
+  }
+  async function draftFields(sql, p, input, now) {
+    if (!['draft','review'].includes(input.intent)) invalid('Choose Save draft or Send to Review.');
+    const files = await sql('SELECT id, bytes, mime FROM content_files WHERE account_id = $1 AND brand_id = $2', account, p.brand_id);
+    const review = input.intent === 'review';
+    const { caption, media, options } = rule(() => validatePost(p.platform, input, files, review));
+    return { caption, media: JSON.stringify(media), options: JSON.stringify(options), state: input.intent, submitted_at: review ? now : null };
+  }
+  const createPosts = (input, intake = false) => write(async (sql, now) => {
+    if (intake && (copy !== 'local' || user.role !== 'member')) throw new Refusal(403, 'Draft intake is for local staff only.');
+    only(input, ['brand','platform','batch','choices','caption','media','options',intake ? 'agent' : 'intent']);
+    const { brand, platform, batch, choices } = input;
+    const agent = intake ? words(input.agent, 'an agent name', 60) : null;
+    const previous = await findBatch(batch, sql);
+    if (previous.length) return previous;
+    if (!Array.isArray(choices) || !choices.length || choices.length > 5 || new Set(choices.map(c => c?.profile)).size !== choices.length)
+      invalid('Choose one to five different accounts.');
+    const b = await item(sql, 'content_brands', brand, true);
+    const rows = [];
+    for (const choice of choices) {
+      only(choice, ['profile','when']);
+      const p = await item(sql, 'content_profiles', choice.profile, true);
+      if (p.brand_id !== brand || p.platform !== platform) invalid('Choose accounts on the same platform and brand.');
+      const fields = rows[0]?.fields ?? await draftFields(sql, p, intake ? { ...input, intent: 'review' } : input, now);
+      rows.push({ fields, data: { id: crypto.randomUUID(), account_id: account, profile_id: p.id, batch,
+        request_id: rows.length ? null : batch, author_id: user.id, agent, ...fields,
+        ...await timing(sql, now, p, b, choice.when), created_at: now, updated_at: now } });
+    }
+    const saved = await insert(sql, 'content_posts', rows.map(r => r.data));
+    await history(sql, now, 'added', 'content_posts', saved.map(r => ({ ...r, name: PLATFORMS[platform].name + ' post' })), null, { state: saved[0].state, agent });
+    return saved.map(card);
+  }, { member: intake });
+
+  const postAction = (id, action, body) => write(async (sql, now) => {
+    const row = await findFresh(sql, 'content_posts', id, body.version);
+    const p = await item(sql, 'content_profiles', row.profile_id, true);
+    const b = await item(sql, 'content_brands', p.brand_id, true);
+    const scheduled = row.state === 'scheduled';
+    const allowed = { edit: ['review','draft','rejected'], hand: ['review'], reject: ['review'], move: ['scheduled'], posted: ['scheduled'], release: ['scheduled'] };
+    if (!Object.hasOwn(allowed, action) || !allowed[action].includes(row.state)) conflict('This post changed. Open it again before continuing.');
+    let fields;
+    if (action === 'edit') {
+      only(body, ['version','caption','media','options','when','intent']);
+      fields = { ...await draftFields(sql, p, body, now), ...await timing(sql, now, p, b, body.when), reason: body.intent === 'review' ? '' : row.reason };
+    } else if (action === 'reject') {
+      only(body, ['version','reason']);
+      fields = { state: 'rejected', reason: words(body.reason, 'a reason', 500) };
+    } else if (action === 'release') {
+      only(body, ['version']);
+      fields = { state: 'review', slot_at: null, approver_id: null, approved_at: null, submitted_at: now };
+    } else if (action === 'posted') {
+      only(body, ['version','live_url']);
+      const link = body.live_url || '';
+      if (link && (typeof link !== 'string' || link.length > 2000 || !/^https:\/\/[^\s]+$/i.test(link) || !URL.canParse(link) || new URL(link).username || new URL(link).password))
+        invalid('Use a public https link or leave it blank.');
+      fields = { state: 'posted', slot_at: null, posted_at: now, live_url: link };
+    } else {
+      only(body, ['version','when','brandVersion','profileVersion',scheduled?'undo':'previewed']);
+      if (p.version !== body.profileVersion || b.version !== body.brandVersion) conflict('The brand or account changed. Check the preview again.');
+      if (!scheduled) {
+        const post = card(row);
+        await draftFields(sql, p, { ...post, intent: 'review' }, now);
+        if (post.media.length && body.previewed !== true) invalid('Check every photo and play the video before approving.');
+      }
+      const choice = await timing(sql, now, p, b, body.when, true, id, scheduled && body.undo === true);
+      fields = { ...choice, state: 'scheduled', slot_at: choice.proposed_at, ...(!scheduled && { approver_id: user.id, approved_at: now }) };
+    }
+    const { state, slot_at, reason, proposed_at } = { ...row, ...fields };
+    const result = await change(sql, now, 'content_posts', { ...row, name: '@' + p.handle }, fields,
+      { hand:'approved', reject:'rejected', move:'moved', edit:'changed', release:'returned', posted:'posted' }[action],
+      { state, slot_at, proposed_at, ...(reason && { reason }) });
+    return card(result);
+  }, { owner: action !== 'edit' });
+
+  // Only the first local start calls this. Never a request handler. The fixture includes
+  // past events a person cannot schedule today. All its cards appear together or none do.
+  const seedPosts = examples => write(async (sql,now)=>{
+    if (copy!=='local' || account!=='acct-demo') throw new Refusal(403,'Examples belong to the local demo only.');
+    const existing = new Set((await sql('SELECT batch FROM content_posts WHERE account_id = $1',account)).map(r=>r.batch));
+    const rows = examples.filter(r=>!existing.has(r.batch)).map(r=>{
+      const approved = ['scheduled','posted'].includes(r.state);
+      const made = r.proposed_at && r.proposed_at<now ? new Date(Date.parse(r.proposed_at)-86400000).toISOString() : now;
+      return { id:crypto.randomUUID(),account_id:account,profile_id:r.profile_id,batch:r.batch,request_id:r.batch,
+        author_id:user.id,caption:r.caption,media:JSON.stringify(r.media),options:JSON.stringify(r.options),
+        proposed_at:r.proposed_at,time_source:r.proposed_at?'custom':null,submitted_at:r.state==='draft'?null:made,
+        state:r.state,reason:r.reason || '',approver_id:approved?user.id:null,approved_at:approved?made:null,
+        slot_at:r.state==='scheduled'?r.proposed_at:null,posted_at:r.posted_at,created_at:made,updated_at:r.posted_at || made };
+    });
+    if (!rows.length) return;
+    const saved = await insert(sql,'content_posts',rows);
+    await insert(sql,'activity',saved.map(r=>({
+      account_id:account,actor_id:user.id,actor_name:user.name,record_type:'content-post',record_id:r.id,
+      record_name:'Example post',action:r.state==='rejected'?'rejected':'added',
+      after:JSON.stringify({state:r.state,reason:r.reason,slot_at:r.slot_at}),created_at:r.updated_at,
+    })));
+  }, {owner:true});
 
   // ---- import and export ----
 
@@ -1038,6 +1289,9 @@ function dataFor(db, user, today) {
   }
 
   return {
+    ...(copy === 'local' && account === 'acct-demo' && { seedPosts }),
+    saveBrand, saveProfile, saveTimes, contentSetup, getFile, prepareFile, registerFile,
+    getContent, listContent, busyTimes, findBatch, createPosts, postAction,
     saveBusiness: ({ was, ...input }) => write(async (sql, now) => {
       const next = clean(BUSINESS, input);
       if (!next.name || !next.color) throw new Refusal(400, 'Pick a business name and color.');
@@ -1078,6 +1332,7 @@ function different(row, wanted) {
 
 // Turns the database's own "that already exists" error into plain words.
 function explain(error) {
+  if (error.code === '23505' && error.constraint?.startsWith('content_')) throw new Refusal(409, 'That account, request or time is taken. Refresh to check it.');
   if (error.constraint === 'clients_one_email') throw new Refusal(409, 'Another client already has that email address.');
   if (error.constraint === 'team_one_email') throw new Refusal(409, "That email can't be added because it is already in use.");
   if (error.constraint === 'tasks_pkey') throw new Refusal(409, 'That list was already added somewhere else. Refresh the page, then paste it again.');

@@ -15,7 +15,7 @@ const temporary = () => { made.push(mkdtempSync(join(tmpdir(), 'client-board-cop
 // `own`: file names and what is in them. `tables`: the ones they make. `allowed`: the exceptions. They come on top of any this app already has.
 export function appCopy(own = {}, { tables = [], allowed = {} } = {}) {
   const folder = temporary();
-  for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
+  for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(folder, name), { recursive: true });
   mkdirSync(join(folder, 'node_modules'));
   for (const name of readdirSync(`${ROOT}node_modules`).filter((one) => !one.startsWith('.'))) symlinkSync(`${ROOT}node_modules/${name}`, join(folder, 'node_modules', name), 'junction');
   for (const [name, sql] of Object.entries(own)) writeFileSync(join(folder, 'migrations', name), sql);

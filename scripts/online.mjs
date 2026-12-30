@@ -22,7 +22,7 @@ import { fullCopy } from '../src/full-copy.js';
 import { atSupabase, connectionSettings, openDatabase } from '../src/db.js';
 import { startingStages } from '../src/fields.js';
 import { inUse, setUpHyperdrive, settingsWith, whyNotKeep } from './hyperdrive.mjs';
-import { ROOT, hideAddresses, neverShow, readConfig, stopPlainly, typedWhole } from './lib.mjs';
+import { ROOT, checkContentStorage, hideAddresses, neverShow, readConfig, stopPlainly, typedWhole } from './lib.mjs';
 import { keepPrivate } from './private-folder.mjs';
 import { publicFiles } from './teams.mjs';
 import { clearOldSignIns, cloudflare, otherSignIn, signIn, signOut } from './sign-in.mjs';
@@ -251,7 +251,9 @@ function keepThisVersion() {
 }
 
 if (publishing) {
-  const { env } = readConfig();
+  const config = readConfig();
+  checkContentStorage(config);
+  const { env } = config;
   if (env.practice.vars.POLICY_AUD === env.real.vars.POLICY_AUD) stop('Practice and real have the same login code (POLICY_AUD). They must be different.');
   checkList();
   if (kept) console.log(`Nothing to paste: Cloudflare still has the ${copy} database's address. If it is a new database, or its password changed, stop here and run: npm run ${copy}:new-address`);

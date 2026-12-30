@@ -1,10 +1,12 @@
 // `npm run crm -- month` and `npm run crm -- tasks`: the monthly page and the task list from a terminal, for the made-up people on this computer.
 // It asks the running app, at the same addresses the screens use, so the same rules apply. It has no way to reach an online copy:
 // it only knocks on this computer, and only talks to the app that `npm start` left a note about.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { ROOT, stopPlainly } from './lib.mjs';
 import { Refusal } from '../src/refusal.js';
+import { PLATFORMS, validatePost } from '../public/content-rules.js';
 
 const HELP = `What you can ask for:
   npm run crm -- month                                everyone, whoever is behind first
@@ -23,6 +25,11 @@ Two with the same name? Use the code in front of it. A task is not the owner's y
 After a call, pipe in JSON with title, meeting_date (YYYY-MM-DD), attendees, staff_notes and promises (one per line):
   npm run crm -- meeting client "Ben Moss" --agent Claude
 Use lead in place of client for a lead. Only the title is required. The date starts at today.
+For made-up content on this computer:
+  npm run crm -- content                              list accounts and get example JSON
+  npm run crm -- drafts                               same content setup
+  npm run crm -- content review --agent Helper        pipe in draft JSON to send to Review
+  npm run crm -- drafts --agent Helper                same Review command
 Everything else is on the page.`;
 
 process.on('uncaughtException', stopPlainly);
@@ -46,18 +53,29 @@ async function findApp() {
   const word = await fetch(`${url}/made-up-login`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then((response) => response.headers.get('x-started-as'), () => null);
   if (word !== note.word) stop(closed);
 }
-async function ask(method, path, body) {
+async function ask(method, path, body, actor = 'owner') {
   const response = await fetch(`${url}/api${path}`, {
     method,
     redirect: 'error',
-    headers: { cookie: 'made_up_login=owner', 'x-client-board': '1', 'x-today': new Date().toLocaleDateString('en-CA') },
+    headers: { cookie: 'made_up_login=' + actor, 'x-client-board': '1', 'x-today': new Date().toLocaleDateString('en-CA') },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
   const said = await response.text();
   let answer;
-  try { answer = JSON.parse(said, (key, value) => plain(value)); } catch { stop("The app gave an answer this can't read."); }
-  if (!response.ok) throw new Refusal(response.status, answer.error);
+  try {
+    answer = JSON.parse(said, (key, value) => plain(value));
+  } catch {
+    const message = "The app gave an answer this can't read.";
+    if (actor === 'staff') throw new Refusal(502, message);
+    stop(message);
+  }
+  if (!response.ok) {
+    const contentError = response.status === 409
+      ? 'The draft or account changed. Check the same batch and try again.'
+      : 'The local app refused the request. Check the draft and its account in Content.';
+    throw new Refusal(response.status, actor === 'staff' ? contentError : answer.error);
+  }
   return answer;
 }
 async function months() {
@@ -158,6 +176,92 @@ async function meeting(kind, name) {
   return 'Meeting saved.';
 }
 
+// ---- made-up content, using local staff access only ----
+
+const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+const localContent = (method, path, body) => ask(method, '/content/' + path, body, 'staff');
+const pretend = 'Pretend only. Nothing will be sent.';
+const fieldsOnly = (value, fields) => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).every(key => fields.includes(key));
+
+async function contentSetup() {
+  const { brands, profiles, files, storage } = await localContent('GET', 'setup');
+  const active = profiles.filter(profile => !profile.archived && uuid(profile.id) && Object.hasOwn(PLATFORMS, profile.platform)
+    && brands.some(brand => brand.id === profile.brand_id && uuid(brand.id) && !brand.archived));
+  const lines = [pretend, 'Posting by hand. An owner checks each post in Review.',
+    storage ? 'Local file storage is ready.' : 'File storage is unavailable. Text posts still work.'];
+  if (!active.length) return lines.concat('Ask the owner to add a brand and an account in Settings, then try this command again.').join('\n');
+  lines.push('Accounts (names come from the app):');
+  for (const profile of active) {
+    const brand = brands.find(item => item.id === profile.brand_id);
+    lines.push('  ' + PLATFORMS[profile.platform].name + ' @' + profile.handle + ' · ' + brand.name + ' (' + brand.zone + ')',
+      '    Brand ' + brand.id + '  Account ' + profile.id);
+  }
+  const media = storage && files.filter(file => uuid(file.id) && active.some(profile => profile.brand_id === file.brand_id));
+  if (media?.length) {
+    lines.push('Saved files (use IDs for the same brand):');
+    for (const file of media) lines.push('  ' + file.id + '  ' + file.mime + '  Brand ' + file.brand_id);
+  }
+  const text = active.find(profile => !PLATFORMS[profile.platform].needsMedia);
+  if (text) {
+    const draft = { batch: randomUUID(), brand: text.brand_id, platform: text.platform,
+      choices: [{ profile: text.id, when: null }], caption: 'A small study in shape and color.', media: [], options: {} };
+    lines.push('Example JSON for npm run crm -- drafts --agent Helper', JSON.stringify(draft, null, 2));
+  } else {
+    lines.push('For a text-only example, ask an owner to add an X, Threads or LinkedIn account.');
+  }
+  return lines.join('\n');
+}
+
+async function readDraft() {
+  if (process.stdin.isTTY) stop('Pipe one draft in as JSON.');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > 64_000) stop('Send one draft under 64 KB.');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { stop('Send one draft as JSON.'); }
+}
+
+async function intake() {
+  const draft = await readDraft();
+  if (!fieldsOnly(draft, ['batch', 'brand', 'platform', 'choices', 'caption', 'media', 'options'])
+    || !uuid(draft.batch) || !uuid(draft.brand) || typeof draft.platform !== 'string' || !Object.hasOwn(PLATFORMS, draft.platform)) {
+    stop('Send a batch ID, brand ID, platform and draft fields. Use the example from npm run crm -- content.');
+  }
+  if (!Array.isArray(draft.choices) || draft.choices.length < 1 || draft.choices.length > 5
+    || !draft.choices.every(choice => fieldsOnly(choice, ['profile', 'when']) && uuid(choice.profile)
+      && (choice.when == null || (fieldsOnly(choice.when, ['day', 'time', 'offset', 'utc', 'source', 'ruleVersion'])
+        && /^\d{4}-\d{2}-\d{2}$/.test(choice.when.day) && /^\d{2}:\d{2}$/.test(choice.when.time)
+        && /^UTC[+-]\d{2}:\d{2}$/.test(choice.when.offset)
+        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(choice.when.utc)
+        && ['custom', 'weekly'].includes(choice.when.source)
+        && (choice.when.ruleVersion == null || Number.isInteger(choice.when.ruleVersion)))))
+    || new Set(draft.choices.map(choice => choice.profile)).size !== draft.choices.length) {
+    stop('Choose one to five different account IDs. Use when: null or a time from Content.');
+  }
+  const { files } = await localContent('GET', 'setup');
+  let fields;
+  try {
+    fields = validatePost(draft.platform, draft, files.filter(file => file.brand_id === draft.brand), true);
+  } catch (error) { stop(error.message); }
+  let cards;
+  try {
+    cards = await localContent('POST', 'intake', { ...draft, ...fields, agent: agent.trim() });
+  } catch (error) {
+    if (error instanceof Refusal && error.status < 500) throw error;
+    cards = await localContent('GET', 'batches/' + draft.batch).catch(() => null);
+    if (!cards?.length) stop('Could not confirm the save. Try again with the same batch ID.');
+  }
+  if (!Array.isArray(cards) || !cards.length || !cards.every(card => uuid(card?.id))) {
+    stop('Could not confirm the save. Try again with the same batch ID.');
+  }
+  return [pretend, 'Saved for Review:', ...cards.map(card => '  ' + url + '/#content/' + draft.platform + '/post/' + card.id)].join('\n');
+}
+
 // ---- reading what was typed ----
 
 let typed;
@@ -167,7 +271,10 @@ try {
 const [command, name, ...rest] = typed.positionals;
 const { month: started, agent } = typed.values;
 const named = started === undefined && agent?.trim(); // the task list's own commands need the agent's name
+const contentAgent = named && named.length <= 60 && process.argv.slice(2).every(value => value === plain(value));
 const run = {
+  content: () => started === undefined && !rest.length && (name === undefined && agent === undefined ? contentSetup : name === 'review' && contentAgent && intake),
+  drafts: () => started === undefined && name === undefined && (agent === undefined ? contentSetup : contentAgent && intake),
   meeting: () => named && ['client', 'lead'].includes(name) && rest.length === 1 && (() => meeting(name, rest[0])),
   tasks: () => name === undefined && started === undefined && tasks,
   take: () => named && name && !rest.length && (() => agentStep('take', name)),

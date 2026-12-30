@@ -14,7 +14,7 @@ import pg from 'pg';
 import { connectionSettings } from '../src/db.js';
 import { Refusal } from '../src/refusal.js';
 import { SUPABASE_CERTIFICATES } from '../src/supabase-certificates.js';
-import { CloudflareError, ROOT, readConfig } from './lib.mjs';
+import { CloudflareError, ROOT, checkContentStorage, readConfig } from './lib.mjs';
 import { askCloudflare } from './sign-in.mjs';
 
 const FREE_PLAN = 10; // how many Hyperdrives it allows
@@ -174,6 +174,7 @@ ${[
 // The app's settings with the Hyperdrive in them, for this publish. It's a copy, so the owner's own file never changes.
 export function settingsWith(copy, id) {
   const { $schema: _, ...config } = readConfig();
+  checkContentStorage(config);
   config.main = `../${config.main}`;
   config.assets.directory = `../${config.assets.directory}`;
   config.env[copy].hyperdrive = [{ binding: 'HYPERDRIVE', id }];

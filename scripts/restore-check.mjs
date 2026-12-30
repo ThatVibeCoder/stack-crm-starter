@@ -8,7 +8,7 @@ import { CHANGES } from '../src/changes.js';
 import { checkTables } from '../src/data.js';
 import { SAME_WORDS } from '../src/db.js';
 import { TABLES, startingStages } from '../src/fields.js';
-import { FORMAT, isWhole } from '../src/full-copy.js';
+import { FORMAT, isWhole, mediaManifest } from '../src/full-copy.js';
 import { OWN_CHANGES } from '../src/own-changes.js';
 import { differences } from './lib.mjs';
 import { startDatabase } from './local-database.mjs';
@@ -62,6 +62,8 @@ const inRows = (table, field) => copy.tables[table].some((row) => field in row);
 const early = isListed && laterTables.find((table) => copy.tables[table]?.length);
 if (early) stop(`This file is damaged. It has rows in ${early}, but its list of database changes says it can't.`);
 if (isListed) for (const [table, field] of later) if (inRows(table, field)) stop(`This file is damaged. It has ${field} in ${table}, but its list of database changes says it can't.`);
+let media;
+try { media = mediaManifest(copy); } catch (error) { stop(error.message); }
 if (!isListed) console.log("This copy is from before full copies had a fingerprint and a list of their database changes. So this can't tell if it was\nedited, or if a field that is missing from everyone was lost or is only newer. Each one it finds is named below.\n");
 
 // An old copy has the stage's name on each lead. Give each business its five stages, and point the leads at them.
@@ -126,6 +128,7 @@ const count = (table) => {
 };
 console.log(`
 Everything in this file can be restored. That doesn't prove the file has everyone in it.
+Database only. Save media separately.${media.files.length ? ` Check the ${media.files.length} originals with npm run check-media.` : ''}
 Compare these with what the app shows:
   Made:    ${new Date(copy.exported_at).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}
   Clients: ${count('clients')}

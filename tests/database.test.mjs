@@ -73,7 +73,17 @@ test('every save takes the lock before anything else', async () => {
     let asked = [];
     const watched = { query: local.db.query, transaction: (work) => local.db.transaction((tx) => work({ query: (text, values) => { asked.push(text); return tx.query(text, values); } })) };
     const data = await openData(watched, 'olive@example.com', 'practice');
+    const { id: brand } = await data.saveBrand(null, { name: 'Circles', zone: 'UTC' });
+    const { id: profile } = await data.saveProfile(null, { brand_id: brand, platform: 'x', handle: 'circles' });
+    const review = () => ({ brand, platform: 'x', batch: crypto.randomUUID(), choices: [{ profile }], caption: 'Test', intent: 'review' });
+    const [post] = await data.createPosts(review());
     const saves = {
+      saveBrand: [brand, { version: 1, name: 'Squares' }],
+      saveProfile: [profile, { version: 1, display_name: 'Squares' }],
+      saveTimes: [profile, { version: 2, weekly: [] }],
+      prepareFile: [brand, 20],
+      registerFile: [{ id: crypto.randomUUID(), brand_id: brand, mime: 'image/png', bytes: 20, checksum: '0'.repeat(32) }],
+      createPosts: [review()], postAction: [post.id, 'reject', { version: 1, reason: 'Change the shape' }],
       addClient: [{ name: 'A' }], saveClient: ['client-1', { version: 1, changes: { name: 'B' } }],
       addLead: [{ name: 'A' }], saveLead: ['lead-1', { version: 1, changes: { stage_id: 'stage-won' } }],
       finishStep: ['clients', 'client-4', { version: 2 }],
@@ -93,6 +103,7 @@ test('every save takes the lock before anything else', async () => {
       removeStage: ['stage-spare', { was: 'Spare' }], addStage: [{ name: 'Demo' }],
     };
     const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy', 'latest', 'listToDos', 'listStages', 'listMeetings', 'getSetup'];
+    readers.push('busyTimes', 'contentSetup', 'findBatch', 'getContent', 'getFile', 'listContent');
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });
     await local.db.query(`INSERT INTO plans (id, account_id, name, created_at, updated_at) VALUES ('plan-1', 'acct-demo', 'Plan', 'x', 'x');

@@ -1,4 +1,5 @@
 import { button, day, el, handsOff, heading, keepFocus, moment } from './ui.js';
+import { dateLabel, local, zoneLabel } from './content-rules.js';
 import { get } from './server.js';
 
 const LABELS = {
@@ -78,6 +79,10 @@ export function historyList(only, size = 50) {
   return box;
 }
 
+function booking(utc, zone) {
+  return dateLabel(utc, zone, true) + ' ' + zoneLabel(zone) + ' (' + local(utc, zone).offset + ')';
+}
+
 function row(item, short) {
   const fields = item.action === 'changed' || item.action === 'moved'
     ? Object.keys(item.after ?? {}).filter((key) => LABELS[key]) : [];
@@ -85,14 +90,34 @@ function row(item, short) {
   const finished = item.before?.next_step && item.after?.next_step === '';
   return el('li', { 'data-line': item.id },
     el('div', {}, el('strong', {}, item.actor_name), ' ', el('span', {}, sentence(item, short))),
+    item.record_type === 'content-post' && el('div',{class:'diff'},
+      [item.after?.agent && 'Filed by '+item.after.agent, item.action === 'rejected' && item.after?.reason,
+        item.before?.slot_at && item.before.slot_at !== item.after?.slot_at && 'Was '+booking(item.before.slot_at, item.post_zone || 'UTC'),
+        item.after?.slot_at && booking(item.after.slot_at, item.post_zone || 'UTC')].filter(Boolean).join(' · ')),
     finished && el('div', { class: 'diff' }, 'Next step finished or removed: ', el('ins', {}, item.before.next_step)),
     fields.filter((key) => !finished || (key !== 'next_step' && !(key === 'next_step_date' && item.after[key] === '')))
       .map((key) => el('div', { class: 'diff' }, `${LABELS[key]}: `, el('del', {}, say(key, item.before?.[key])), ' to ', el('ins', {}, say(key, item.after[key])))),
-    el('time', { dateTime: item.created_at }, moment(item.created_at)));
+    el('time', { dateTime: item.created_at }, item.post_zone
+      ? dateLabel(item.created_at, item.post_zone, true) + ' ' + zoneLabel(item.post_zone)
+      : moment(item.created_at)));
 }
 
-export function sentence({ action, record_type: type, record_name: name }, short) {
+export function sentence({ action, record_type: type, record_name: name, before, after }, short) {
+  if (type === 'content-post') {
+    const subject = short ? 'this post' : name;
+    if (action === 'returned') return 'returned '+subject+' to Review';
+    if (action === 'rejected') return 'rejected '+subject;
+    if (action === 'posted') return 'marked '+subject+' as posted';
+    if (action === 'approved') return 'approved '+subject+' for manual posting';
+    if (action === 'moved') return 'moved '+subject;
+    if (before?.state === 'review' && after?.state === 'review') return 'edited '+subject+' in Review';
+    if (after?.state === 'review') return 'sent '+subject+' to Review';
+    if (after?.state === 'draft') return 'saved '+subject+' as a draft';
+    if (after?.state === 'scheduled') return 'scheduled '+subject;
+    if (after?.state === 'posted') return 'marked '+subject+' as posted';
+  }
   if (short) return action;
+  if (type === 'content-setting') return action+' '+name;
   if (type === 'setup') return 'changed the setup steps for new clients';
   if (type === 'account') return `${action} everything`;
   const [verb, ...rest] = action.split(' '); // "moved to Trash" reads better with the name in the middle

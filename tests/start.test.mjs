@@ -20,8 +20,15 @@ test('an install that lost a piece is noticed and done again', async () => {
     if (name !== 'wrangler') Object.keys(lock[`node_modules/${name}`].dependencies ?? {}).forEach(need);
   };
   ['workerd', 'esbuild', 'wrangler', 'pg', '@electric-sql/pglite', ...engines].forEach(need);
+  // A temporary folder may be inside another install. Block fallback to its packages
+  // when we move a local piece away, including engine subpaths and package.json.
+  for (const name of wanted) {
+    const guard = join(folder, 'node_modules', name);
+    mkdirSync(guard, { recursive: true });
+    writeFileSync(join(guard, 'package.json'), '{"exports":{}}');
+  }
   for (const name of wanted) cpSync(`${ROOT}node_modules/${name}`, join(packages, name), { recursive: true, mode: constants.COPYFILE_FICLONE });
-  for (const name of ['scripts', 'src', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
+  for (const name of ['scripts', 'src', 'public/content-rules.js', 'migrations', 'package.json']) cpSync(`${ROOT}${name}`, join(copy, name), { recursive: true });
   const mark = join(packages, '.package-lock.json');
   writeFileSync(mark, '{}');
 
@@ -67,6 +74,11 @@ test('stopping ends everything it started, so starting again right away works th
   for (const how of ['SIGTERM', 'SIGKILL', 'SIGTERM']) {
     const run = await again();
     assert.match(run.output, address);
+    const content = await api('/content/setup');
+    assert.equal(content.brands.length, 2, run.output);
+    assert.equal(new Set(content.profiles.map(p=>p.platform)).size, 6);
+    assert.equal(content.files.length, 38, 'the same originals survive every restart');
+    assert.equal((await api('/content/posts?platform=x')).length, 32);
     const names = (await api('/leads')).map((lead) => lead.name);
     assert.deepEqual(kept.filter((name) => !names.includes(name)), [], 'what was saved before is still there');
     kept.push(`Saved before ${how} ${kept.length}`);
