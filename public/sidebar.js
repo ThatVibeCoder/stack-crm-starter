@@ -150,6 +150,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     remember(key('width'), open ? 'open' : 'folded');
     pick('');
     nameFold();
+    side.scrollTop = 0; // both buttons are at the top, and focus has to land where you can see it
     (open ? fold : unfold).focus({ preventScroll: true });
   }
 
