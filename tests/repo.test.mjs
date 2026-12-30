@@ -2,7 +2,7 @@
 // every file git has or would add, because a renamed full copy gets past any list of names.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -112,4 +112,11 @@ test('no real clients are in this folder\'s git', { skip: noGit }, (t) => {
   assert.equal(byName.length, 0, `Git is keeping files that could hold real clients: ${byName.join(', ')}\n${help}`);
   const byContents = clientFilesIn(ROOT, throwaway(t));
   assert.equal(byContents.length, 0, `These are in git, or about to be, and look like a full copy of your clients or a zip that could hold one: ${byContents.join(', ')}\n${help}`);
+});
+
+// Claude Code reads .claude/skills and Codex reads .agents/skills. Someone who fixes one could forget the other.
+test('Codex gets the same skills as Claude', () => {
+  const codex = readdirSync(join(ROOT, '.agents', 'skills'));
+  assert.ok(codex.includes('update'));
+  for (const name of codex) assert.equal(...['.agents', '.claude'].map((tool) => readFileSync(join(ROOT, tool, 'skills', name, 'SKILL.md'), 'utf8')), name);
 });
