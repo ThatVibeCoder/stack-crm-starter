@@ -1,6 +1,7 @@
 // `npm start`: runs the app on this computer with made-up clients. Nothing goes online.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -57,6 +58,17 @@ const notes = [];
 try { if (!process.env.CLIENT_BOARD_STATE) updateTeams(undefined, { say: (note) => notes.push(note) }); } catch (error) { console.log(`Agent teams: ${error.message}`); }
 if (notes.length) console.log(`Agent teams: ${notes.length} thing${notes.length === 1 ? '' : 's'} in your teams folder couldn't be shown. To see which: npm run teams`);
 
+// Only local development includes the separate file reader. A test uses its own folder.
+const library = resolve(state, 'agent-files.json');
+if (!existsSync(library)) writeFileSync(library, '[]', { flag: 'wx', mode: 0o600 });
+// Keep the import local to this launch. The dev server watches the JSON for changes.
+const entry = '.wrangler/local-' + crypto.randomUUID() + '.js';
+mkdirSync(root + '.wrangler', { recursive: true });
+const importPath = relative(root + '.wrangler', library).replaceAll('\\', '/');
+writeFileSync(root + entry, `import { localWithFiles } from '../src/local.js';
+import files from ${JSON.stringify(importPath.startsWith('.') ? importPath : './' + importPath)};
+export default localWithFiles(files);`, { flag: 'wx', mode: 0o600 });
+process.once('exit', () => rmSync(root + entry, { force: true }));
 let child;
 let stopping = false;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,7 +90,7 @@ async function startOn(port) {
   const url = `http://127.0.0.1:${port}`; // the number, not "localhost", so this can never open some other app
   word = crypto.randomUUID();
   // --persist-to: Cloudflare's tool keeps files of its own. Two copies sharing them can lock each other out as they start.
-  child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', 'src/local.js', '--local', '--ip', '127.0.0.1', '--port', String(port),
+  child = spawn(process.execPath, ['--no-warnings', '--import', new URL('stop-together.mjs', import.meta.url).href, CLI, 'dev', entry, '--local', '--ip', '127.0.0.1', '--port', String(port),
     '--inspector-port', '0', '--persist-to', `${state}/engine`, '--var', 'MADE_UP_LOGIN:yes', '--var', `STARTED_AS:${word}`, '--var', 'TEAMS_FOR:olive@example.com', '--var', `DATABASE_URL:${database.url}`,
     '--show-interactive-dev-session=false', '--log-level', 'warn'],
   { cwd: root, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });

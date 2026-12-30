@@ -1,7 +1,7 @@
 // Publishing, and the owner's own list of agent teams. Nothing here goes online.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
@@ -78,5 +78,29 @@ test('the teams command works with just CRM jobs and keeps the example label whe
       assert.equal(existsSync(file), shareOnline);
       if (shareOnline) assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { example: true, departments: local.departments, automations: jobs });
     } finally { files.tidy(); }
+  }
+});
+
+test('the online choice shares the directory alone, even after a local file refresh', async () => {
+  const { publicFiles } = await import(pathToFileURL(join(folder, 'scripts', 'teams.mjs')));
+  const vault = join(folder, 'departments');
+  const desk = join(vault, 'care', 'desk');
+  mkdirSync(desk, { recursive: true });
+  writeFileSync(join(desk, 'team.md'), '# Desk\n\nPrivate example text.');
+  for (const choice of [['offline'], ['online', 'owner@example.com']]) {
+    assert.equal(teams(...choice).status, 0);
+    assert.equal(teams(vault).status, 0);
+    assert.match(readFileSync(join(folder, '.local-database', 'agent-files.json'), 'utf8'), /Private example text/);
+    for (const copy of ['practice', 'real']) {
+      const assets = publicFiles(copy);
+      try {
+        const dir = join(folder, assets.words[1]);
+        assert.equal(existsSync(join(dir, 'agent-teams.json')), choice[0] === 'online');
+        for (const file of readdirSync(dir, { recursive: true })) {
+          assert.doesNotMatch(file, /agent-files\.json/);
+          assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /Private example text/);
+        }
+      } finally { assets.tidy(); }
+    }
   }
 });

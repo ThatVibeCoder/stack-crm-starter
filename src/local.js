@@ -40,17 +40,20 @@ function pages(request, env) {
   });
 }
 
-const app = createApp({ who, pages, signIn: '/made-up-login', signOut: '/made-up-login' });
+export function localWithFiles(teamFiles) {
+  const app = createApp({ who, pages, teamFiles, signIn: '/made-up-login', signOut: '/made-up-login' });
 
-export default {
-  fetch(request, env, ctx) {
-    const onThisComputer = ['localhost', '127.0.0.1'].includes(new URL(request.url).hostname);
-    if (!onThisComputer || env.MADE_UP_LOGIN !== 'yes' || env.COPY !== 'local') {
-      return new Response('The made-up login only works on your own computer.', { status: 403 });
-    }
-    return app.fetch(request, env, ctx);
-  },
-};
+  return {
+    fetch(request, env, ctx) {
+      const onThisComputer = ['localhost', '127.0.0.1'].includes(new URL(request.url).hostname);
+      if (!onThisComputer || env.MADE_UP_LOGIN !== 'yes' || env.COPY !== 'local') {
+        return new Response('The made-up login only works on your own computer.', { status: 403 });
+      }
+      return app.fetch(request, env, ctx);
+    },
+  };
+}
+export default localWithFiles([]);
 
 function page(env) {
   const links = Object.entries(PEOPLE).map(([key, [name, , about]]) =>
