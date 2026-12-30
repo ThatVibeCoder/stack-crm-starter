@@ -2,6 +2,14 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 18. Leads and This month, redrawn (December 30, 2026)
+- A lead's card reads in one look: name, next step, then money, where they came from and when. Late, today and no next step stand out.
+- Type a name at the end of a column and press Enter to add a lead there. Each column says what it's worth.
+- This month puts who needs help first, says what's left to do for each client, and draws one piece for each task.
+- Amounts with cents always show both digits, like $3,600.50.
+
+`public/board.js`, `public/month.js`, `public/styles.css`, `public/icons.js` and `public/ui.js` changed. The database didn't.
+
 ## 17. A calmer look (December 30, 2026)
 - Closed, the menu is a strip of icons. Point at it and it opens over the page. Click the button at the top to keep it open.
 - White cards with thin edges, near-black main buttons, one matching set of icons and a new logo. Color is kept for what needs attention.
