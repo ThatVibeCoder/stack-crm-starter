@@ -37,7 +37,7 @@ export const VIEWS = {
 // "#clients/paused" is the Clients screen showing the Paused shortcut.
 export function readAddress(screens) {
   const [name, view = ''] = location.hash.slice(1).split('/');
-  if (name === 'settings') return { name, view: ['you', 'business', 'stages', 'setup', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
+  if (name === 'settings') return { name, view: ['you', 'brands', 'profiles', 'times', 'automations', 'business', 'stages', 'setup', 'connections', 'agents', 'backups', 'developer'].includes(view) ? view : '' };
   if (!name) return { name: 'dashboard', view: '' };
   if (['client', 'agents', 'meetings'].includes(name)) return { name, view: /^[\w-]{1,64}$/.test(view) ? view : '' };
   if (!Object.hasOwn(screens, name)) return { name: 'leads', view: '' };

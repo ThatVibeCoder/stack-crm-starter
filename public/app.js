@@ -36,16 +36,17 @@ const SCREENS = {
 let me;
 let back = '#leads';
 let leaveSettings;
+let settingChoice = {};
 
 async function show() {
   if (document.querySelector('.signed-out')) return;
   const { name, view } = readAddress(SCREENS);
   if (location.hash !== address(name, view)) { location.replace(address(name, view)); return; }
-  if (name !== 'settings') back = location.hash;
+  if (name !== 'settings') { back = location.hash; settingChoice = {}; }
   else {
     // Keep the return link with this Settings visit, even across a reload.
     back = history.state?.back ?? back;
-    history.replaceState({ back }, '');
+    history.replaceState({ ...settingChoice, ...history.state, back }, '');
   }
   markPlace(name, view, SCREENS[name].under);
   document.title = `${SCREENS[name].label} - ${me.account.name}`;
@@ -105,6 +106,9 @@ async function start() {
     return;
   }
   setStages(me.stages);
+  document.getElementById('main').addEventListener('click', event => {
+    if (event.target.closest('a[href^="#settings"]')) settingChoice = { brand:history.state?.brand, profile:history.state?.profile };
+  });
   await buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),

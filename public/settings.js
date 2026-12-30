@@ -1,5 +1,6 @@
 // Settings: who you are, and for the owner, business details, lead stages, setup steps and connections.
 // Staff don't get the owner's part from the server either: see lastFullCopy() in src/data.js.
+import { backups, contentSettings } from './content-settings.js';
 import { button, el, moment, toast } from './ui.js';
 import { get, patch } from './server.js';
 import { icon } from './icons.js';
@@ -26,7 +27,7 @@ function rows(found, view) {
   if (view === 'backups') return [
     last ? row('Last full copy', `${moment(last.at)}, by ${last.by}`, { note: "The app can't tell where that file is now, or see backups made in the Terminal." })
       : row('Last full copy', null, { note: "The app can't see backups made in the Terminal.", off: 'None yet', missing: guide('SETUP.md#looking-after-it', 'How and when to make one: SETUP.md, Looking after it') }),
-    row('Make a full copy', 'Choose Export, then Full copy. Save the file somewhere private.'),
+    row('Make a full copy', 'Choose Export, then Full copy. Database only. Save media separately.'),
     el('div', { class: 'row still' }, el('a', { href: '#clients' }, 'Open Clients')),
   ];
   if (view === 'developer') return [
@@ -51,6 +52,10 @@ function rows(found, view) {
 const sections = {
   you: ['You', 'user', 'Your sign-in and access to this business.'],
   business: ['Business', 'team', 'Choose the name and color your team sees on this copy.'],
+  brands: ['Workspace and brands', 'team', 'Each brand has its own social accounts and time zone.'],
+  profiles: ['Connected accounts', 'user', 'Choose where you post by hand. No password needed.'],
+  times: ['Posting times', 'clock', 'Pick weekly openings. Changing these leaves scheduled posts in place.'],
+  automations: ['Automations', 'agents', 'What happens after approval.'],
   stages: ['Lead stages', 'leads'],
   setup: ['New client setup', 'todo', 'When a win creates a new client, these steps go on the task list once. Leave this blank to turn them off. Existing tasks stay as they are.'],
   connections: ['Connections', 'route', 'Check how this copy stores data and who can open it.'],
@@ -143,8 +148,10 @@ export async function settingsScreen(main, me, view, back) {
     el('a', { class: 'back-link', href: back }, '← Back to CRM'),
     el('h1', {}, 'Settings'),
     el('strong', { class: 'settings-name' }, me.account.name),
-    owner && el('nav', { 'aria-label': 'Settings sections' }, Object.entries(sections).map(([id, [label, symbol]]) =>
-      el('a', { href: '#settings/' + id, 'aria-current': key === id ? 'page' : null }, icon(symbol), label))));
+    owner && el('nav', { 'aria-label': 'Settings sections' }, Object.entries({
+      Account:['you'], Workspace:['business','brands','stages','setup'], Content:['profiles','times','automations'], App:['connections','agents','backups','developer'],
+    }).flatMap(([group,ids]) => [el('span',{class:'cc-group'},group), ...ids.map(id=>
+      el('a', { href: '#settings/' + id, 'aria-current': key === id ? 'page' : null }, icon(sections[id][1]), sections[id][0]))])));
   const panel = el('section', { class: 'settings-panel' });
   main.replaceChildren(menu, panel);
   const active = menu.querySelector('[aria-current]');
@@ -153,6 +160,7 @@ export async function settingsScreen(main, me, view, back) {
   if (key === 'stages') { panel.append(...stagesPart(me)); return; }
   const header = el('div', { class: 'part' }, el('h2', {}, title));
   panel.append(header, el('p', { class: 'quiet' }, description));
+  if (['brands','profiles','times','automations'].includes(key)) return contentSettings(panel,key,back);
   if (key === 'you') {
     panel.append(el('div', { class: 'list' }, row('Name', me.name), row('Email', me.email),
       row('Role', owner ? 'Owner' : 'Staff'), el('div', { class: 'row still' }, el('a', { href: me.sign_out }, signOutLabel(me)))));
@@ -170,7 +178,7 @@ export async function settingsScreen(main, me, view, back) {
     if (fresh.role !== 'owner') { location.reload(); return; }
     me.account = fresh.account;
     showBusiness(me);
-    panel.append(business(me));
+    panel.append(business(me), el('a',{href:'#settings/brands'},'Workspace and brands'));
     panel.refresh = panel.querySelector('.business-form').refresh;
     return;
   }
@@ -179,7 +187,14 @@ export async function settingsScreen(main, me, view, back) {
   const refresh = async () => {
     const mine = ++checks;
     const found = await get('/connections');
-    if (mine === checks) list.replaceChildren(...rows(found, key));
+    const setup = ['connections','backups'].includes(key) && await get('/content/setup');
+    if (mine !== checks) return;
+    list.replaceChildren(...rows(found, key));
+    if (key === 'connections') list.append(
+      row('Posting service', 'Not connected. You post by hand.', { note:'Posting through a service is planned for a later version.' }),
+      row('File storage', setup.storage ? (found.copy === 'local' ? 'On this computer' : 'Private bucket') : 'Choose storage to save media. Text posts still work.',
+        {note:(setup.bytes/1000000).toFixed(2)+' MB of 4 GB used on this business.'}));
+    if (key === 'backups') list.append(backups(setup));
   };
   if (key === 'backups') panel.refresh = refresh;
   const check = async () => {

@@ -6,7 +6,7 @@ Why our copy is the way it is, so nobody undoes it by accident.
 
 ## Next
 - [x] Save Content, files and history and check a full copy.
-- [ ] Set up brands, social accounts and posting times.
+- [x] Set up brands, social accounts and posting times.
 - [ ] Open a platform, review a post and mark it posted by hand.
 - [ ] Write and preview posts for six platforms.
 - [ ] Plan and move posts on a calendar.
