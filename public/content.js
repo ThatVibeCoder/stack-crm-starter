@@ -71,7 +71,7 @@ function overview(ctx) {
     upcoming.append(el('a',{class:'cc-upcoming'+(post?'':' cc-open'), href:post?href('post/'+post.id):href('new',{profile:profile.id,at:utc})},
       el('time',{dateTime:utc},dateLabel(utc,brand.zone)),post ? ctx.thumb(post) : el('span',{class:'cc-thumb'},icon('add')),
       el('div',{},el('strong',{},post?titleOf(post):'Open time'),quiet('@'+profile.handle)),
-      el('span',{class:'cc-tag'},post?(deliveryLabel(post,now)||'By hand'):'Create')));
+      el('span',{class:'state'},post?(deliveryLabel(post,now)||'By hand'):'Create')));
   }
   if (!entries.length) upcoming.append(el('p',{class:'empty'},'Nothing planned yet. ',link(href('new'),'Create a post'),owner && ' or ',owner && link('#settings/times','add times'),'.'));
   // Show different covers when there are several posts about the same piece.

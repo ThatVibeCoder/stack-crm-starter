@@ -103,6 +103,8 @@ nav a:is([aria-current], :hover) .icon, #side .cc-disclosure:is(.here, :hover) >
 nav a:hover { background: var(--side-box); color: var(--ink); }
 nav a[aria-current=page] { background: var(--side-here); color: var(--ink); }
 nav a[aria-current=true] { color: var(--ink); }
+/* The place is marked itself when no link under it is showing. */
+:is(nav:not(:has([aria-current=page])), body.no-menu:not(.peek) nav) a[aria-current=true] { background: var(--side-here); }
 nav .place:is([aria-current], .here) .icon { color: var(--side-on) !important; }
 /* In the dark the same drawings are outlines, and the place you're on sits in a full pill. */
 :root[data-look=dark] #side .icon .solid { fill: none; stroke-width: 1.7; }

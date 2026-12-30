@@ -96,7 +96,7 @@ export function postControls(ctx,p,full=false,canApprove=()=>true) {
     });
     return controls;
   }
-  if(['draft','review','rejected'].includes(p.state)) controls.append(el('a',{href:ctx.href('post/'+p.id+'/edit')},'Edit'));
+  if(['draft','review','rejected'].includes(p.state)) controls.append(el('a',{class:'cc-button',href:ctx.href('post/'+p.id+'/edit')},'Edit'));
   if(!ctx.owner) return controls;
   if(p.state==='review') {
     add('Reject',()=>{
@@ -142,7 +142,7 @@ export function detail(ctx,p,siblings) {
   const missed=p.state==='scheduled' && at<=ctx.now;
   const ready=()=>checked;
   const info=el('div',{class:'cc-side'},el('section',{class:'cc-panel'},
-    el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'cc-tag'},deliveryLabel(p,ctx.now) || (missed?'Missed':p.state==='review'?'Needs review':p.state))),
+    el('div',{class:'cc-between'},el('h2',{},identity(ctx,p)),el('span',{class:'state'+(missed?' late':'')},deliveryLabel(p,ctx.now) || (missed?'Missed':p.state==='review'?'Needs review':p.state))),
     el('p',{},when?[dateLabel(at,zone,true),zoneLabel(zone),when.offset].join(' · '):'No time yet'),
     p.caption && el('p',{class:'cc-caption'},p.caption),
     Object.keys(p.options).length>0 && el('div',{class:'cc-options'},Object.entries(p.options).map(([key,value])=>{

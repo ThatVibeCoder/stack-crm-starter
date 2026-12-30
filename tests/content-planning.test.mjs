@@ -158,7 +158,7 @@ test('review actions fit a laptop and the post has the same Needs review label',
   const controls = page.locator('.cc-review .cc-controls');
   const bottom = await controls.evaluate(node => node.getBoundingClientRect().bottom);
   await click(page, 'Review post');
-  const state = await page.locator('.cc-between .cc-tag').innerText();
+  const state = await page.locator('.cc-between .state').innerText();
   assert.deepEqual({ visible: bottom <= desktop.viewport.height, state }, { visible: true, state: 'Needs review' });
 });
 

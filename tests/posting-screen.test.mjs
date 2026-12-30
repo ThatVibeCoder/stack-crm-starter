@@ -39,7 +39,7 @@ for (const options of [{viewport:{width:1440,height:900}},PHONE]) {
     await dialog.getByRole('checkbox').check();
     await shot('approve');
     await dialog.locator('[type=submit]').click();
-    await page.locator('.cc-tag',{hasText:'Booked'}).waitFor();
+    await page.locator('.state',{hasText:'Booked'}).waitFor();
     await page.reload();
     await click('Check status');
     await page.getByText('Status checked.').waitFor();
