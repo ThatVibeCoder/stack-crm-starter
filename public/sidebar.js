@@ -34,6 +34,7 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   // Use the signed-in person without writing an email address in the browser's preferences.
   const digest = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(me.email));
   const person = digest && btoa(String.fromCharCode(...new Uint8Array(digest)));
+  me.key = person; // other screens remember a person's choices the same way
   const key = (part) => person && `menu:${person}:${part}`;
   const copy = COPIES[me.copy];
   // In the strip opened by hovering, a place's links open only when it's clicked, so no icon moves from under the mouse.

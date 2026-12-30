@@ -412,3 +412,35 @@ test('the ten CRM screens fit phones and use the space next to the menu on wide 
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });
+
+test('Leads and Clients can be a table, sorted by any column, and each person keeps their own choice', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  for (const [name, value] of [['Zed Table', 90], ['Abe Table', 700], ['Blank Table', 0]]) await api(page, 'POST', '/leads', { name, value });
+  await page.reload();
+  await page.locator('.board').waitFor();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.locator('.sheet').waitFor();
+  const people = async () => (await page.locator('.sheet tbody th').allTextContents()).filter((name) => name.endsWith('Table'));
+  const sort = (name) => page.locator('.sheet thead').getByRole('button', { name, exact: true }).click();
+  await sort('Value');
+  assert.deepEqual(await people(), ['Zed Table', 'Abe Table', 'Blank Table'], 'numbers, not words, with empty ones last');
+  await sort('Value');
+  assert.deepEqual(await people(), ['Abe Table', 'Zed Table', 'Blank Table']);
+  assert.equal(await page.locator('[aria-sort=descending]').textContent(), 'Value');
+  // Anywhere in a row opens it, and a save keeps the table.
+  await page.locator('.sheet tr', { hasText: 'Zed Table' }).locator('td').nth(2).click();
+  assert.equal(await page.locator('#field-name').inputValue(), 'Zed Table');
+  await page.locator('#field-name').fill('Zoe Table');
+  await page.locator('dialog button[type=submit]').click();
+  await page.locator('.sheet').getByRole('button', { name: 'Zoe Table' }).waitFor();
+  await page.reload();
+  await page.locator('.sheet').waitFor();
+  await page.goto(`${base}/#clients`);
+  await page.locator('.clients .row').first().waitFor(); // one page's choice leaves the other alone
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByLabel('Search clients').fill('ada');
+  assert.deepEqual(await page.locator('.sheet tbody th').allTextContents(), ['Ada Lark']);
+  await page.locator('.sheet tbody td').first().click();
+  await page.locator('.client h1').waitFor();
+  assert.deepEqual(page.errors, []);
+});

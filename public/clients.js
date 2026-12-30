@@ -3,6 +3,7 @@ import { get, getFresh, post } from './server.js';
 import { openRecord } from './form.js';
 import { readCsv } from './read-csv.js';
 import { VIEWS, address, renewalOrder } from './views.js';
+import { sheet, viewOf, viewSwitch } from './sheet.js';
 
 let clients = [];
 let main, me, shortcut, list;
@@ -20,7 +21,7 @@ export async function clientsScreen(container, person, view) {
   const latest = await getFresh('/clients');
   if (main !== container || shortcut !== view) return; // they moved on while this was loading
   if (mine > newest) { newest = mine; clients = latest; }
-  list = el('div', { class: 'list' });
+  list = el('div', { class: 'people' });
   main.replaceChildren(
     top(),
     el('div', { class: 'filters' },
@@ -29,7 +30,7 @@ export async function clientsScreen(container, person, view) {
         [['', 'Every status'], ...Object.entries(VIEWS.clients).map(([key, { label }]) => [key, label])].map(([key, label]) => el('option', { value: key, selected: key === view }, label)))),
     list);
   draw();
-  const row = opened && [...list.children].find((node) => node.dataset.id === opened);
+  const row = opened && [...list.querySelectorAll('[data-id]')].find((node) => node.dataset.id === opened);
   if (row) { row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true }); }
   opened = '';
 }
@@ -41,7 +42,7 @@ function top() {
   const total = inView().length;
   const isOwner = me.role === 'owner';
   return heading(view ? view.title ?? view.label : 'Clients', `${view?.about ? `${view.about}. ` : ''}${total} ${total === 1 ? 'client' : 'clients'}`,
-    isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
+    viewSwitch(me, 'clients', [['list', 'List', 'rows'], ['table', 'Table', 'table']], redraw), isOwner && button('Import', importDialog), isOwner && button('Export', exportDialog),
     button('Add client', add, 'main'));
 }
 
@@ -70,19 +71,30 @@ function draw() {
   if (shortcut === 'renewing') people.sort(renewalOrder);
   const found = people.filter((client) => plain([client.name, client.business, client.email, client.phone, client.service].join(' ')).includes(words));
   if (!found.length) {
-    list.replaceChildren(el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.'));
+    list.replaceChildren(el('div', { class: 'list' }, el('p', { class: 'empty' }, people.length ? 'No client matches that.' : clients.length ? 'Nobody here right now.' : 'No clients yet. Add the first one.')));
     return;
   }
+  if (viewOf(me, 'clients', 'list') === 'table') { list.replaceChildren(table(found)); return; }
   const labels = el('div', { class: 'columns', 'aria-hidden': 'true' },
     el('span', {}, 'Client'), el('span', { class: 'contact' }, 'Contact'), el('span', {}, 'Service'),
     el('span', { class: 'since' }, 'Started'), el('span', {}, 'Renewal'), el('span', {}, 'Status'));
-  list.replaceChildren(labels, ...found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
+  list.replaceChildren(el('div', { class: 'list' }, labels, found.map((client) => el('a', { class: 'row', 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } },
     el('span', { class: 'who' }, el('strong', {}, client.name), client.business && el('span', {}, client.business)),
     el('span', { class: 'contact' }, client.email, client.phone && el('span', {}, client.phone)),
     el('span', { class: 'service' }, client.service),
     el('span', { class: 'since' }, day(client.start_date)),
     el('span', { class: 'renews' }, client.renewal_date && `${client.renewal_date < today() ? 'Was due' : 'Renews'} ${day(client.renewal_date)}`),
-    el('span', { class: `status ${client.status.toLowerCase()}` }, client.status))));
+    el('span', { class: `status ${client.status.toLowerCase()}` }, client.status)))));
+}
+
+function table(found) {
+  const go = (client) => el('a', { 'data-id': client.id, href: address('client', client.id), onclick: () => { opened = client.id; } }, client.name);
+  const words = (key, label) => ({ key, label, value: (client) => client[key] });
+  const date = (key, label) => ({ ...words(key, label), show: (client) => day(client[key]) });
+  return sheet('clients', [words('name', 'Name'), words('business', 'Business'),
+    { ...words('status', 'Status'), show: (client) => el('span', { class: `status ${client.status.toLowerCase()}` }, client.status) },
+    words('service', 'Service'), words('email', 'Email'), words('phone', 'Phone'), date('start_date', 'Started'), date('renewal_date', 'Renewal'),
+    words('next_step', 'Next step'), date('next_step_date', 'By')], found, go, redraw);
 }
 
 // ---- import ----
