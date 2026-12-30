@@ -239,6 +239,8 @@ test('closed, the icons open over the page for the mouse and close again, and a 
   await page.keyboard.press('[');
   await wide(page, STRIP);
   await page.mouse.move(700, 500);
+  // The page slides a moment longer than the menu. Measure it once it has stopped.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((one) => one.finished)));
   const at = (what) => page.locator(what).first().boundingBox();
   // Every icon in the strip, up and down as well as across: a move here means the click lands on the wrong place.
   const icons = () => page.locator('nav .group > :is(a, button) > .icon').evaluateAll((all) => all.map((one) => { const box = one.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.y)]; }));
