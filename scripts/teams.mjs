@@ -17,8 +17,12 @@ const ONLINE = `${ROOT}.teams-online`; // the email of the owner who chose to pu
 // Keep the words outside public/ and the database. Only the local server imports this file.
 const FILE_LIMIT = 128 * 1024;
 const LIBRARY_LIMIT = 4 * 1024 * 1024;
-const sensitive = (value) => /(?:password|passwd|passphrase|api[ _-]?key|private[ _-]?key|access[ _-]?key|client[ _-]?secret|(?:auth|access|refresh)[ _-]?token|(?:key|pwd|secret|token|authorization|credential)["'\x60* ]*[:=]|bearer\s+\S+|:\/\/[^/\s]+:[^/\s]+@)/i.test(value)
-  || /(?:\b(?:sk[-_]|pk_live_|rk_live_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ|glpat-|npm_|whsec_)[\w.-]{6,}|[A-Za-z0-9_+-]{40,})/.test(value);
+// A setup note can mention a password without containing one. Keep such notes
+// out of Files, but let the directory keep its usual summary and workflow.
+const mentionsCredentials = (text) => /password|passwd|passphrase|(?:api|private|access)[ _-]?key|client[ _-]?secret|(?:auth|access|refresh)[ _-]?token|\b(?:key|pwd|secret|token|credential)\s+is\s/i.test(text);
+const looksLikeSecret = (text) => /(?:key|password|passwd|passphrase|pwd|\bpass|secret|token|authorization|credential)["'\x60* \t]*[:=]|bearer\s+\S+|:\/\/[^/\s]+:[^/\s]+@|BEGIN [A-Z ]*PRIVATE KEY/i.test(text)
+  || /(?:\b(?:sk[-_]|pk_live_|rk_live_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA|AIza|eyJ|glpat-|npm_|whsec_)[\w.-]{6,}|[A-Za-z0-9_+]{40,}|\b[a-fA-F0-9]{32,}\b)/.test(text);
+const sensitive = (value) => mentionsCredentials(value) || looksLikeSecret(value);
 
 // Replace atomically, including when the last readable file went away.
 function writeLibrary(path, library) {
@@ -107,34 +111,50 @@ export function about(text, clean = wordsOnly) {
 function reader(root, say, clean = wordsOnly, checkSecrets = true) {
   const top = realpathSync(root);
   const named = (path) => relative(root, path).replaceAll('\\', '/');
-  const skip = (path, why) => say(`Not shown: ${named(path).split('/').some(sensitive) ? 'a private file' : named(path)}. ${why}`);
+  const warned = new Set();
+  const skip = (path, why) => {
+    const note = `Not shown: ${named(path).split('/').some(sensitive) ? 'a private file' : named(path)}. ${why}`;
+    if (!warned.has(note)) say(note);
+    warned.add(note);
+  };
   const within = (folder, path) => { const way = relative(folder, path); return !way || (way.split(sep)[0] !== '..' && !isAbsolute(way)); };
   const WHY = { EISDIR: "It's a folder, not a file.", EACCES: "This computer doesn't allow reading it.", EPERM: "This computer doesn't allow reading it.", ENOENT: "It's a link to something that isn't there.", ELOOP: "It's a link that goes in a circle." };
   const attempt = (path, run) => { try { return run(); } catch (error) { skip(path, WHY[error.code] ?? `It couldn't be read (${error.code ?? 'unknown reason'}).`); return null; } };
+  const excluded = (name) => /^[._]/.test(name) || name === 'node_modules' || sensitive(name);
   const real = (path) => attempt(path, () => {
     const found = realpathSync(path);
-    if (within(top, found)) return found;
-    skip(path, "It's a link to somewhere outside the folder you chose.");
-    return null;
+    if (!within(top, found)) {
+      skip(path, "It's a link to somewhere outside the folder you chose.");
+      return null;
+    }
+    // A harmless-looking alias must not uncover a hidden folder or a skipped file.
+    if (relative(top, found).split(sep).some(excluded)) {
+      skip(path, 'The file or folder is hidden or may be private.');
+      return null;
+    }
+    return found;
   });
   const has = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
   const text = (path, save) => {
     const file = real(path);
     if (!file) return null;
+    if (/\.md$/i.test(path) && !/\.md$/i.test(file)) { skip(path, 'The link does not point to a Markdown file.'); return null; }
     return attempt(path, () => {
       if (!statSync(file).isFile()) { skip(path, 'Only regular files can be read.'); return null; }
       const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
       try {
         const info = fstatSync(fd);
-        if (!info.isFile() || info.nlink !== 1 || info.size > FILE_LIMIT) {
-          skip(path, 'Use a regular file up to 128 KB with no hard links.');
+        const limit = save ? FILE_LIMIT : 1024 * 1024; // The directory can still use a long guide or job list.
+        if (!info.isFile() || info.nlink !== 1 || info.size > limit) {
+          skip(path, 'Use a regular file up to ' + limit / 1024 + ' KB with no hard links.');
           return null;
         }
         const buffer = Buffer.alloc(info.size + 1);
         const size = readSync(fd, buffer);
         if (size !== info.size) { skip(path, 'It changed while being read.'); return null; }
         const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size));
-        if (value.includes('\0') || (checkSecrets && (sensitive(value) || named(path).split('/').some(sensitive)))) {
+        const privateText = save ? sensitive(value) : looksLikeSecret(value);
+        if (value.includes('\0') || (checkSecrets && (privateText || named(path).split('/').some(sensitive)))) {
           skip(path, 'It may contain a key, password or binary data.');
           return null;
         }
@@ -165,7 +185,7 @@ function reader(root, say, clean = wordsOnly, checkSecrets = true) {
     return files;
   };
   const folders = (path) => (real(path) && attempt(path, () => readdirSync(path, { withFileTypes: true })) || []).filter((one) => {
-    if (/^[._]/.test(one.name) || one.name === 'node_modules' || sensitive(one.name)) return false;
+    if (excluded(one.name)) return false;
     if (!one.isSymbolicLink()) return one.isDirectory();
     const link = join(path, one.name);
     const to = real(link);
@@ -283,7 +303,8 @@ function workflowsIn(path, from) {
 }
 
 export function readTeams(folder, say = console.log, clean = vaultWords(folder), library) {
-  const from = reader(folder, say, clean);
+  // Apply the conservative check to each field before it could enter the shareable list.
+  const from = reader(folder, say, (value) => sensitive(value) ? '' : clean(value));
   const memberPaths = new WeakMap();
   const membersOf = (path) => from.folders(path).filter((name) => name !== 'skills').flatMap((name) => {
     const one = join(path, name);
@@ -308,7 +329,7 @@ export function readTeams(folder, say = console.log, clean = vaultWords(folder),
         if (!front && !skills.length && !members.length && !flow.flow) { from.skip(path, 'It has no SKILL.md, team.md, README.md, members or skills.'); return []; }
         const template = front?.file === 'team.md';
         const command = front?.file === 'SKILL.md' ? `/${front.name || team}` : template && front.command;
-        const result = { name: titled(team, front), command: /^\/[a-zA-Z0-9_-]+$/.test(command) ? command : '',
+        const result = { name: titled(team, front), command: !sensitive(command) && /^\/[a-zA-Z0-9_-]+$/.test(command) ? command : '',
           about: (template && front.purpose) || front?.description || '', skills, members, ...(from.has(join(path, 'flow.json')) ? flow : workflowsIn(path, from)) };
         if (library) {
           const files = [result, ...members].map((one) => from.attempt(path, () => from.filesIn(memberPaths.get(one) ?? path, one.skills)) ?? []);

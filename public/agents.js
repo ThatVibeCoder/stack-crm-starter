@@ -45,16 +45,17 @@ function withAddresses(teams) {
 
 export async function agentsScreen(main, me, view) {
   let answer = await fetch('/agent-teams.json').catch(() => null);
-  if (answer?.status === 404) answer = await fetch('/agent-teams-example.json').catch(() => null);
+  const examples = answer?.status === 404;
+  if (examples) answer = await fetch('/agent-teams-example.json').catch(() => null);
   if (!answer?.ok) throw new Error("Your agent teams couldn't be loaded. Check your internet and try again.");
   const data = await answer.json();
   // Each navigation gets its own screen. An old response must not consume a newer return trip.
   if (!main.isConnected) return;
-  if (view === '_automations') { automationPage(main, data); return; }
+  if (view === '_automations') { automationPage(main, data, examples); return; }
   const { teams, departments } = directory(data.departments);
   if (view) {
     if (returning?.id !== view) returning = null;
-    teamPage(main, teams, teams.findIndex((team) => team.id === view));
+    teamPage(main, teams, teams.findIndex((team) => team.id === view), me, data);
     return;
   }
   const last = returning;
@@ -97,11 +98,11 @@ function sections(jobs) {
 const total = (name, label, value) => el('div', {},
   el('dt', {}, icon(name), label), el('dd', {}, value));
 
-function automationPage(main, { example, automations = [], automationError }) {
+function automationPage(main, { automations = [], automationError }, example) {
   const help = 'Ask your AI to add automations/index.json in the CRM folder, then run npm run teams in the CRM folder. See docs/your-company-folder.md.';
   const examples = example && el('details', { class: 'team-help' },
     el('summary', {}, 'These automations are examples. ', el('span', {}, 'How to show your own')), el('p', {}, help));
-  main.replaceChildren(el('header', {}, heading('Automations', 'Scheduled and event-driven jobs. This directory does not run or monitor them.', sections(true)), examples));
+  main.replaceChildren(el('header', {}, heading('Automations', 'See when jobs run and where to check them. This list can’t run jobs or track results.', sections(true)), examples));
   if (automationError) {
     main.append(empty('Couldn’t read the automation list', 'Check automations/index.json against docs/your-company-folder.md, then run npm run teams again.'));
     return;
@@ -126,7 +127,7 @@ function automationPage(main, { example, automations = [], automationError }) {
 function overviewHeader(example, size) {
   const help = example && el('details', { class: 'team-help' },
     el('summary', {}, 'These teams are examples. ', el('span', {}, 'How to show your own')), el('p', {}, setup));
-  return el('header', {}, heading('Agent teams', size > 0 && 'Edit teams in your company vault’s departments folder. Run “npm run teams” here to refresh.', sections(false)), help);
+  return el('header', {}, heading('Agent teams', size > 0 && !example && 'Edit teams in your departments folder. Run “npm run teams” to refresh.', sections(false)), help);
 }
 
 function totals(teams, departments) {
@@ -184,10 +185,10 @@ function card(team, picked) {
   return colored(el('article', { class: 'agent-team' }, link, summon(team.command), members), team.color);
 }
 
-function teamPage(main, teams, index) {
+function teamPage(main, teams, index, me, data) {
   const team = teams[index];
   const back = el('a', { class: 'back', href: '#agents' }, 'Agent teams');
-  if (!team) { main.replaceChildren(back, heading("This team isn't here", 'It may have been renamed or taken out.')); return; }
+  if (!team) { main.replaceChildren(back, empty("This team isn't here", 'It may have been renamed or taken out.')); return; }
   const workflows = team.workflows || [];
   const picture = el('div', { class: 'team-picture' });
   const draw = (index) => picture.replaceChildren(flowPicture(team.flow ?? workflows[index] ?? fromFolders(team), team.name));
@@ -204,12 +205,18 @@ function teamPage(main, teams, index) {
   };
   const pager = teams.length > 1 && el('div', { class: 'team-pager' }, jump(-1, 'Previous team', '←'),
     'Team ' + (index + 1) + ' of ' + teams.length, jump(1, 'Next team', '→'));
-  const [bar, ...pages] = tabs([['How it works', picture], ['Members and skills', members]]);
+  const files = el('div', { class: 'team-files' });
+  const [bar, ...pages] = tabs([
+    ['How it works', picture], ['Members and skills', members],
+    ['Files', files, () => showFiles(files, me, data, team, index)],
+  ]);
   if (picker) bar.append(picker);
   main.replaceChildren(el('header', { class: 'team-intro' },
     el('div', { class: 'team-path' }, back, el('span', { class: 'crumb' }, '› ' + team.name), pager),
-    el('div', { class: 'team-title' }, el('h1', { title: team.name }, team.name), summon(team.command), department(team)),
-    el('div', { class: 'team-caption' }, counts(team), workflows.length === 1 && " · " + workflows[0].name, !team.flow && !workflows.length && " · Drawn from this team's folders"),
+    el('div', { class: 'team-title' },
+      el('div', {}, el('div', { class: 'team-name' }, el('h1', { title: team.name }, team.name), department(team)),
+        el('div', { class: 'team-caption' }, counts(team), workflows.length === 1 && ' · ' + workflows[0].name, !team.flow && !workflows.length && " · Drawn from this team's folders")),
+      summon(team.command)),
     bar), ...pages);
 }
 
@@ -220,6 +227,7 @@ function tabs(pages) {
     pages[i][1].hidden = i !== picked;
     const picker = bar.querySelector('select');
     if (picker) picker.hidden = picked !== 0;
+    if (i === picked && !pages[i][1].hasChildNodes()) pages[i][2]?.();
     if (focus && i === picked) one.focus();
   });
   const buttons = pages.map(([label, page], i) => {
@@ -260,4 +268,175 @@ function fromFolders(team) {
       ...under.flatMap((one, i) => one.skills.map((skill, j) => ({ id: `skill-${i}-${j}`, phase: `member-${i}`, label: skill.name, sub: skill.about, detail: skill.about })))],
     edges: under.map((_, i) => ({ from: 'start', to: `member-${i}` })),
   };
+}
+
+// The published app has no file reader. Load private text only on demand.
+async function showFiles(panel, me, data, team, index) {
+  if (me.copy !== 'local') {
+    panel.append(empty('Files stay on the owner’s computer', 'Open the local copy there to read this team’s files.'));
+    return;
+  }
+  if (!data.example && me.role !== 'owner') {
+    panel.append(empty('Only the owner can read these files', 'Use Members and skills to see what each person does.'));
+    return;
+  }
+  panel.append(el('p', { class: 'quiet', role: 'status' }, 'Opening files…'));
+  try {
+    const load = async (url) => {
+      const answer = await fetch(url, { cache: 'no-store' });
+      if (!answer.ok) throw new Error();
+      return answer.json();
+    };
+    const library = data.example ? data.exampleFiles ?? (await load('/agent-teams-example.json')).exampleFiles : await load('/api/agent-files');
+    const people = [team, ...team.members];
+    const entry = library[index];
+    if (JSON.stringify(entry.names) !== JSON.stringify(people.map((one) => one.name))) throw new Error();
+    fileLibrary(panel, people, entry.files, data.example);
+  } catch {
+    panel.replaceChildren(empty('Couldn’t open these files', 'Run “npm run teams” in the CRM folder, then reload the page.'));
+  }
+}
+
+const fileLabel = (file) => (file.skill ? file.skill + '/' : '') + file.path.split('/').at(-1);
+function updated(file) {
+  if (!Number.isFinite(file.updated)) return 'Example file';
+  const minutes = Math.max(0, Math.floor((Date.now() - file.updated) / 60000));
+  const ago = minutes < 60 ? many(minutes, 'minute') : minutes < 1440 ? many(Math.floor(minutes / 60), 'hour') : many(Math.floor(minutes / 1440), 'day');
+  return el('time', { dateTime: new Date(file.updated).toISOString(), title: new Date(file.updated).toLocaleString() },
+    minutes ? 'Updated ' + ago + ' ago' : 'Updated just now');
+}
+
+function fileLibrary(panel, people, files, example) {
+  const team = people[0];
+  const picker = el('div', { class: 'file-picker', role: 'group', 'aria-label': 'Files for' },
+    people.map((one, i) => el('button', { type: 'button', onclick: () => choose(i) }, i ? one.name : 'Whole team')));
+  const identity = el('div', { class: 'file-identity' });
+  const content = el('div', { class: 'file-content' });
+  const head = el('div', { class: 'file-head' }, picker, identity);
+  colored(panel, team.color);
+  panel.replaceChildren(head, content);
+
+  function choose(person, selected) {
+    const one = people[person];
+    Array.from(picker.children).forEach((button, i) => button.setAttribute('aria-pressed', String(i === person)));
+    const active = picker.children[person];
+    if (active.offsetLeft < picker.scrollLeft || active.offsetLeft + active.offsetWidth > picker.scrollLeft + picker.clientWidth) {
+      picker.scrollLeft = active.offsetLeft - 4;
+    }
+    identity.replaceChildren(person ? avatar(one) : el('span', { class: 'team-symbol' }, icon(teamIcon(team.name))),
+      el('div', {}, el('h2', {}, one.name), el('p', {}, one.about || 'No description yet.')));
+    const own = files[person];
+    const skills = files.flatMap((group, i) => person && person !== i ? [] : group.filter((file) => file.skill).map((file) => ({ file, i })));
+    const current = selected ?? own[0];
+    const row = el('div', { class: 'file-cards', role: 'group', 'aria-label': 'Markdown files' });
+    const viewer = el('section', { class: 'file-viewer' });
+    const info = el('div', { class: 'file-facts' });
+    const buttons = [];
+    const option = (file, i, ...label) => {
+      const button = el('button', { type: 'button', title: file.path, onclick: () => {
+        if (i === person) display(file);
+        else choose(i, file);
+        if (file.skill && !row.contains(button)) {
+          const target = content.querySelector('.file-viewer');
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest' });
+        }
+      } }, ...label);
+      buttons.push([file, button]);
+      return button;
+    };
+    row.append(...own.map((file) => option(file, person,
+      el('span', { class: 'md-mark', 'aria-hidden': 'true' }, icon('form'), 'MD'),
+      el('span', {}, el('code', {}, fileLabel(file)), el('small', {}, updated(file))))));
+    const actions = el('section', { class: 'file-skills' }, el('h2', {}, icon('sparkle'), 'Skills'),
+      skills.length ? el('div', {}, skills.map(({ file, i }) => option(file, i, el('code', {}, file.skill)))) :
+        el('p', { class: 'quiet' }, 'No skill files to show.'));
+    const details = el('div', { class: 'file-details' }, actions, info);
+    function display(file) {
+      for (const [item, button] of buttons) button.setAttribute('aria-pressed', String(item === file));
+      const active = row.children[own.indexOf(file)];
+      if (active) row.scrollLeft = active.offsetLeft - 2;
+      viewer.tabIndex = -1;
+      viewer.replaceChildren(el('div', { class: 'file-title' },
+        el('h2', {}, el('code', {}, fileLabel(file))), copyFile(file.text)),
+      el('div', { class: 'file-panes' },
+        el('pre', { class: 'file-source', tabIndex: 0, 'aria-label': 'Raw Markdown' }, file.text),
+        preview(file.text)));
+      info.replaceChildren(el('h2', {}, icon('form'), example ? 'Example path' : 'In your company folder'),
+        el('code', {}, file.path), el('p', {}, updated(file), ' · ', many(file.text.trim().split(/\s+/).filter(Boolean).length, 'word')));
+    }
+    if (current) {
+      content.replaceChildren(row, viewer, details);
+      display(current);
+    } else {
+      content.replaceChildren(empty('No files to show', 'Add Markdown files in this folder, then run “npm run teams”. The command lists anything it skips.'));
+      if (skills.length) content.append(actions);
+    }
+  }
+  choose(0);
+}
+
+function copyFile(text) {
+  const label = el('span', { 'aria-live': 'polite' }, 'Copy');
+  let timer;
+  return el('button', { class: 'main', type: 'button', onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      label.textContent = 'Copied';
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = 'Copy'; }, 1800);
+    } catch { toast('Select the raw text and copy it with your keyboard.', true); }
+  } }, label);
+}
+
+// A small Markdown subset. File text is always a text node. No images or HTML.
+function inline(text) {
+  const nodes = [];
+  let start = 0;
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\[\]\n]+)\]\(([^\s()]+)\)/g)) {
+    const [all, code, bold, label, url] = match;
+    nodes.push(text.slice(start, match.index));
+    if (code) nodes.push(el('code', {}, code));
+    else if (bold) nodes.push(el('strong', {}, bold));
+    else if (/^https?:\/\//i.test(url) && URL.canParse(url)) nodes.push(el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, label));
+    else nodes.push(label);
+    start = match.index + all.length;
+  }
+  nodes.push(text.slice(start));
+  return nodes;
+}
+
+function preview(text) {
+  const page = el('article', { class: 'file-preview', tabIndex: 0, 'aria-label': 'Preview' });
+  const lines = text.split(/\r?\n/);
+  let list, paragraph;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const fence = /^(`{3,}|~{3,})/.exec(line)?.[1];
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    const item = /^(?:[-+*]|(\d+)[.)])\s+(.+)$/.exec(line);
+    if (!item) list = null;
+    if (!line || item || heading || fence || line.startsWith('>') || line === '---') paragraph = null;
+    if (!line) continue;
+    if (fence || (i === 0 && line === '---' && lines.includes('---', 1))) {
+      const code = [];
+      while (++i < lines.length && lines[i].trim() !== (fence || '---')) code.push(lines[i]);
+      page.append(el('pre', {}, code.join('\n')));
+    } else if (heading) page.append(el('h' + Math.min(6, heading[1].length + 1), {}, inline(heading[2])));
+    else if (item) {
+      const kind = item[1] ? 'ol' : 'ul';
+      if (list?.localName !== kind) {
+        list = el(kind, item[1] ? { start: Number(item[1]) } : {});
+        page.append(list);
+      }
+      list.append(el('li', {}, inline(item[2])));
+    } else if (line.startsWith('>')) page.append(el('blockquote', {}, inline(line.slice(1).trim())));
+    else if (line === '---') page.append(el('hr'));
+    else if (paragraph) paragraph.append(' ', ...inline(line));
+    else {
+      paragraph = el('p', {}, inline(line));
+      page.append(paragraph);
+    }
+  }
+  return page;
 }

@@ -9,7 +9,7 @@ const names = (page) => page.locator('.card strong, .list .row strong').allTextC
 // Closed, the menu is a strip of icons. Its width says which it is.
 const wide = (page, width) => page.waitForFunction((w) => document.getElementById('side').getBoundingClientRect().width === w, width);
 const width = (page) => page.locator('#side').evaluate((side) => side.getBoundingClientRect().width);
-const [STRIP, OPEN] = [64, 250];
+const [STRIP, OPEN] = [64, 252];
 const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName);
 
 test('shortcuts: late, soon and closed land in the right place', { skip }, async () => {
@@ -130,7 +130,7 @@ test('the menu closes to its icons, stays closed after a refresh, and opens agai
   assert.equal(await show.isVisible(), false, 'Settings has its own menu');
   await page.goto(`${base}/#clients`);
   await show.click();
-  await page.waitForFunction(() => { const box = document.getElementById('side').getBoundingClientRect(); return box.left === 0 && box.width === 250; });
+  await page.waitForFunction(() => { const box = document.getElementById('side').getBoundingClientRect(); return box.left === 12 && box.width === 252; });
   assert.equal(await focused(page), 'fold');
   await page.keyboard.press('[');
   await wide(page, STRIP);

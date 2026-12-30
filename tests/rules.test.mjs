@@ -191,3 +191,11 @@ test('the first database file is finished: changes go in a new one', () => {
   const hash = createHash('sha256').update(readFileSync(`${ROOT}migrations/0001_start.sql`, 'utf8').replaceAll('\r\n', '\n')).digest('hex');
   assert.equal(hash, 'bc2cb4bf324049223bdfa33415d1aab0240d1a361c41adf8974fb2073eb875e2', '0001_start.sql was edited. Put it back, and add a new numbered file instead.');
 });
+
+test('no screen paints itself white, which would glare in the dark look', () => {
+  // The post previews are left out: they copy how each platform looks.
+  const files = readdirSync(new URL('../public/', import.meta.url)).filter((name) => name.endsWith('.css') && name !== 'content-preview.css');
+  const white = files.flatMap((name) => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8').split('\n')
+    .flatMap((line, i) => (/background(-color)?:\s*(white|#fff(fff)?)\b/i.test(line) ? [`public/${name}:${i + 1} use var(--card) for a box or var(--page) for the page`] : [])));
+  assert.deepEqual(white, []);
+});

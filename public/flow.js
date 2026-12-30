@@ -1,12 +1,15 @@
-// Draws how a team works: a colored box for each phase, its steps inside, and arrows between them.
-// Drag to move it, zoom with the buttons, two fingers, or + and -, and press a step to read it.
+// Draws how a team works: a column for each phase, its steps as cards inside, and arrows between them.
+// Drag to move it, scroll to zoom, or use the buttons, two fingers, or + and -, and press a step to read it.
 import { el } from './ui.js';
 import { icon, icons } from './icons.js';
 
-const [WIDE, PAD, HEAD, STEP, SIDE, DOWN, EDGE] = [250, 14, 46, 68, 84, 104, 20];
+const [WIDE, PAD, HEAD, STEP, SIDE, DOWN, EDGE] = [264, 10, 42, 66, 76, 104, 20];
 const COLORS = ['blue', 'purple', 'amber', 'pink', 'teal', 'green', 'red', 'gray'];
 const ALSO = { sky: 'blue', violet: 'purple', rose: 'pink', lime: 'green', slate: 'gray' };
-export const colorOf = (color, i) => (/^#[0-9a-f]{6}$/i.test(color) ? color : `var(--${COLORS.includes(ALSO[color] ?? color) ? ALSO[color] ?? color : COLORS[i % COLORS.length]})`);
+export function colorOf(color, i) {
+  const name = ALSO[color] ?? color;
+  return `var(--${COLORS.includes(name) ? name : COLORS[i % COLORS.length]})`;
+}
 const between = (low, value, high) => Math.min(high, Math.max(low, value));
 const svg = (tag, props, ...children) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -17,7 +20,7 @@ const svg = (tag, props, ...children) => {
 
 // Where everything goes, for this many boxes side by side. In a tree, the first box sits alone on top of the others.
 function layOut({ phases, nodes, tree }, across) {
-  const gap = tree ? 10 : 28;
+  const gap = tree ? 8 : 26;
   const parts = new Map();
   const tops = [];
   let bottom = -DOWN;
@@ -33,14 +36,15 @@ function layOut({ phases, nodes, tree }, across) {
       const left = col * (WIDE + SIDE);
       const height = HEAD + (steps.length ? steps.length * (STEP + gap) - gap : 24) + PAD;
       const place = { row, col, phase: phase.id, boxLeft: left, boxRight: left + WIDE, middle: left + WIDE / 2 };
-      parts.set(phase.id, { ...place, index: -1, first: true, last: true, left, right: left + WIDE, top, bottom: top + height, y: top + HEAD / 2 });
+      parts.set(phase.id, { ...place, boxTop: top, index: -1, first: true, last: true, left, right: left + WIDE, top, bottom: top + height, y: top + HEAD / 2 });
       steps.forEach((step, index) => {
         const at = top + HEAD + index * (STEP + gap);
-        parts.set(step.id, { ...place, index, first: !index, last: index === steps.length - 1, left: left + PAD, right: left + WIDE - PAD, top: at, bottom: at + STEP, y: at + STEP / 2 });
+        parts.set(step.id, { ...place, boxTop: top, index, first: !index, last: index === steps.length - 1, left: left + PAD, right: left + WIDE - PAD, top: at, bottom: at + STEP, y: at + STEP / 2 });
       });
       return { ...phase, steps, left, top, height };
     });
     bottom = Math.max(...placed.map((box) => box.top + box.height));
+    if (!tree) for (const box of placed) { box.height = bottom - top; parts.get(box.id).bottom = bottom; }
     return placed;
   });
   const lane = (row) => (row < tops.length ? tops[row] : bottom + DOWN) - DOWN / 2; // the free space above a row, or under the last one
@@ -48,7 +52,7 @@ function layOut({ phases, nodes, tree }, across) {
 }
 
 // The corners an arrow goes through, and where its words sit. It goes around the boxes, never behind a step.
-function route(from, to, lane, tree, nth) {
+function route(from, to, lane, tree, nth, under) {
   if (tree) {
     const side = to.row > 1 ? [[-SIDE / 2, lane(1)], [-SIDE / 2, lane(to.row)]] : [];
     return { line: [[from.middle, from.bottom], [from.middle, lane(1)], ...side, [to.middle, lane(to.row)], [to.middle, to.top]] };
@@ -56,6 +60,15 @@ function route(from, to, lane, tree, nth) {
   const own = from.phase === to.phase;
   if (own ? to.index === from.index + 1 : from.col === to.col && to.row === from.row + 1 && from.last && to.first) {
     return { line: [[from.middle, from.bottom], [to.middle, to.top]], words: [from.middle + 10, (from.bottom + to.top) / 2], beside: true };
+  }
+  if (from.row === to.row && to.col === from.col + 1 && from.last && to.first) {
+    const y = from.boxTop + HEAD / 2; // one phase to the next: straight across, level with their names
+    return { line: [[from.boxRight + 6, y], [to.boxLeft - 5, y]], words: [(from.boxRight + to.boxLeft) / 2, y - 13], above: true };
+  }
+  if (from.row === to.row && from.col !== to.col && to.col !== from.col + 1) {
+    const y = lane(from.row + 1) - DOWN / 2 + 26 + under * 26; // under the columns, the longest way around lowest
+    const [out, into] = [from.middle + 26 + under * 12, to.middle - 26 - under * 12];
+    return { line: [[out, lane(from.row + 1) - DOWN / 2 + 4], [out, y], [into, y], [into, lane(from.row + 1) - DOWN / 2 + 5]], words: [(out + into) / 2, y] };
   }
   if (from.row === to.row && to.col === from.col + 1) return { curve: true, line: [[from.right, from.y], [to.left, to.y]], words: [(from.boxRight + to.boxLeft) / 2, (from.y + to.y) / 2] };
   const apart = (nth % 5) * 7 - 14; // so arrows that share a way around don't sit on top of each other
@@ -122,6 +135,11 @@ export function flowPicture(flow, name) {
     const zoom = between(0.2, view.zoom * times, 2);
     move(x - ((x - view.x) * zoom) / view.zoom, y - ((y - view.y) * zoom) / view.zoom, zoom);
   }
+  // How much of the top is behind the team's name and tabs. The picture can be dragged there, but never starts there.
+  const headOf = () => {
+    const intro = canvas.closest('.agents')?.querySelector('.team-intro');
+    return intro ? Math.max(0, intro.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top) : 0;
+  };
   // `all` shows the whole picture. Without it, a tall one starts at the top at a size you can read.
   function fit(all) {
     // Fit either above the controls or between them, whichever keeps the steps larger.
@@ -130,26 +148,28 @@ export function flowPicture(flow, name) {
     const mini = map.getBoundingClientRect();
     const left = tools.right - frame.left;
     const right = mini.width ? mini.left - frame.left : frame.width;
-    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top;
+    const head = headOf();
+    canvas.style.setProperty('--head', `${head}px`);
+    const above = Math.min(tools.top, mini.height ? mini.top : tools.top) - frame.top - head;
     const scale = (w, h) => Math.min(1.15, w / size.wide, h / size.high);
-    const betweenTools = scale(right - left, frame.height);
+    const betweenTools = scale(right - left, frame.height - head);
     const aboveTools = scale(frame.width, above);
     const whole = Math.max(aboveTools, betweenTools);
     const zoom = all ? whole : Math.max(0.95, whole);
     const inset = betweenTools > aboveTools;
     const middle = inset ? (left + right) / 2 : frame.width / 2;
-    const height = inset ? frame.height : above;
+    const height = inset ? frame.height - head : above;
     const x = Math.max(zoom > whole ? left : 0, middle - size.wide * zoom / 2);
-    move(x - size.left * zoom, Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
+    move(x - size.left * zoom, head + Math.max(0, (height - size.high * zoom) / 2) - size.top * zoom, zoom);
   }
   // Moves the picture just enough to see this step, and not behind the panel.
   function bring(id) {
     const part = parts.get(id);
     let [right, bottom] = [canvas.clientWidth - 16, canvas.clientHeight - 16];
     if (!panel.hidden) { if (panel.offsetWidth > canvas.clientWidth * 0.7) bottom = panel.offsetTop - 12; else right = panel.offsetLeft - 12; }
-    const nudge = (from, to, end) => (from < 16 ? 16 - from : Math.min(0, Math.max(end - to, 16 - from)));
+    const nudge = (from, to, end, start = 16) => (from < start ? start - from : Math.min(0, Math.max(end - to, start - from)));
     move(view.x + nudge(view.x + part.left * view.zoom, view.x + part.right * view.zoom, right),
-      view.y + nudge(view.y + part.top * view.zoom, view.y + Math.min(part.bottom, part.top + STEP) * view.zoom, bottom));
+      view.y + nudge(view.y + part.top * view.zoom, view.y + Math.min(part.bottom, part.top + STEP) * view.zoom, bottom, headOf() + 16));
   }
 
   function pick(id) {
@@ -190,7 +210,7 @@ export function flowPicture(flow, name) {
     const seen = { left: 0, top: 0, right: placed.right, bottom: placed.bottom };
     const see = (x, y, room = 0) => { seen.left = Math.min(seen.left, x - room); seen.right = Math.max(seen.right, x + room); seen.top = Math.min(seen.top, y); seen.bottom = Math.max(seen.bottom, y); };
     const boxes = placed.boxes.map((box, i) => {
-      const title = [el('strong', {}, box.label), el('span', {}, box.note ?? `${box.steps.length} step${box.steps.length === 1 ? '' : 's'}`)];
+      const title = [el('strong', {}, box.label), box.note && el('span', {}, box.note)].filter(Boolean);
       const node = el('section', { class: 'flow-box', 'aria-label': box.label },
         box.detail ? el('button', { type: 'button', class: 'flow-head', 'data-step': box.id, 'aria-pressed': 'false', onclick: () => pick(box.id) }, title) : el('div', { class: 'flow-head' }, title),
         box.steps.length ? box.steps.map((step) => stepButton(step, parts.get(step.id), box)) : el('p', { class: 'quiet' }, tree ? 'No skills listed' : 'No steps yet'));
@@ -199,22 +219,29 @@ export function flowPicture(flow, name) {
       return node;
     });
     const words = [];
-    const lines = edges.filter((edge) => parts.has(edge.from) && parts.has(edge.to)).map((edge, i) => {
-      const way = route(parts.get(edge.from), parts.get(edge.to), placed.lane, tree, i);
+    const shown = edges.filter((edge) => parts.has(edge.from) && parts.has(edge.to));
+    const far = (edge) => Math.abs(parts.get(edge.to).col - parts.get(edge.from).col);
+    const around = tree ? [] : shown.filter((edge) => {
+      const [from, to] = [parts.get(edge.from), parts.get(edge.to)];
+      return from.row === to.row && from.col !== to.col && to.col !== from.col + 1;
+    }).sort((a, b) => far(a) - far(b));
+    const under = (edge) => around.filter((one) => parts.get(one.from).row === parts.get(edge.from).row).indexOf(edge);
+    const lines = shown.map((edge, i) => {
+      const way = route(parts.get(edge.from), parts.get(edge.to), placed.lane, tree, i, under(edge));
       way.line.forEach(([x, y]) => see(x, y));
       if (edge.label && way.words) {
-        const label = el('span', { class: way.beside ? 'flow-label beside' : 'flow-label' }, edge.label);
+        const label = el('span', { class: way.beside ? 'flow-label beside' : way.above ? 'flow-label above' : 'flow-label' }, edge.label);
         Object.assign(label.style, { left: `${way.words[0]}px`, top: `${way.words[1]}px` });
         words.push(label);
         if (!way.beside) see(...way.words, 50);
       }
       return svg('path', { d: pathOf(way), class: edge.dashed ? 'flow-line dashed' : 'flow-line', 'marker-end': 'url(#flow-arrow)' });
     });
-    const arrow = svg('marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, svg('path', { d: 'M0 0L10 5L0 10z' }));
+    const arrow = svg('marker', { id: 'flow-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto' }, svg('path', { d: 'M2 1L8 5L2 9' }));
     size = { left: seen.left - EDGE, top: seen.top - EDGE, wide: seen.right - seen.left + EDGE * 2, high: seen.bottom - seen.top + EDGE * 2 };
     map.setAttribute('viewBox', [size.left, size.top, size.wide, size.high].join(' '));
-    map.replaceChildren(...placed.boxes.map((box, i) => svg('rect', {
-      x: box.left, y: box.top, width: WIDE, height: box.height, rx: 16, fill: colorOf(box.color, i),
+    map.replaceChildren(...placed.boxes.map((box) => svg('rect', {
+      x: box.left, y: box.top, width: WIDE, height: box.height, rx: 24, fill: 'var(--edge)',
     })), viewport);
     stage.replaceChildren(...boxes, svg('svg', { 'aria-hidden': 'true' }, svg('defs', {}, arrow), ...lines), ...words);
   }
@@ -264,19 +291,14 @@ export function flowPicture(flow, name) {
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('click', (event) => { if (dragged) { event.preventDefault(); event.stopPropagation(); } }, true);
-  // Scroll a large diagram within the workspace. Pinching a trackpad, or Ctrl or Cmd and the wheel, zooms.
+  // Scrolling zooms toward the mouse, and so does a pinch. Scrolling sideways, or with Shift, moves it.
   canvas.addEventListener('wheel', (event) => {
     if (panel.contains(event.target)) return;
-    if (!event.ctrlKey && !event.metaKey) {
-      if (size.high * view.zoom > canvas.clientHeight || size.wide * view.zoom > canvas.clientWidth) {
-        event.preventDefault();
-        move(view.x - event.deltaX, view.y - event.deltaY);
-      }
-      return;
-    }
     event.preventDefault();
+    const pinch = event.ctrlKey || event.metaKey;
+    if (!pinch && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) { move(view.x - (event.deltaX || event.deltaY), view.y); return; }
     const box = canvas.getBoundingClientRect();
-    zoomBy(Math.exp(-between(-50, event.deltaY, 50) / 200), event.clientX - box.left, event.clientY - box.top);
+    zoomBy(Math.exp(-between(-50, event.deltaY, 50) / (pinch ? 200 : 400)), event.clientX - box.left, event.clientY - box.top);
   }, { passive: false });
   canvas.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;

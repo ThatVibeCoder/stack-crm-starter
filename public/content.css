@@ -1,4 +1,4 @@
-#side .cc-disclosure { display:flex; gap:11px; align-items:center; background:transparent; border:0; color:var(--side-ink); font-weight:500; padding:0 10px; overflow:hidden; }
+#side .cc-disclosure { display:flex; gap:12px; align-items:center; min-height:42px; background:transparent; border:0; border-radius:14px; color:var(--side-ink); font-weight:500; padding:0 13px; overflow:hidden; }
 #side .cc-disclosure:hover { color:var(--ink); background:var(--side-box); }
 #side .cc-disclosure.here { color:var(--ink); }
 @media (width > 760px) { .no-menu:not(.peek) #side .cc-disclosure.here { background:var(--side-here); } }
