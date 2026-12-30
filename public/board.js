@@ -114,7 +114,7 @@ function due(lead) {
   const date = lead.next_step_date;
   const away = daysTo(date);
   const [look, words] = !inPlay(lead) ? ['', monthDay(date)]
-    : away < 0 ? ['late', away === -1 ? '1 day late' : away < -60 ? 'Late' : `${-away} days late`]
+    : away < 0 ? ['late', `Late · ${monthDay(date)}`]
       : away === 0 ? ['now', 'Today'] : away === 1 ? ['', 'Tomorrow'] : ['', monthDay(date)];
   return el('span', { class: `due ${look}`, title: `${look === 'late' ? 'Was due' : 'By'} ${day(date)}` }, icon('calendar'), words);
 }

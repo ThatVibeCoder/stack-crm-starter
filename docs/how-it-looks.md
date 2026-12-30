@@ -11,7 +11,7 @@ For whoever changes a screen. This is the look it has now and why. The owner's o
 - **The leads board:** a column is its stage's color at the top, fading into the page. The ring in its heading fills up toward won. On a card the name comes first, then the next step, then one line of facts that never move: money, source, and the date at the right. Late and today are the only dates with a color. A new lead starts as a name typed at the end of a column.
 - **This month** is one list in groups, with who needs help first. Each piece of a bar is one task: done, would be done by now at an even pace, or still to come. A group stays the same while the page is open, so a row doesn't jump as its tasks are ticked.
 - **People** on the team are a small round mark with their initials (`face` in `public/ui.js`), always with the name beside it.
-- **Status** is a small pill with a word in it, never color alone.
+- **Status and dates** are plain words in their color (Late, Today, Behind, Done), with no tinted box behind them. Always a word, never color alone.
 - **The menu** floats: a rounded bar off the edge of the window. Its icons are solid in the light look and outlines in the dark one, from the same drawings. Closed, it is a strip of icons that opens over the page. The icons and the page don't move when it does, so a place's links open under it only when it's clicked.
 - **Spacing** goes in steps of 4. Things in a column share a left edge.
 - **Every size:** the page fills a wide screen, and on a phone the page itself never scrolls sideways. Wide things, like the leads board, the Settings tabs and a table, scroll inside their own box.

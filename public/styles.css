@@ -4,7 +4,7 @@
   --page: #f5f5f6; --card: #fff; --soft: #f5f5f7; --press: #ebebee; --line: #ececef; --rim: #ececef; --edge: #c9cad0; --field: #fff;
   --ink: #1b1c1f; --quiet: #63656d; --dim: #85878f;
   --main: #1b66d8; --main-dark: #1653b4; --main-pale: #eff5fe; --button: #1f6bdf; --button-dark: #1857bb; --on-button: #fff;
-  --bad: #b3261e; --bad-pale: #fdf1f0; --warn: #8a5d18; --warn-pale: #fbf3e2; --good: #2c6440; --good-pale: #e7f4eb;
+  --bad: #b3261e; --bad-pale: #fdf1f0; --warn: #946200; --warn-pale: #fbf3e2; --good: #2c6440; --good-pale: #e7f4eb;
   --round: 16px; --top: 52px;
   /* The colors a stage can have. The server keeps the name, this is what it looks like. */
   --blue: #6b7fae; --teal: #3d7ea6; --green: #3f7d52; --amber: #a8752a; --red: #b0504a; --purple: #7d64ab; --pink: #b05c88; --gray: #8b93a1;
@@ -195,11 +195,10 @@ main { padding: 8px 28px 28px; }
 .source { display: flex; align-items: center; gap: 5px; min-width: 14px; color: var(--quiet); }
 .source span { overflow: hidden; text-overflow: ellipsis; }
 .due { display: flex; align-items: center; gap: 5px; flex: none; margin-left: auto; color: var(--quiet); font-variant-numeric: tabular-nums; }
-.due.late, .due.now { padding: 2px 7px 2px 6px; border-radius: 6px; font-weight: 550; }
-.due.late { background: var(--bad-pale); color: var(--bad); } .due.now { background: var(--warn-pale); color: var(--warn); }
+.due.late, .due.now { font-weight: 550; } .due.late { color: var(--bad); } .due.now { color: var(--warn); }
 .card.lost strong, .card.lost .amount { color: var(--quiet); font-weight: 500; }
 /* A narrow column keeps the source's icon and drops the word. It is still there for a screen reader. */
-@container (max-width: 270px) { .facts { gap: 8px; } .due:is(.late, .now) .icon { display: none; } .due:is(.late, .now) { padding-left: 7px; } .facts .source:not(:last-child) span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+@container (max-width: 270px) { .facts { gap: 8px; } .due:is(.late, .now) .icon { display: none; } .facts .source:not(:last-child) span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
 .landed { animation: landed .9s ease-out; }
 @keyframes landed { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 55%, transparent); border-color: var(--dot); } }
 .add-here { display: flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 6px; padding: 0 8px; border: 0; background: none; color: var(--quiet); font-size: 13px; text-align: left; }
@@ -378,7 +377,7 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .to-go { display: flex; flex-wrap: wrap; gap: 5px; }
 .their-month .to-go > span { padding: 2px 8px; border: 1px solid transparent; background: color-mix(in srgb, var(--press) 65%, transparent); border-radius: 6px; font-size: 13px; }
 .to-go b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.their-month .to-go .overdue { border-color: transparent; background: var(--bad-pale); color: var(--bad); } .to-go .overdue b { color: inherit; }
+.their-month .to-go .overdue { padding-inline: 0 4px; background: none; color: var(--bad); font-weight: 550; } .to-go .overdue b { color: inherit; }
 .to-go em { color: var(--quiet); font-size: 13px; font-style: normal; }
 .work { display: flex; align-items: center; gap: 12px; }
 .count { flex: none; min-width: 92px; font-size: 13px; font-variant-numeric: tabular-nums; } .count strong { color: var(--ink); }
@@ -392,10 +391,11 @@ dt { color: var(--quiet); } dd { margin: 0; min-width: 0; overflow-wrap: anywher
 .last { font-weight: 400; color: var(--warn); white-space: nowrap; }
 .track { position: relative; height: 6px; margin: 5px 0 4px; border-radius: 4px; background: var(--press); }
 .fill { height: 6px; border-radius: 4px; background: var(--main); }
-.state { justify-self: start; padding: 3px 9px; border-radius: 6px; background: var(--press); color: var(--quiet); font-size: 13px; font-weight: 550; white-space: nowrap; }
-.state.late { background: var(--bad-pale); color: var(--bad); } .state.good { background: var(--good-pale); color: var(--good); }
-.their-month:is(.on-pace, .part-month, .paused, .not-started, .not-set-up, .not-opened, .ended) .state { padding-inline: 0; background: none; font-weight: 400; }
-.their-month.under-pace .state { background: var(--warn-pale); color: var(--warn); }
+/* A status is a word in its color, never a word in a tinted box. */
+.state { justify-self: start; color: var(--quiet); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.state.late { color: var(--bad); } .state.good { color: var(--good); }
+.their-month:is(.on-pace, .part-month, .paused, .not-started, .not-set-up, .not-opened, .ended) .state { font-weight: 400; }
+.their-month.under-pace .state { color: var(--warn); }
 .face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: color-mix(in srgb, var(--dot) 20%, var(--card)); vertical-align: middle; }
 .face::before { content: attr(data-initials) / ""; color: color-mix(in srgb, var(--dot) 60%, var(--ink)); font-size: 10px; font-weight: 650; letter-spacing: .02em; }
 .who-looks i { display: none; } .who-looks .last { white-space: normal; }
