@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { ROOT, cleanEnv, portIsFree } from '../scripts/lib.mjs';
 import { startDatabase } from '../scripts/local-database.mjs';
 import { migrate } from '../scripts/migrate.mjs';
+import pagesOff from '../public/pages-off.js';
 
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 // Its own port each run, so several test files, and several copies of this project, can run at the same time.
@@ -113,6 +114,8 @@ export async function newWindow(options) {
   const late = new Promise((_, reject) => { timer = setTimeout(() => { stuck = true; reject(new Error(message)); }, 15_000); });
   const opening = (async () => {
     const context = await browser.newContext(options);
+    // Check the full template even after the owner has hidden pages in their copy.
+    if (pagesOff.length) await context.route('**/pages-off.js', route => route.fulfill({ contentType: 'text/javascript', body: 'export default [];' }));
     context.setDefaultTimeout(8000);
     return context.newPage();
   })();

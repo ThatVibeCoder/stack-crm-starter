@@ -13,6 +13,15 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+// A teammate as a small round mark with their initials. Each name always gets the same color. The name itself goes beside it.
+const TINTS = ['blue', 'teal', 'purple', 'pink', 'amber', 'green'];
+export function face(name) {
+  const words = name.trim().split(/\s+/);
+  const initials = [words[0], words.length > 1 ? words.at(-1) : ''].map((word) => [...word][0] ?? '').join('').toUpperCase();
+  const tint = TINTS[[...name].reduce((sum, letter) => sum + letter.codePointAt(0), 0) % TINTS.length];
+  return el('span', { class: `face ${tint}`, 'aria-hidden': 'true', 'data-initials': initials });
+}
+
 let toastTimer;
 export function toast(message, bad = false) {
   const box = document.getElementById('toast');
@@ -26,8 +35,11 @@ export function toast(message, bad = false) {
 }
 
 export const day = (value) => value && new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+// For a card or a row, where the full date would be too much: "Jan 5", with the year only when it isn't close by.
+export const daysTo = (date) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today()}T00:00:00Z`)) / 86_400_000);
+export const monthDay = (date) => new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...Math.abs(daysTo(date)) > 300 && { year: 'numeric' } });
 export const moment = (value) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-export const money = (value) => `$${Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+export const money = (value) => `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, trailingZeroDisplay: 'stripIfInteger' })}`;
 // For searching: "renee" finds "Ren\u00e9e".
 export const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const today = () => new Date().toLocaleDateString('en-CA');

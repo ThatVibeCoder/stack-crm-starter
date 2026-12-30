@@ -8,7 +8,10 @@ For whoever changes a screen. This is the look it has now and why. The owner's o
 - **Buttons:** one blue, fully rounded button for the main thing on a screen. The rest are white. Links in a card's header are gray until you point at them.
 - **Light and dark:** every color has a name at the top of `public/styles.css`, with a light and a dark value. Use the names, never a color code, and look at both. The button at the top right changes it, and `public/look.js` remembers.
 - **Icons** are all in `public/icons.js`. Solid ones are places in the menu, lines are for everything else. Draw a new one to match its neighbors.
-- **Status** is a small pill with a word in it, never color alone.
+- **The leads board:** a column is its stage's color at the top, fading into the page. The ring in its heading fills up toward won. On a card the name comes first, then the next step. The price, source and date share a line when they fit. The date stays on the right. Late and today are the only dates with a color. A new lead starts as a name typed at the end of a column.
+- **This month** is one list in groups, with who needs help first. Each piece of a bar shows one task. It is done, would be done by now at an even pace, or is still to come. While tasks are open, rows stay in place and the headings follow their status.
+- **People** on the team are a small round mark with their initials (`face` in `public/ui.js`), always with the name beside it.
+- **Status and dates** are plain words in their color (Late, Today, Behind, Done), with no tinted box behind them. Always a word, never color alone.
 - **The menu** floats: a rounded bar off the edge of the window. Its icons are solid in the light look and outlines in the dark one, from the same drawings. Closed, it is a strip of icons that opens over the page. The icons and the page don't move when it does, so a place's links open under it only when it's clicked.
 - **Spacing** goes in steps of 4. Things in a column share a left edge.
 - **Every size:** the page fills a wide screen, and on a phone the page itself never scrolls sideways. Wide things, like the leads board, the Settings tabs and a table, scroll inside their own box.

@@ -17,18 +17,25 @@ export function guardSettings(form) {
   }, true);
 
   const unguard = guardDraft(form.dirty);
+  return guardPage(() => {
+    if (form.dirty() && !mayDiscard()) return false;
+    unguard();
+    return true;
+  });
+}
+
+export function guardPage(mayLeave) {
   const entry = window.navigation?.currentEntry;
   const here = location.href;
   const state = history.state;
   return () => {
     if (location.href === here) return false; // back at the form after Cancel
-    if (form.dirty() && !mayDiscard()) {
+    if (!mayLeave()) {
       // hashchange arrives after Back or a link has already changed the address.
       if (entry && entry.index >= 0 && entry.index !== navigation.currentEntry.index) history.go(entry.index - navigation.currentEntry.index);
       else history.pushState(state, '', here);
       return false;
     }
-    unguard();
     return true;
   };
 }

@@ -295,6 +295,44 @@ test('on a phone: drag by the dots with a finger, and nothing runs off the side'
   assert.ok(save.y + save.height <= 844, 'Save is on screen without scrolling');
 });
 
+test('a name typed at the end of a column becomes a lead there, and survives a refresh and a failed save', { skip }, async () => {
+  const page = await open('owner', 'leads');
+  const name = page.getByRole('textbox', { name: 'Name of the new lead in Talking' });
+  await page.getByRole('button', { name: 'Add a lead to Talking' }).click();
+  await page.keyboard.type('Quick Quinn');
+  await page.evaluate(() => { dispatchEvent(new Event('focus')); }); // coming back to the window refreshes the page
+  await page.waitForLoadState('networkidle');
+  assert.equal(await name.inputValue(), 'Quick Quinn');
+  await page.route('**/api/leads', (route) => route.abort());
+  await page.keyboard.press('Enter');
+  await page.locator('#toast', { hasText: "Couldn't reach the app" }).waitFor();
+  assert.equal(await name.inputValue(), 'Quick Quinn', 'nothing typed is lost');
+  await page.unroute('**/api/leads');
+  await page.keyboard.press('Enter');
+  await cardIn(page, 'Talking', 'Quick Quinn').waitFor();
+  await page.waitForFunction(() => document.activeElement.matches('.new-card input') && document.activeElement.value === '' && !document.activeElement.readOnly);
+  await page.keyboard.type('Next Nell'); // the box is ready for the next one
+  await page.getByRole('button', { name: 'More details' }).click();
+  assert.deepEqual([await page.locator('#field-name').inputValue(), await page.locator('#field-stage_id').inputValue()], ['Next Nell', 'stage-talking']);
+  assert.equal(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
+  page.once('dialog', prompt => prompt.dismiss());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('dialog[open] #field-name').count(), 1);
+  page.once('dialog', prompt => prompt.accept());
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Add a lead to Talking' }).press('Enter');
+  await name.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Add a lead to Talking');
+  assert.equal(await page.getByRole('button', { name: /^Add a lead to (Won|Lost)$/ }).count(), 0);
+  await page.goto(`${base}/#leads/due`);
+  await page.getByRole('heading', { name: 'Due soon', level: 1 }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Add a lead to/ }).count(), 0, 'it could vanish from a shortcut as it is added');
+  await page.reload();
+  await page.goto(`${base}/#leads`);
+  await cardIn(page, 'Talking', 'Quick Quinn').waitFor();
+  assert.deepEqual(page.errors, []);
+});
+
 test('opening the app asks for the page once, and for no more data than it shows', { skip }, async () => {
   const page = await open('owner', 'leads');
   const asks = []; // everything but the app's own files, because each of these asks the database about the person

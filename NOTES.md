@@ -5,6 +5,12 @@ Yours. One dated line each, newest first. No clients in it.
 Why our copy is the way it is, so nobody undoes it by accident.
 
 ## Next
+- [x] Keep one lead, client or task after a lost reply. Protect unfinished names and keyboard focus.
+- [x] Keep task clicks safe and monthly headings and help accurate.
+- [x] Check card dates, prices, progress bars and contrast on small and large screens.
+- [x] Save one execution per run and check History, copies and access.
+- [x] Report starts and finishes from scheduled jobs and teams.
+- [x] Link Automations to Executions and check the table on phones and computers.
 - [x] Keep one claim per approved post and turn posting off on restore.
 - [x] Connect a service, send once and read back the result.
 - [x] Show the owner how to connect, approve and check.

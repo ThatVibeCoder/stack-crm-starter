@@ -1,7 +1,7 @@
 // The task list: anything that needs doing, by a person or an agent. What a client's plan owes each month is month.js, not this.
 import { button, catchUpAfterSave, closeDialog, day, el, handsOff, heading, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
 import { getFresh, patch, post } from './server.js';
-import { VIEWS, address } from './views.js';
+import { VIEWS, address, pageOn } from './views.js';
 
 // The order on the page: who is waiting on a person comes first.
 const ORDER = ['Needs a person', 'New', 'To do', 'Agent on it', 'On hold', 'Done'];
@@ -35,10 +35,12 @@ function draw({ items, my_id: me }) {
   const add = button('Add task', () => openTask({ person_id: only ? me : '' }, reload), 'main');
   const open = items.filter((task) => task.status !== 'Done' && (!only || only.has(task)));
   const done = only ? [] : items.filter((task) => task.status === 'Done');
+  const summary = ['Anything that needs doing, by a person or an agent.'];
+  if (pageOn('month')) summary.push(" What a client's plan owes each month is under ", el('a', { href: '#month' }, 'This month'), '.');
   main.replaceChildren(...[
-    heading(only?.label ?? 'Task list', only ? 'What you have to do. Your whole team can see it.' : ["Anything that needs doing, by a person or an agent. What a client's plan owes each month is under ", el('a', { href: '#month' }, 'This month'), '.'], !only && owner && button('New client setup', () => { location.hash = '#settings/setup'; }), add),
+    heading(only?.label ?? 'Task list', only ? 'What you have to do. Your whole team can see it.' : summary, !only && owner && button('New client setup', () => { location.hash = '#settings/setup'; }), add),
     only && el('p', {}, el('a', { href: address('todo', '') }, 'Show every task')),
-    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? ['No extra tasks. ', el('a', { href: '#month' }, 'Check your clients’ monthly work.')] : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
+    open.length ? taskRows(open, reload) : el('p', { class: 'empty' }, only ? ['No extra tasks. ', pageOn('month') && el('a', { href: '#month' }, 'Check your clients’ monthly work.')] : 'No tasks yet. Add the first one, or tell your agent what you want done.'),
     done.length > 0 && el('h2', { class: 'part' }, 'Done lately'),
     done.length > 0 && taskRows(done.sort((a, b) => b.done_on.localeCompare(a.done_on)), reload)].filter(Boolean));
 }
@@ -72,6 +74,7 @@ export function taskRows(tasks, run) {
 export async function openTask(start, onSaved) {
   const [people, clients, leads] = await getFresh('/people', '/clients', '/leads');
   const isNew = !start.id;
+  const request = crypto.randomUUID();
   let base = start; // what this form started from
   const boxes = {
     name: el('input', { required: true, autocomplete: 'off' }),
@@ -117,7 +120,7 @@ export async function openTask(start, onSaved) {
     warning.hidden = true;
     // They may have typed notes after the message that someone else changed this.
     if (!isNew && replaces(base, seen)) { showConflict('Someone else changed the notes too. Nothing was overwritten.', base); return; }
-    try { await (isNew ? post('/to_dos', changes()) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
+    try { await (isNew ? post('/to_dos', { request, ...changes() }) : patch(`/to_dos/${start.id}`, { version: base.version, changes: changes() })); } catch (error) {
       if (!error.current || !form.isConnected) throw error;
       showConflict(error.message, error.current);
       return;
@@ -131,7 +134,7 @@ export async function openTask(start, onSaved) {
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, start.meeting_id && el('p', {}, el('a', { href: address('meetings', start.meeting_id), onclick: (event) => {
+  } }, warning, start.meeting_id && pageOn('meetings') && el('p', {}, el('a', { href: address('meetings', start.meeting_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !leaveDialog()) event.preventDefault();
   } }, 'Open the meeting')), start.question && el('p', { class: 'made-up' }, `An agent asks ${start.person}: ${start.question} To answer, write it in the notes, then set Who has it to Nobody yet. An agent can take it from there.`),
   el('div', { class: 'grid' }, box('What needs doing', 'name', true), box('Who has it', 'person_id'), box('Status', 'status'), box('Due', 'due_date'), box('Priority', 'priority'), box('Which client or lead is it for?', 'about', true), box('Staff notes', 'staff_notes', true)),

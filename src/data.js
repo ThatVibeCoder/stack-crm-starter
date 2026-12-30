@@ -10,13 +10,14 @@
 import { PLATFORMS, validatePost, validateZone, validateWeekly, isOpening, instants, local } from '../public/content-rules.js';
 import { CHANGES } from './changes.js';
 import { readClients } from './csv.js';
-import { AGENT_STEP, BUSINESS, CLIENT, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
+import { AGENT_STEP, BUSINESS, CLIENT, EXECUTION_FINISH, EXECUTION_START, LEAD, MEETING, PLAN, STAGE, STEP, TABLES, TASK, TEAMMATE, TO_DO, clean, stageWords, taskLines, taskNames } from './fields.js';
 import { fullCopy } from './full-copy.js';
 import { dueMonths, inOrder, summary, tasksFrom, todayFor } from './months.js';
 import { Refusal } from './refusal.js';
 
 const STAFF_HISTORY = "record_type NOT IN ('teammate', 'setup', 'content-setting') AND action <> 'exported'";
-const ONE = { content_connections: 'content-setting', content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
+const UNFINISHED = "finished_at IS NULL AND created_at::timestamptz <= now() - interval '24 hours'";
+const ONE = { executions: 'execution', content_connections: 'content-setting', content_brands: 'content-setting', content_profiles: 'content-setting', content_posts: 'content-post', accounts: 'business', setup: 'setup', meetings: 'meeting', clients: 'client', leads: 'lead', team: 'teammate', plans: 'plan', stages: 'stage', tasks: 'task', to_dos: 'to-do' }; // tasks: a month's work. to_dos: the task list
 const called = (table) => (table === 'to_dos' ? 'task' : ONE[table]); // in a message to a person
 const GAP = 1024; // space left between cards, so a card can be dropped in between
 
@@ -155,8 +156,27 @@ function dataFor(db, user, today, copy) {
     return show(latest);
   }
 
-  async function add(sql, now, table, record, log = record, action = 'added') {
-    const [row] = await insert(sql, table, [{ id: crypto.randomUUID(), account_id: account, ...record, created_at: now, updated_at: now }]);
+  const uuid = (s) => typeof s === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s);
+
+  // The form keeps its request number until it hears back. Scope it to this login and table so
+  // it can never pick an existing id. Check under the same lock as the insert, including after erasure.
+  async function writeAdd(table, request, record, create) {
+    if (request === undefined) return write(create);
+    if (!uuid(request)) throw new Refusal(400, 'Invalid request number.');
+    const bytes = new TextEncoder().encode(JSON.stringify([account, user.id, table, request]));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const id = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    return write(async (sql, now) => {
+      const [saved] = await sql(`SELECT r.* FROM activity a LEFT JOIN ${table} r ON r.account_id = a.account_id AND r.id = a.record_id
+        WHERE a.account_id = $1 AND a.record_type = $2 AND a.record_id = $3 AND a.action = 'added'`, account, ONE[table], id);
+      if (!saved) return create(sql, now, id);
+      if (!saved.id || saved.deleted_at || different(saved, record)) throw new Refusal(409, 'That was already added and has changed. Check the list before adding another.');
+      return show(saved);
+    });
+  }
+
+  async function add(sql, now, table, record, log = record, action = 'added', id = crypto.randomUUID()) {
+    const [row] = await insert(sql, table, [{ id, account_id: account, ...record, created_at: now, updated_at: now }]);
     await history(sql, now, action, table, [row], null, log);
     return show(row);
   }
@@ -167,12 +187,12 @@ function dataFor(db, user, today, copy) {
   const listClients = async () => (await read(
     'SELECT * FROM clients WHERE account_id = $1 AND deleted_at IS NULL ORDER BY lower(name COLLATE "C"), id', account)).map(show);
 
-  async function addClient(input) {
+  async function addClient({ request, ...input }) {
     const record = clean(CLIENT, input);
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
-    return write(async (sql, now) => {
+    return writeAdd('clients', request, record, async (sql, now, id) => {
       const { log } = await checkClient(sql, {}, record);
-      const saved = await add(sql, now, 'clients', record, log);
+      const saved = await add(sql, now, 'clients', record, log, 'added', id);
       await settleMonths(sql, now, saved, { status: saved.status });
       return saved;
     });
@@ -486,16 +506,17 @@ function dataFor(db, user, today, copy) {
       ...(status !== 'Done' ? { done_on: '', done_by: '' } : row.status !== 'Done' && ended(user.name)) };
   }
 
-  async function addToDo(input) {
+  async function addToDo({ request, ...input }) {
     const wanted = linksOf(clean(TO_DO, input));
     if (!wanted.name) throw new Refusal(400, "What needs doing can't be empty.");
-    return write((sql, now) => newToDo(sql, now, wanted));
+    const record = withStatus({ person_id: '' }, wanted);
+    // A retry the next day must keep the original completion date and byline.
+    return writeAdd('to_dos', request, { ...wanted, status: record.status }, (sql, now, id) => newToDo(sql, now, record, { id }));
   }
 
-  async function newToDo(sql, now, wanted, source = {}) {
-    const record = withStatus({ person_id: '' }, wanted);
+  async function newToDo(sql, now, record, { id, ...source }) {
     const { log } = await checkToDo(sql, {}, record);
-    return add(sql, now, 'to_dos', { ...record, ...source }, log);
+    return add(sql, now, 'to_dos', { ...record, ...source }, log, 'added', id);
   }
 
   async function saveToDo(id, { version, changes }) {
@@ -587,7 +608,7 @@ function dataFor(db, user, today, copy) {
     const [had] = await sql('SELECT * FROM to_dos WHERE account_id = $1 AND meeting_id = $2 AND promise = $3', account, id, name);
     if (had?.deleted_at) throw new Refusal(409, 'That task is in Trash. Restore it there.');
     if (had) return show(had);
-    return newToDo(sql, now, { name, client_id: row.client_id, lead_id: row.lead_id }, { meeting_id: id, promise: name });
+    return newToDo(sql, now, withStatus({ person_id: '' }, { name, client_id: row.client_id, lead_id: row.lead_id }), { meeting_id: id, promise: name });
   });
 
   // ---- plans ----
@@ -754,14 +775,14 @@ function dataFor(db, user, today, copy) {
     return positionIn(sql, stageId, beforeId, movingId);
   }
 
-  async function addLead(input) {
+  async function addLead({ request, ...input }) {
     const record = clean(LEAD, input);
     if (!record.name) throw new Refusal(400, "Name can't be empty.");
-    return write(async (sql, now) => {
+    return writeAdd('leads', request, record, async (sql, now, id) => {
       const stage = record.stage_id ? await findStage(sql, record.stage_id) : (await listStages(sql)).find(({ kind }) => kind === 'open');
       if (stage.kind === 'won') throw new Refusal(400, `Add the lead first, then move it to ${stage.name}. That is what makes the client.`);
       const { stage_id: _, ...typed } = record;
-      return add(sql, now, 'leads', { ...typed, stage_id: stage.id, position: await positionIn(sql, stage.id, null, '') }, { ...typed, stage: stage.name });
+      return add(sql, now, 'leads', { ...typed, stage_id: stage.id, position: await positionIn(sql, stage.id, null, '') }, { ...typed, stage: stage.name }, 'added', id);
     });
   }
 
@@ -922,6 +943,38 @@ function dataFor(db, user, today, copy) {
     return { erased, left };
   }, { owner: true });
 
+  // ---- Executions. The database sets both times. A late finish can still come in. ----
+  const listExecutions = () => read(
+    `SELECT id, automation, name, team, created_at AS started_at, finished_at, staff_notes AS note, url,
+      CASE WHEN ${UNFINISHED} THEN 'No finish reported' ELSE result END AS result
+     FROM executions WHERE account_id = $1 ORDER BY created_at DESC, id DESC`, account);
+
+  const execution = async (sql, run) => (await sql('SELECT * FROM executions WHERE account_id = $1 AND run_id = $2', account, run))[0];
+
+  const startExecution = input => write(async (sql, now) => {
+    const { run_id, automation = '', name, team } = clean(EXECUTION_START, input);
+    if (!run_id || !name || !team) throw new Refusal(400, 'Send a run ID, name and team.');
+    const old = await execution(sql, run_id);
+    if (old) {
+      if (different(old, { automation, name, team })) throw new Refusal(409, 'That run ID already belongs to another job.');
+      return { id: old.id }; // A repeated start must never reopen a finished run.
+    }
+    const row = await add(sql, now, 'executions', { run_id, automation, name, team }, { result: 'Running' }, 'started');
+    return { id: row.id };
+  });
+
+  const finishExecution = input => write(async (sql, now) => {
+    const { run_id, result, note, url } = clean(EXECUTION_FINISH, input);
+    if (!run_id || !result) throw new Refusal(400, 'Send the run ID and result.');
+    const row = await execution(sql, run_id);
+    if (!row) throw new Refusal(404, 'Report the start of this run first.');
+    const update = { result, staff_notes: note ?? row.staff_notes, url: url ?? row.url, finished_at: row.finished_at ?? now };
+    if (different(row, update)) {
+      await change(sql, now, 'executions', row, update, row.finished_at ? 'updated' : 'finished', { result });
+    }
+    return { id: row.id };
+  });
+
   // ---- history ----
 
   async function listHistory({ type = '', id = '', before = '' }) {
@@ -946,7 +999,6 @@ function dataFor(db, user, today, copy) {
   const missing = () => { throw new Refusal(404, 'That item is unavailable. Open Content again.'); };
   const invalid = (message) => { throw new Refusal(400, message); };
   const conflict = (message) => { throw new Refusal(409, message); };
-  const uuid = (s) => typeof s === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s);
   function only(input, names) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !names.includes(k))) invalid('Check the fields and try again.');
   }
@@ -1393,6 +1445,8 @@ function dataFor(db, user, today, copy) {
     const staff = user.role !== 'owner';
     const marks = TABLES.filter((name) => !staff || name !== 'team').map((name) => {
       if (staff && name === 'accounts') return '(SELECT json_build_array(name, color)::text FROM accounts WHERE id = $1)';
+      // A run can become overdue without a save. Wake an open table when that happens.
+      if (name === 'executions') return `(SELECT concat_ws('-', count(*), sum(xmin::text::bigint), count(*) FILTER (WHERE ${UNFINISHED})) FROM executions WHERE account_id = $1)`;
       const visible = staff && name === 'activity' ? ` AND ${STAFF_HISTORY}` : '';
       return `(SELECT count(*) || '-' || coalesce(sum(xmin::text::bigint), 0) FROM ${name} WHERE ${name === 'accounts' ? 'id' : 'account_id'} = $1${visible})`;
     });
@@ -1472,6 +1526,7 @@ function dataFor(db, user, today, copy) {
     listToDos, addToDo, saveToDo, agentStep, getSetup, saveSetup,
     listMeetings, addMeeting, saveMeeting, promiseTask,
     finishStep, listTrash, moveToTrash, restore, erase, emptyTrash,
+    listExecutions, startExecution, finishExecution,
     listHistory, previewImport, runImport, exportAll, lastFullCopy, latest,
     listTeam, addTeammate, saveTeammate,
   };

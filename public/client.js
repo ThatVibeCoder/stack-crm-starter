@@ -7,6 +7,7 @@ import { theirMeetings } from './meetings.js';
 import { openTask, taskRows } from './todo.js';
 import { lastList } from './clients.js';
 import { stageOf } from './stages.js';
+import { pageOn } from './views.js';
 
 let main, me, id;
 let client, leads, tasks, meetings, trashed;
@@ -112,7 +113,7 @@ function draw() {
   if (!client) {
     past = null;
     main.replaceChildren(backLink, trashed
-      ? heading(`${trashed.name} is in Trash`, 'Restore them there to open their page again.', el('a', { href: '#trash' }, 'Open Trash'))
+      ? heading(`${trashed.name} is in Trash`, pageOn('trash') ? 'Restore them there to open their page again.' : 'Turn Trash back on to restore them.', pageOn('trash') && el('a', { href: '#trash' }, 'Open Trash'))
       : heading('No client here', 'They may have been deleted for good, or the link is wrong.'));
     return;
   }
@@ -173,7 +174,7 @@ function website(text) {
 // From the task list. Their plan's work for the month is on This month.
 function theirTasks(which = id) {
   const after = () => (here(which) ? again() : current.refresh());
-  return el('div', {}, tasks.length ? taskRows(tasks, after) : nothing("Nothing open on the task list. Their plan's work is under This month."),
+  return el('div', {}, tasks.length ? taskRows(tasks, after) : nothing(pageOn('month') ? "Nothing open on the task list. Their plan's work is under This month." : 'No open tasks.'),
     button('Add a task', () => openTask({ client_id: id }, after)));
 }
 

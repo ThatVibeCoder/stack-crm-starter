@@ -1,9 +1,10 @@
 // The add and edit form for clients and leads, including what happens when two people edit at once.
-import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, keepFocus, keepKeyboard, leaveDialog, openDialog, toast, today } from './ui.js';
+import { button, catchUpAfterSave, closeDialog, current, day, el, handsOff, keepFocus, keepKeyboard, leaveDialog, money, openDialog, toast, today } from './ui.js';
 import { get, getFresh, isSaving, newestOf, patch, post, saved as savesDone } from './server.js';
+import { guardPage } from './business-form.js';
 import { historyList } from './history.js';
 import { sayWhatHappened } from './won.js';
-import { address, savedMessage } from './views.js';
+import { address, pageOn, savedMessage } from './views.js';
 import { leadMeetings } from './meetings.js';
 import { taskRows } from './todo.js';
 import { stageList, stageOf } from './stages.js';
@@ -72,9 +73,10 @@ export function openRecord(table, record, { stale, ...options }) {
 }
 
 // `just` asks for a few of the boxes, in that order, such as only the next step and its date.
-function openForm(table, record, { stages, onSaved, just, title, focus, say = (saved) => savedMessage(table, saved) }) {
+function openForm(table, record, { request: addRequest, stages, onSaved, just, title, focus, say = (saved) => savedMessage(table, saved) }) {
   const one = table === 'clients' ? 'client' : 'lead';
   const isNew = !record.id;
+  const requestId = isNew ? addRequest ?? crypto.randomUUID() : null;
   const every = table === 'clients' ? CLIENT_FIELDS : LEAD_FIELDS(stages, isNew);
   const fields = just ? just.map((key) => every.find(([name]) => name === key)) : every;
   let base = record; // what this form started from
@@ -93,6 +95,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
 
   const typed = (key) => (key === 'value' ? Number(inputs[key].value || 0) : inputs[key].value.trim());
   const start = Object.fromEntries(fields.map(([key]) => [key, typed(key)]));
+  if (addRequest) start.name = ''; // a name brought over from the board is still unsaved
   const changes = () => Object.fromEntries(fields.map(([key]) => [key, typed(key)]).filter(([key, value]) => value !== start[key]));
 
   // The owner can change the stages while this form is open. The choices follow, and everything typed stays. If the picked
@@ -194,7 +197,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     const before = base;
     try {
       const saved = isNew
-        ? await post(`/${table}`, Object.fromEntries(fields.map(([key]) => [key, typed(key)])))
+        ? await post(`/${table}`, { request: requestId, ...Object.fromEntries(fields.map(([key]) => [key, typed(key)])) })
         : await patch(`/${table}/${record.id}`, { version: base.version, changes: changes(), restore_client: restoreClient });
       close();
       sayWhatHappened(saved, say(saved, before));
@@ -220,7 +223,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     }
   }
 
-  const nameOf = (key, now) => (key === 'stage_id' ? stageOf(now).name : inputs[key].tagName === 'SELECT' ? [...inputs[key].options].find((option) => option.value === now[key])?.text ?? 'Someone or something new' : now[key]);
+  const nameOf = (key, now) => (key === 'value' ? money(now.value) : key === 'stage_id' ? stageOf(now).name : inputs[key].tagName === 'SELECT' ? [...inputs[key].options].find((option) => option.value === now[key])?.text ?? 'Someone or something new' : now[key]);
   function showConflict(error, differences) {
     warning.replaceChildren(
       el('strong', {}, error.message),
@@ -241,7 +244,7 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
     if (!form.reportValidity()) return;
     submit.disabled = true;
     try { await save(); } catch (error) { toast(error.message, true); } finally { submit.disabled = false; }
-  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', el('a', { href: address('client', record.client_id), onclick: (event) => {
+  } }, warning, !just && record.client_id && el('p', {}, 'This lead is a client. ', pageOn('clients') && el('a', { href: address('client', record.client_id), onclick: (event) => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !leaveDialog()) event.preventDefault();
   } }, 'Open their page')), grid, el('div', { class: 'form-end stay' },
     !isNew && !just && button('Move to Trash', toTrash, 'danger-text'),
@@ -262,13 +265,19 @@ function openForm(table, record, { stages, onSaved, just, title, focus, say = (s
       const theirs = (await getFresh('/to_dos')).items.filter((task) => task.lead_id === record.id && task.status !== 'Done');
       await handsOff();
       if (mine !== request || !tasks.isConnected) return;
-      keepFocus(list, () => list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'),
-        el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one')));
+      keepFocus(list, () => {
+        list.replaceChildren(theirs.length ? taskRows(theirs) : el('p', { class: 'quiet' }, 'Nothing open.'));
+        if (pageOn('todo')) list.append(el('a', { href: address('todo', ''), onclick: (go) => { if (!leaveDialog()) go.preventDefault(); } }, 'Open the task list to add or change one'));
+      });
     } catch (error) { if (mine === request) list.replaceChildren(el('p', { class: 'quiet' }, error.message)); }
   };
 
+  if (addRequest) form.leavePage = guardPage(leaveDialog);
   openDialog(title ?? (isNew ? `New ${one}` : record.name), el('div', {}, form, tasks, tasks && leadMeetings(record.id), past),
     () => Object.keys(changes()).length > 0, () => removeEventListener('stages', followStages));
-  if (inputs.stage_id) addEventListener('stages', followStages);
+  if (inputs.stage_id) {
+    if (isNew && !inputs.stage_id.value) followStages();
+    addEventListener('stages', followStages);
+  }
   if (focus || just) inputs[focus ?? just[0]].focus();
 }

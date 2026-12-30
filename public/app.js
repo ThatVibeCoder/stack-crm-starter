@@ -3,7 +3,7 @@ import { contentScreen, reload as reloadContent } from './content.js';
 import { current, leaveDialog, el, keepKeyboard, toast } from './ui.js';
 import { get } from './server.js';
 import { dashboardScreen, reload as reloadDashboard } from './dashboard.js';
-import { boardScreen, reload as reloadBoard } from './board.js';
+import { boardScreen, leaveBoard, reload as reloadBoard, stopAdding } from './board.js';
 import { clearSearch, clientsScreen, reload as reloadClients } from './clients.js';
 import { clientScreen, reload as reloadClient } from './client.js';
 import { monthScreen, reload as reloadMonth } from './month.js';
@@ -19,7 +19,7 @@ import { openRecord } from './form.js';
 import { openFind } from './find.js';
 import { checkSession, watch } from './live.js';
 import { showBusiness, buildSidebar, closeMenu, markPlace } from './sidebar.js';
-import { address, readAddress } from './views.js';
+import { address, canFind, readAddress } from './views.js';
 import { setStages } from './stages.js';
 
 const SCREENS = {
@@ -47,7 +47,8 @@ async function show() {
   if (name !== 'settings') { back = location.hash; settingChoice = {}; }
   else {
     // Keep the return link with this Settings visit, even across a reload.
-    back = history.state?.back ?? back;
+    const previous = readAddress(SCREENS, history.state?.back ?? back);
+    back = address(previous.name, previous.view);
     history.replaceState({ ...settingChoice, ...history.state, back }, '');
   }
   markPlace(name, view, SCREENS[name].under);
@@ -67,6 +68,7 @@ async function show() {
 
 // Whichever screen is open gets the latest, keeping its place.
 const RELOAD = {
+  agents: () => document.querySelector('.screen.agents')?.refreshRuns?.(),
   content: reloadContent, dashboard: reloadDashboard, leads: reloadBoard, clients: reloadClients, client: reloadClient, month: reloadMonth,
   todo: reloadTodo, meetings: reloadMeetings, history: reloadHistory, team: reloadTeam, trash: show, settings: reloadSettings,
 };
@@ -115,15 +117,17 @@ async function start() {
   await buildSidebar(me, SCREENS, {
     onFind: find,
     onAdd: (table) => openPerson(table, {}),
-    onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already) show(); },
+    onSame: (name, already) => { if (name === 'clients') clearSearch(); if (already && stopAdding()) show(); },
   });
   addEventListener('hashchange', async () => {
     if (document.querySelector('.signed-out')) return;
-    if (document.querySelector('dialog[open] .cc-form') && !leaveDialog()) {
-      history.replaceState(history.state, '', document.querySelector('dialog[open] .cc-form').dataset.here);
+    const form = document.querySelector('dialog[open] form');
+    if (form?.leavePage && !form.leavePage()) return;
+    if (form?.matches('.cc-form') && !leaveDialog()) {
+      history.replaceState(history.state, '', form.dataset.here);
       return;
     }
-    if (leaveSettings && !leaveSettings()) return;
+    if (!leaveBoard() || (leaveSettings && !leaveSettings())) return;
     leaveSettings = null;
     closeMenu(null);
     const showing = show();
@@ -134,7 +138,7 @@ async function start() {
     keepKeyboard(); // what they pressed is gone, so the keyboard starts on the new screen
   });
   addEventListener('keydown', (event) => {
-    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
+    if (!canFind || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || document.body.classList.contains('dragging') || event.target.closest?.('input, textarea, select')) return;
     event.preventDefault();
     closeMenu();
     find();

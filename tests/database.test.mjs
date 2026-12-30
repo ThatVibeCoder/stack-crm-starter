@@ -85,6 +85,8 @@ test('every save takes the lock before anything else', async () => {
     const {revision} = await data.configurePosting(linked.revision, 'on');
     const when = { day:'2090-01-05', time:'13:00', utc:'2090-01-05T13:00:00.000Z', offset:'UTC+00:00', source:'custom' };
     const saves = {
+      startExecution: [{ run_id: 'release-1', name: 'Check release', team: 'Build' }],
+      finishExecution: [{ run_id: 'release-1', result: 'Done' }],
       posting: [],
       claimDelivery: [automatic.id, {version:1,brandVersion:1,profileVersion:1,revision,when,confirmed:true}, 'example'],
       finishDelivery: [automatic.id, 2, {submissionId:'example',state:'queued'}],
@@ -116,7 +118,7 @@ test('every save takes the lock before anything else', async () => {
       renameStage: ['stage-new', { was: 'New', name: 'First' }], moveStage: ['stage-talking', { up: true, order: ['stage-new', 'stage-talking', 'stage-proposal', 'stage-spare'] }],
       removeStage: ['stage-spare', { was: 'Spare' }], addStage: [{ name: 'Demo' }],
     };
-    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy', 'latest', 'listToDos', 'listStages', 'listMeetings', 'getSetup'];
+    const readers = ['me', 'listClients', 'listLeads', 'listHistory', 'listTrash', 'previewImport', 'listTeam', 'listMonths', 'listPlans', 'listPeople', 'ownedBy', 'lastFullCopy', 'latest', 'listToDos', 'listStages', 'listMeetings', 'getSetup', 'listExecutions'];
     readers.push('busyTimes', 'contentSetup', 'findBatch', 'getContent', 'getFile', 'listContent');
     assert.deepEqual(Object.keys(data).filter((name) => !readers.includes(name)).sort(), Object.keys(saves).sort(), 'a new function belongs in one of these two lists');
     await data.moveToTrash('clients', 'client-3', { version: 1 });

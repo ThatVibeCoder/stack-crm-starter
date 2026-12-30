@@ -10,6 +10,8 @@ the line `@AGENTS.md`, because Claude opens CLAUDE.md and Codex opens AGENTS.md.
 ## Building or changing an app, a site or a tool
 Our CRM is in PATH-TO-THE-APP. Before you change it, read AGENTS.md in that folder and follow it, and work in that folder.
 
+For every scheduled job you make, list it in the CRM and add both execution reports, start and finish, as shown in docs/your-company-folder.md. Check which copy the job can reach first.
+
 Everything we build goes through the same two lines. Do this by yourself, without being asked:
 1. Say what done looks like, and split a big ask into small pieces on a task list.
 2. Build one piece on its own branch, and test it.
@@ -69,7 +71,7 @@ files first and draw only steps that are really in them. No made-up steps or num
 
 ## List your automations
 
-Under Agent teams, choose Automations. This is a directory. It cannot start a job or tell whether one succeeded.
+Under Agent teams, choose Automations. Each job links to its latest reports under Executions. These pages cannot start jobs.
 
 In the CRM repo, create `automations/index.json`. Keep the jobs and their code here. Your company vault holds your teams. Start with this example and replace it with your own jobs.
 
@@ -96,6 +98,33 @@ Use exactly these eight fields per job. Each takes 1 to 200 characters of plain 
 Run `npm run teams` from the CRM folder and reload. You can do this before you connect a company folder. You'll see your jobs alongside the example teams. Slashes in words like "24/7" and "America/New_York" are fine. If a job has a problem, the command gives its ID or its place in the list and skips just that job. If the whole list is unreadable, the page shows a warning and keeps the teams. To clear the list, use an empty `jobs` array.
 
 Even when your teams are online, jobs stay local unless you choose `"shareOnline": true` too. Review the words before sharing. Run the command again after a change. The online copy changes at the next publish.
+
+## Report each run
+
+**For the agent.** For every scheduled job you make, list it in the CRM and add both execution reports, start and finish, as shown in docs/your-company-folder.md. Check which copy the job can reach first.
+
+On this computer, leave `npm start` open. From the CRM folder, send the first line before the work and the second on every way out, including errors. Use made-up data here.
+
+```sh
+echo '{"run_id":"monday-report-42","automation":"monday-report","name":"Monday lead report","team":"Sales Team"}' | npm run crm -- execution start
+echo '{"run_id":"monday-report-42","result":"Done","note":"Three leads need a call.","url":"https://example.org/reports/42"}' | npm run crm -- execution finish
+```
+
+Use a new `run_id` for each run across the whole business. Keep it for both lines and any repeat. Use the job ID from the list for `automation`. For a team working alone, leave that field out. Send `Done`, `Needs a person` or `Failed`. A corrected finish updates the same row. After 24 hours without a finish it says **No finish reported** until a finish arrives.
+
+The note (up to 2,000 characters) and http or https link are optional. Keep them safe for all staff. Leave out secrets, sign-in links and client details. Examples disappear with the first report.
+
+**Online.** The terminal command only reaches this computer. Nothing syncs. A job already working inside the signed-in CRM can send the same JSON to `POST /api/executions/start` and `POST /api/executions/finish` on that copy with `x-client-board: 1`. It needs an active team member's normal sign-in. Reports are visible to staff even if the job list stays private.
+
+Inside that signed-in page, the CRM’s own helper adds the header. Use the same fields as above.
+
+```js
+const { post } = await import('/server.js');
+await post('/executions/start', { run_id: 'monday-report-42', automation: 'monday-report', name: 'Monday lead report', team: 'Sales Team' });
+await post('/executions/finish', { run_id: 'monday-report-42', result: 'Done', note: 'Three leads need a call.' });
+```
+
+GitHub Actions cannot sign in this way by itself. Before scheduling remote reports, the owner's agent needs to plan a separate, limited sign-in with the owner, get approval and a security review, and test it on practice. Never copy a session, share a database address or open a public webhook.
 
 ## Content drafts
 

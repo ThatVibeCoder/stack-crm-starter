@@ -11,10 +11,11 @@ export function viewOf(me, screen, first) {
 }
 
 // `views` is two of [key, label, icon]. The first is what a new person sees.
-export function viewSwitch(me, screen, views, redraw) {
+export function viewSwitch(me, screen, views, redraw, maySwitch = () => true) {
   const now = viewOf(me, screen, views[0][0]);
   return el('div', { class: 'view-switch', role: 'group', 'aria-label': 'How to show them' }, views.map(([key, label, symbol]) =>
     el('button', { type: 'button', 'data-id': `view-${key}`, 'aria-pressed': String(key === now), onclick: () => {
+      if (key === now || !maySwitch()) return;
       picked.set(screen, key);
       try { if (me.key) localStorage.setItem(spot(me, screen), key); } catch { /* it still changes for now */ }
       redraw();

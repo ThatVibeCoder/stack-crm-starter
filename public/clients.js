@@ -137,7 +137,7 @@ function importDialog() {
 
 // ---- export ----
 
-function exportDialog() {
+export function exportDialog() {
   openDialog('Export', el('div', {},
     el('p', {}, 'The full copy includes clients, leads, meetings, plans, tasks, Trash, team, history and Content. Keep it private. It lists media files. Save the originals separately in Settings under Backups.'),
     el('p', {}, 'The spreadsheet has your current clients only, for looking at.'),

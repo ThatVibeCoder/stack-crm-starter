@@ -1,7 +1,7 @@
 // What needs attention today, from every list. History adds only changes we can open here.
 import { button, current, day, el, handsOff, heading, keepFocus, moment, today } from './ui.js';
 import { getFresh } from './server.js';
-import { address, VIEWS, renewalOrder, workLeft } from './views.js';
+import { address, pageOn, VIEWS, renewalOrder, workLeft } from './views.js';
 import { clearSearch } from './clients.js';
 import { openRecord } from './form.js';
 import { openTask } from './todo.js';
@@ -11,6 +11,10 @@ import { perWeek, weekChart } from './chart.js';
 let main, me, drawn;
 let asked = 0, newest = 0;
 
+// Ask for the visible lists together, so a save can't split a Dashboard refresh in two.
+const sources = { leads: '/leads', clients: '/clients', month: '/months', todo: '/to_dos', history: '/history' };
+const pages = Object.keys(sources).filter(pageOn);
+
 export async function dashboardScreen(container, person) {
   main = container; me = person; drawn = '';
   await reload();
@@ -18,15 +22,17 @@ export async function dashboardScreen(container, person) {
 
 export async function reload() {
   const [box, mine] = [main, ++asked];
-  const lists = await getFresh('/leads', '/clients', '/months', '/to_dos', '/history');
-  const months = lists[2];
-  if (months.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
+  const result = pages.length ? await getFresh(...pages.map(page => sources[page])) : [];
+  const lists = pages.length === 1 ? [result] : result;
+  const data = Object.fromEntries(pages.map((page, i) => [page, lists[i]]));
+  const months = data.month;
+  if (months?.to_open) months.clients = months.clients.map((client) => client.preview ? { ...client, ...client.preview } : client);
   await handsOff();
   if (mine < newest || box !== main || !box.isConnected) return;
   newest = mine;
   const now = today() + JSON.stringify([me.stages, ...lists]);
   if (drawn === now) return;
-  keepFocus(box, () => draw(...lists));
+  keepFocus(box, () => draw(data));
   drawn = now;
 }
 
@@ -97,16 +103,24 @@ function activity(newLeads, newClients) {
       : el('p', { class: 'quiet' }, 'No new leads or clients in the last 12 weeks.'));
 }
 
-function draw(leads, clients, months, { items: tasks }, { items: history }) {
+function draw({ leads = [], clients = [], month: months = { clients: [] }, todo, history }) {
+  const tasks = todo?.items ?? [];
   const staff = me.role !== 'owner';
-  const date = day(today()) + (staff ? ' · Your tasks and clients first' : '');
-  const add = () => [button('Add lead', () => edit('leads', {})), button('Add client', () => edit('clients', {})),
-    button('Add task', () => openTask({}, current.refresh), 'main')];
-  if (!leads.length && !clients.length && !tasks.length) {
+  const date = day(today()) + (staff && pageOn('todo') && pageOn('clients') ? ' · Your tasks and clients first' : '');
+  const add = [
+    pageOn('leads') && button('Add lead', () => edit('leads', {})),
+    pageOn('clients') && button('Add client', () => edit('clients', {})),
+    pageOn('todo') && button('Add task', () => openTask({}, current.refresh), 'main'),
+  ].filter(Boolean);
+  if (!add.length && !pageOn('month')) {
+    main.replaceChildren(heading('Dashboard', date), el('p', { class: 'empty' }, 'No lists to show. Open the menu to choose a page.'));
+    return;
+  }
+  if (!leads.length && !clients.length && !tasks.length && !months.clients.length && add.length) {
     main.replaceChildren(heading('Dashboard', date), el('div', { class: 'panel start' },
       el('h2', {}, 'What needs doing first?'),
-      el('p', {}, 'Add a lead with a next step, a client you work with, or a task. When work comes due, you’ll see it here.'),
-      el('div', { class: 'actions' }, add())));
+      el('p', {}, add.length === 3 && 'Add a lead with a next step, a client you work with, or a task. ', 'When work comes due, you’ll see it here.'),
+      el('div', { class: 'actions' }, add)));
     return;
   }
 
@@ -127,7 +141,7 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
   const leadForm = (lead) => () => edit('leads', lead);
   const taskForm = (task) => () => openTask(task, current.refresh);
   const recent = [];
-  for (const item of history) {
+  for (const item of history?.items ?? []) {
     const { record_type: type, record_id: id } = item;
     const record = ({ client: clients, lead: leads, 'to-do': tasks })[type]?.find((one) => one.id === id);
     if (!record) continue; // gone, in Trash, or a change without a record we can open
@@ -147,32 +161,32 @@ function draw(leads, clients, months, { items: tasks }, { items: history }) {
   const newClients = perWeek(clients.map((client) => client.start_date).filter(Boolean), today());
   const active = clients.filter((client) => client.status === 'Active').length;
 
-  main.replaceChildren(heading('Dashboard', date, ...add()),
+  main.replaceChildren(...[heading('Dashboard', date, ...add),
     el('div', { class: 'totals' },
-      total(late.length, 'Overdue tasks', oldest ? 'Oldest was due ' + day(oldest).split(',')[0] : 'Nothing is late', true),
-      total(now.length, 'Tasks due today', asking ? `${many(asking, 'task')} waiting on a person` : `${many(open.length, 'open task')} in all`),
-      total(behind.length, 'Clients behind', working ? `Of ${working} with work this month` : 'No work planned this month', true),
-      total(steps.length, stepsTitle, lateSteps ? `${lateSteps} already late` : 'None are late', lateSteps > 0)),
-    el('div', { class: 'grid wide-first' }, activity(newLeads, newClients), pipeline(leads)),
-    el('section', { class: 'list figures', 'aria-label': 'Clients now' },
+      pageOn('todo') && total(late.length, 'Overdue tasks', oldest ? 'Oldest was due ' + day(oldest).split(',')[0] : 'Nothing is late', true),
+      pageOn('todo') && total(now.length, 'Tasks due today', asking ? `${many(asking, 'task')} waiting on a person` : `${many(open.length, 'open task')} in all`),
+      pageOn('month') && total(behind.length, 'Clients behind', working ? `Of ${working} with work this month` : 'No work planned this month', true),
+      pageOn('leads') && total(steps.length, stepsTitle, lateSteps ? `${lateSteps} already late` : 'None are late', lateSteps > 0)),
+    pageOn('leads') && el('div', { class: 'grid wide-first' }, pageOn('clients') && activity(newLeads, newClients), pipeline(leads)),
+    pageOn('clients') && el('section', { class: 'list figures', 'aria-label': 'Clients now' },
       el('header', {}, el('h2', {}, 'Clients now'), el('a', { href: '#clients', onclick: clearSearch }, 'All clients')),
-      el('div', {}, figure('Active clients', active), monthlyWork(months), figure('Renewing soon', renewing.length),
+      el('div', {}, figure('Active clients', active), pageOn('month') && monthlyWork(months), figure('Renewing soon', renewing.length),
         figure('Started in 12 weeks', newClients.reduce((sum, count) => sum + count, 0)))),
     el('div', { class: 'grid' },
-      group('Tasks to check', 'Task list', '#todo', attention.slice(0, 3).map((task) =>
+      pageOn('todo') && group('Tasks to check', 'Task list', '#todo', attention.slice(0, 3).map((task) =>
         row(task.id, taskForm(task), task.name, waiting(task) ? `Needs ${task.person} · ${task.question}`
           : [task.status, task.person, task.client || task.lead].filter(Boolean).join(' · '), due(task.due_date))),
       'No tasks with a due date or waiting on a person.'),
-      group('Clients behind', 'This month', '#month', behind.slice(0, 3).map((client) => {
+      pageOn('month') && group('Clients behind', 'This month', '#month', behind.slice(0, 3).map((client) => {
         const { leftovers, month } = client;
         const why = leftovers.length ? workLeft(client) : `${month.done} of ${month.owed} done`;
-        return row(client.id, address('client', client.id), client.name, [why, client.looked_after_by].filter(Boolean).join(' · '),
+        return row(client.id, pageOn('clients') ? address('client', client.id) : '#month', client.name, [why, client.looked_after_by].filter(Boolean).join(' · '),
           el('span', { class: 'state late' }, leftovers.length ? 'Past due' : month.days_left === 1 ? 'Last day' : `${month.days_left} days left`));
       }), 'No clients behind.'),
-      group(stepsTitle, 'All leads due', '#leads/due', steps.slice(0, 3).map((lead) =>
+      pageOn('leads') && group(stepsTitle, 'All leads due', '#leads/due', steps.slice(0, 3).map((lead) =>
         row(lead.id, leadForm(lead), lead.name, lead.next_step || 'Next step', due(lead.next_step_date))), 'No lead steps due soon.'),
-      group('Renewing soon', 'See all', '#clients/renewing', renewing.slice(0, 3).map((client) =>
+      pageOn('clients') && group('Renewing soon', 'See all', '#clients/renewing', renewing.slice(0, 3).map((client) =>
         row('renew-' + client.id, address('client', client.id), client.name, client.business || client.service || client.status, due(client.renewal_date))),
       'No clients renewing soon.'),
-      group('Recent changes', 'History', '#history', recent, 'No recent changes to tasks, clients or leads.')));
+      pageOn('history') && group('Recent changes', 'History', '#history', recent, 'No recent changes to tasks, clients or leads.'))].filter(Boolean));
 }
