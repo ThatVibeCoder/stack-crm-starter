@@ -38,9 +38,8 @@ body {
   --side: #1b2540; --side-ink: #d5dbea; --side-quiet: #a3aeca; --side-line: #36435f; --side-box: #26324f; --side-here: #34436b; --side-add: #4a6ed6;
   --side-width: 250px; padding-left: var(--side-width);
 }
-.folded { --side-width: 68px; }
 body:not(.ready) { padding-left: 0; }
-body:not(.ready) :is(#side, #top, #bar) { display: none; }
+body:not(.ready) :is(#side, #show-menu, #top, #bar) { display: none; }
 .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .names { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.3; }
 .names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,7 +47,7 @@ body:not(.ready) :is(#side, #top, #bar) { display: none; }
 .names > .copy { color: #f2c66d; }
 .letter { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; font-weight: 700; background: #fff; color: var(--side); }
 .not-real .letter { background: #f2c66d; }
-#side { position: fixed; inset: 0 auto 0 0; z-index: 8; width: var(--side-width); display: flex; flex-direction: column; padding: 14px 12px; overflow: hidden auto; background: var(--side); color: #fff; }
+#side { position: fixed; inset: 0 auto 0 0; z-index: 8; width: var(--side-width); display: flex; flex-direction: column; padding: 14px 12px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--side-line) transparent; background: var(--side); color: #fff; }
 #side :focus-visible { outline-color: #fff; outline-offset: -2px; }
 #side button { border-color: transparent; }
 .brand, .person { display: flex; align-items: center; gap: 10px; padding: 0 0 0 6px; }
@@ -65,7 +64,7 @@ kbd { font: 12px system-ui, sans-serif; padding: 0 6px; border: 1px solid var(--
 .choices button { display: block; width: 100%; text-align: left; }
 .choices button:hover { background: var(--page); }
 #side .choices :focus-visible { outline-color: var(--main); }
-nav { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .group { display: flex; flex-direction: column; gap: 2px; }
 .group-head { display: flex; gap: 2px; }
 .group-head a { flex: 1; min-width: 0; }
@@ -73,11 +72,11 @@ nav { display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .disclose { display: grid; place-items: center; background: none; color: var(--side-quiet); width: 34px; padding: 0; }
 .disclose::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
 .disclose[aria-expanded=true]::before { transform: translateY(-2px) rotate(45deg); }
-.disclose:hover:not(:disabled) { color: white; background: var(--side-box); }
+.disclose:hover { color: white; background: var(--side-box); }
 .group.last { margin-top: auto; padding-bottom: 10px; }
 nav a { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 8px; color: var(--side-ink); text-decoration: none; }
 nav a:hover { background: var(--side-box); color: #fff; }
-nav a[aria-current=page], .folded nav a[aria-current] { background: var(--side-here); color: #fff; font-weight: 600; }
+nav a[aria-current=page], .group:has(> .shortcuts[hidden]) a[aria-current] { background: var(--side-here); color: #fff; font-weight: 600; }
 nav a[aria-current=true] { color: #fff; font-weight: 600; }
 nav a.short { min-height: 32px; padding-left: 41px; font-size: 14px; }
 nav b { margin-left: auto; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--side-quiet); }
@@ -86,21 +85,12 @@ nav a[aria-current=page] b { color: #fff; }
 .you { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 5px 6px; margin-left: -6px; border-radius: 8px; color: inherit; text-decoration: none; }
 .you:hover { background: var(--side-box); } .you[aria-current=page] { background: var(--side-here); }
 .person .letter { border-radius: 50%; background: #46567f; color: #fff; font-size: 14px; }
-#top, #bar, .shade { display: none; }
-@media (min-width: 761px) {
-  .folded #side { align-items: stretch; }
-  .folded :is(.brand, .person, .quick) { flex-direction: column; padding-left: 0; padding-right: 0; }
-  .folded #side .find { flex: none; width: 100%; justify-content: center; }
-  .folded .add { width: 100%; }
-  .folded .you { flex: none; margin: 0; }
-  .folded :is(nav b, kbd, .names) { display: none; }
-  .folded .group-head { margin-inline: -10px; }
-  .folded .group-head a { flex-direction: column; padding: 4px 0; gap: 1px; }
-  .folded .group-head b:not(:empty) { display: block; margin: 0; font-size: 11px; line-height: 1.2; overflow-wrap: anywhere; }
-  .folded .disclose { width: 24px; }
-  .folded nav a { justify-content: center; }
-  /* Still read out loud by a screen reader. */
-  .folded :is(nav a, .find) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#top, #bar, .shade, #show-menu { display: none; }
+@media (width > 760px) {
+  .no-menu { --side-width: 36px; }
+  .no-menu #side { display: none; }
+  .no-menu #show-menu { display: grid; place-items: center; position: fixed; left: 14px; top: 26px; z-index: 7; width: 36px; min-height: 36px; padding: 0; color: var(--quiet); }
+  .no-menu #show-menu:hover { color: var(--ink); }
 }
 
 .find-box { width: min(560px, calc(100vw - 32px)); --gap: min(14vh, 120px); margin-top: var(--gap); max-height: calc(100dvh - var(--gap) - 20px); }
@@ -579,7 +569,7 @@ details.past summary { cursor: pointer; color: var(--quiet); }
 
 /* Settings uses its own menu. Keep the normal sidebar state for the trip back. */
 body:has(.settings-menu) { padding: 0; }
-body:has(.settings-menu) :is(#side, #top, #bar) { display: none; }
+body:has(.settings-menu) :is(#side, #show-menu, #top, #bar) { display: none; }
 main:has(.settings-menu) { padding: 0; }
 .screen.settings { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: none; }
 .settings-menu { background: var(--side); color: white; position: sticky; top: 0; height: 100dvh; overflow: auto; padding: 22px 16px; }

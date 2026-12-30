@@ -2,6 +2,13 @@
 Newest first. Your copy doesn't update itself. To bring a change over, give your Claude the newer
 folder and say: "Bring change 1 into my copy, keep anything we changed ourselves, then run the tests."
 
+## 15. A menu that closes (December 29, 2026)
+- The button at the top of the menu now closes it all the way, and the page fills the space. The button in the corner brings it back. So does the `[` key.
+- Every group opens and closes, including the one you're in. Until you choose, only the group you're in is open.
+- The menu is shorter, and its scrollbar matches its color.
+
+This replaces the menu that folded to icons. `public/sidebar.js`, `public/index.html` and `public/styles.css` changed. The database didn't.
+
 ## 14. Plans (December 29, 2026)
 A plan line with a number but no name used to be left out without a word. Now it asks you to type the kind of work or remove the line. If you made a plan before this, open **This month**, then **Plans**, and check that nothing is missing. Only `public/plans.js` changed in the app. The database didn't.
 

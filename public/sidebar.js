@@ -1,4 +1,4 @@
-// The menu down the side. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
+// The menu down the side. It closes all the way, and each group of links opens and closes. On a phone it slides in from the menu button, and the places used most are in a bar at the bottom.
 import { el } from './ui.js';
 import { get, getFresh } from './server.js';
 import { icon } from './icons.js';
@@ -37,7 +37,6 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   const digest = await crypto.subtle?.digest('SHA-256', new TextEncoder().encode(me.email));
   const person = digest && btoa(String.fromCharCode(...new Uint8Array(digest)));
   const key = (part) => person && `menu:${person}:${part}`;
-  const folded = () => !phone.matches && document.body.classList.contains('folded');
   const copy = COPIES[me.copy];
   const letter = (name) => [...name.trim()][0]?.toUpperCase() ?? '';
   const link = (name, view, label) => el('a', {
@@ -56,27 +55,19 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
     if (!VIEWS[name]) return el('div', { class: 'group' }, place);
     const shortcuts = el('div', { id: `views-${name}`, class: 'shortcuts' },
       Object.entries(VIEWS[name]).map(([view, item]) => link(name, view, item.label)));
-    let closed = remembered(key(name)) === 'closed';
-    const arrow = el('button', { type: 'button', class: 'disclose', 'aria-label': label + ' views',
-      'aria-controls': shortcuts.id, onclick: () => {
-        if (folded()) {
-          // Reveal the links in the full menu, including the current group's links.
-          chooseWidth(false);
-          if (arrow.disabled) {
-            shortcuts.querySelector('a').focus();
-            return;
-          }
-          closed = false;
-        } else closed = !closed;
-        remember(key(name), closed ? 'closed' : 'open');
-        update();
-      } });
+    // Until they choose, only the group they're in is open.
+    let choice = remembered(key(name));
+    const isOpen = () => (choice ? choice === 'open' : place.hasAttribute('aria-current'));
+    const arrow = el('button', { type: 'button', class: 'disclose', 'aria-label': label + ' views', 'aria-controls': shortcuts.id, onclick: () => {
+      choice = isOpen() ? 'closed' : 'open';
+      remember(key(name), choice);
+      update();
+    } });
     function update() {
-      const active = place.hasAttribute('aria-current');
-      shortcuts.hidden = folded() || (!active && closed);
-      arrow.disabled = active && !folded();
-      arrow.title = arrow.disabled ? 'Current views stay open' : (shortcuts.hidden ? 'Show ' : 'Hide ') + label + ' views';
-      arrow.setAttribute('aria-expanded', String(!shortcuts.hidden));
+      const open = isOpen();
+      shortcuts.hidden = !open;
+      arrow.title = (open ? 'Hide ' : 'Show ') + label + ' views';
+      arrow.setAttribute('aria-expanded', String(open));
     }
     groups.push(update);
     return el('div', { class: 'group' }, el('div', { class: 'group-head' }, place, arrow), shortcuts);
@@ -94,23 +85,15 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   };
   choices.addEventListener('toggle', (event) => { if (event.newState === 'open') place(); });
 
-  const fold = el('button', { type: 'button', class: 'fold', onclick: () => {
-    if (phone.matches) { closeMenu(); return; }
-    chooseWidth(!folded());
-  } }, icon('fold'));
-  function chooseWidth(value) {
-    setFolded(value);
-    remember(key('width'), value ? 'folded' : 'open');
-  }
-  function setFolded(value) {
-    document.body.classList.toggle('folded', value);
-    updateMenu();
-  }
-  function updateMenu() {
-    groups.forEach((update) => update());
-    const label = phone.matches ? 'Close the menu' : document.body.classList.contains('folded') ? 'Open the menu' : 'Fold the menu';
-    fold.setAttribute('aria-label', label);
-    fold.title = label;
+  const fold = el('button', { type: 'button', class: 'fold', 'aria-label': 'Close the menu', title: 'Close the menu  [', onclick: () => (phone.matches ? closeMenu() : showMenu(false)) }, icon('fold'));
+  const unfold = document.getElementById('show-menu');
+  unfold.replaceChildren(icon('fold'));
+  unfold.onclick = () => showMenu(true);
+  function showMenu(open) {
+    if (!open && choices.matches(':popover-open')) choices.hidePopover();
+    document.body.classList.toggle('no-menu', !open);
+    remember(key('width'), open ? 'open' : 'folded');
+    (open ? fold : unfold).focus({ preventScroll: true });
   }
 
   side.replaceChildren(
@@ -136,12 +119,19 @@ export async function buildSidebar(me, screens, { onFind, onAdd, onSame }) {
   showBusiness(me);
   bar.replaceChildren(quick('leads'), quick('clients'), quick('month'), el('button', { type: 'button', onclick: onFind }, icon('find'), el('span', {}, 'Find')));
 
-  // A narrow window starts folded, so the board gets the room. After that it is their choice.
-  setFolded((remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
+  // A narrow window starts with the menu closed, so the board gets the room. After that it is their choice.
+  document.body.classList.toggle('no-menu', (remembered(key('width')) ?? remembered('menu') ?? (innerWidth < 1100 ? 'folded' : 'open')) === 'folded');
+  groups.forEach((update) => update());
   document.getElementById('shade').onclick = () => closeMenu();
-  phone.addEventListener('change', () => { closeMenu(null); updateMenu(); });
+  phone.addEventListener('change', () => { closeMenu(null); });
   side.addEventListener('scroll', () => { if (choices.matches(':popover-open')) place(); });
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('menu-open') && !choices.matches(':popover-open')) closeMenu(); });
+  addEventListener('keydown', (event) => {
+    if (event.key !== '[' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || phone.matches || document.body.classList.contains('dragging')) return;
+    if (document.querySelector('dialog[open], .settings-menu') || event.target.closest?.('input, textarea, select')) return;
+    event.preventDefault();
+    showMenu(document.body.classList.contains('no-menu'));
+  });
   addEventListener('saved', refreshCounts);
   document.body.classList.add('ready');
 }
@@ -165,7 +155,7 @@ export function markPlace(name, view, parent = name) {
   const here = address(name, view);
   for (const link of [...side.querySelectorAll('nav a, .you'), ...bar.querySelectorAll('a')]) {
     const href = link.getAttribute('href');
-    // Inside a shortcut, its parent is marked too. When the menu is folded, that is the only one showing.
+    // Inside a shortcut, its parent is marked too. When its group is closed, that is the only one showing.
     if (href === here) link.setAttribute('aria-current', 'page');
     else if (href === `#${parent}`) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');

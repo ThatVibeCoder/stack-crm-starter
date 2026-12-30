@@ -129,7 +129,7 @@ test('import shows a preview, then adds, and the full copy downloads', { skip },
     await page.getByRole('button', { name: 'Import' }).click();
     await page.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: csv });
     await page.getByText(expected).waitFor();
-    if (expected === '2 to add') { await page.getByRole('button', { name: 'Add 2 clients' }).click(); await page.getByText('Added 2 clients.').waitFor(); } else await page.getByRole('button', { name: 'Close' }).click();
+    if (expected === '2 to add') { await page.getByRole('button', { name: 'Add 2 clients' }).click(); await page.getByText('Added 2 clients.').waitFor(); } else await page.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await page.getByRole('button', { name: 'Export' }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Full copy' }).click()]);

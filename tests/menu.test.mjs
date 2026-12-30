@@ -106,16 +106,43 @@ test('add from the menu on any screen, and the count goes up', { skip }, async (
   await count(page, 'clients', now + 1);
 });
 
-test('the menu folds, stays folded after a refresh, and every link still has a name', { skip }, async () => {
+test('the menu closes all the way, stays closed after a refresh, and opens again', { skip }, async () => {
   const page = await open('owner');
-  await page.getByRole('button', { name: 'Fold the menu' }).click();
+  const side = page.locator('#side');
+  const close = page.getByRole('button', { name: 'Close the menu' });
+  const show = page.getByRole('button', { name: 'Open the menu' });
+  await close.click();
+  assert.equal(await side.isVisible(), false);
+  assert.equal(await focused(page), 'show-menu');
   await page.reload();
-  await page.getByRole('button', { name: 'Open the menu' }).waitFor();
-  assert.equal((await page.locator('#side').boundingBox()).width, 68);
-  await page.getByRole('link', { name: 'Clients' }).click();
-  await page.getByRole('heading', { name: 'Clients' }).waitFor();
-  await page.getByRole('button', { name: 'Open the menu' }).click();
-  assert.equal((await page.locator('#side').boundingBox()).width, 250);
+  await show.waitFor();
+  assert.equal(await side.isVisible(), false);
+  for (const screen of ['dashboard', 'leads', 'clients', 'month', 'todo', 'meetings', 'agents', 'history', 'team', 'trash']) {
+    await page.goto(`${base}/#${screen}`);
+    await page.locator(`.screen.${screen} h1`).waitFor();
+    const [button, title] = [await show.boundingBox(), await page.locator('h1').boundingBox()];
+    assert.ok(button.x + button.width <= title.x, `${screen}: the button covers the title`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} is too wide`);
+  }
+  await page.goto(`${base}/#settings`);
+  await page.locator('.settings-menu').waitFor();
+  assert.equal(await show.isVisible(), false, 'Settings has its own menu');
+  await page.goto(`${base}/#clients`);
+  await show.click();
+  assert.equal((await side.boundingBox()).width, 250);
+  assert.equal(await focused(page), 'fold');
+  await page.keyboard.press('[');
+  await side.waitFor({ state: 'hidden' });
+  await page.keyboard.press('[');
+  await side.waitFor();
+  await page.getByRole('button', { name: 'Add someone' }).click();
+  await page.keyboard.press('[');
+  await side.waitFor({ state: 'hidden' });
+  await show.click();
+  assert.equal(await page.locator('#add-menu').isVisible(), false, 'an open list closes with the menu');
+  await page.getByLabel('Search clients').press('[');
+  assert.equal(await side.isVisible(), true, 'a bracket while typing is only a bracket');
+  assert.deepEqual(page.errors, []);
 });
 
 test('on a phone: the menu slides in, closes three ways, and every screen fits', { skip }, async () => {
@@ -133,6 +160,7 @@ test('on a phone: the menu slides in, closes three ways, and every screen fits',
   await page.touchscreen.tap(370, 400);
   await side.waitFor({ state: 'hidden' });
   await opener.click();
+  await page.getByRole('button', { name: 'Clients views' }).click();
   await page.getByRole('link', { name: /^Paused/ }).click();
   await page.getByRole('heading', { name: 'Paused clients' }).waitFor();
   await side.waitFor({ state: 'hidden' });
@@ -204,9 +232,12 @@ test('letting go of a card over the menu puts it back', { skip }, async () => {
   assert.equal(new URL(page.url()).hash, '#leads');
 });
 
-test('folded, inside a shortcut, the menu still shows where you are', { skip }, async () => {
+test('with its group closed, the menu still shows where you are', { skip }, async () => {
   const page = await open('owner', 'leads/due');
-  await page.getByRole('button', { name: 'Fold the menu' }).click();
+  const toggle = page.getByRole('button', { name: 'Leads views' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'the group you are in starts open');
+  await toggle.click();
+  assert.equal(await page.locator('#views-leads').isVisible(), false);
   const color = (name) => page.locator(`nav a.place[href="#${name}"]`).evaluate((a) => [a.getAttribute('aria-current'), getComputedStyle(a).backgroundColor]);
   const [here, other] = [await color('leads'), await color('clients')];
   assert.equal(here[0], 'true');
@@ -225,7 +256,7 @@ test('on a phone, picking a screen shows it from the top', { skip }, async () =>
     return [document.activeElement.id, jumped];
   }), ['main', 0]);
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
-  for (const [link, title] of [[/^Clients/, 'Clients'], [/^Due soon/, 'Due soon'], [/^Active/, 'Active clients'], ['History', 'History']]) {
+  for (const [link, title] of [[/^Clients/, 'Clients'], [/^Active/, 'Active clients'], [/^Leads/, 'Leads'], [/^Due soon/, 'Due soon'], ['History', 'History']]) {
     await page.getByRole('button', { name: 'Open the menu' }).click();
     await page.locator('#side').getByRole('link', { name: link }).click();
     await page.getByRole('heading', { name: title, exact: true }).waitFor();
@@ -242,48 +273,41 @@ test('someone who asked for less motion gets no sliding', { skip }, async () => 
   assert.deepEqual(await page.locator('#side').evaluate((side) => [getComputedStyle(side).transitionDuration, side.getBoundingClientRect().left]), ['0s', 0]);
 });
 
-test('view arrows keep counts, follow the current page and remember each person separately', { skip }, async () => {
+test('groups open and close anywhere, keep their counts and remember each person separately', { skip }, async () => {
   const page = await open('owner', 'dashboard');
   const toggle = page.getByRole('button', { name: 'Clients views' });
   const views = page.locator('#views-clients');
   const clients = page.locator('nav a[href="#clients"]');
+  const expanded = () => toggle.getAttribute('aria-expanded');
   assert.equal(await toggle.getAttribute('aria-controls'), 'views-clients');
+  assert.equal(await expanded(), 'false');
+  await clients.press('Enter');
+  await views.waitFor(); // going there opens it
   const before = await clients.locator('b').innerText();
   await toggle.press('Space');
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await expanded(), 'false', 'the group you are in closes too');
   assert.equal(await views.isVisible(), false);
   assert.equal(await clients.locator('b').innerText(), before);
   assert.equal(await clients.locator('b').isVisible(), true);
-  assert.equal(new URL(page.url()).hash, '#dashboard');
   await page.reload();
-  await page.locator('.dashboard h1').waitFor();
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-  await clients.press('Enter');
-  await views.waitFor();
-  assert.equal(await toggle.isDisabled(), true);
-  await page.locator('.clients .row').first().click();
-  await page.locator('.client h1').waitFor();
-  assert.equal(await toggle.isDisabled(), true);
+  await page.locator('.clients h1').waitFor();
+  assert.equal(await expanded(), 'false');
+  await toggle.click();
   await page.locator('nav a[href="#history"]').click();
-  await views.waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'History' }).waitFor();
+  assert.equal(await expanded(), 'true', 'opened by hand, it stays open');
   await page.goto(base + '/made-up-login?as=staff');
-  await views.waitFor();
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await page.locator('nav').waitFor();
+  assert.equal(await expanded(), 'false', 'another person has their own');
   await page.context().close();
 });
 
-test('view arrows work from the folded menu and inside the phone drawer', { skip }, async () => {
-  const page = await open('staff', 'history');
-  await page.getByRole('button', { name: 'Fold the menu' }).click();
-  const toggle = page.getByRole('button', { name: 'Leads views' });
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-  await toggle.press('Enter');
-  await page.locator('#views-leads').waitFor();
-  await page.keyboard.press('Tab');
-  assert.equal(await page.locator(':focus').getAttribute('href'), '#leads/due');
-  await page.setViewportSize(PHONE.viewport);
+test('groups open and close inside the phone drawer', { skip }, async () => {
+  const page = await open('staff', 'history', PHONE);
   await page.locator('#open-menu').click();
   const tasks = page.getByRole('button', { name: 'Task list views' });
+  await tasks.click();
+  assert.equal(await tasks.getAttribute('aria-expanded'), 'true');
   await tasks.click();
   assert.equal(await tasks.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('#main').evaluate((main) => main.inert), true);
@@ -322,17 +346,4 @@ test('the ten CRM screens fit phones and use the space next to the menu on wide 
   }
   assert.deepEqual(page.errors, []);
   await page.context().close();
-});
-
-test('opening Clients views with the keyboard keeps the full menu after reload', { skip }, async () => {
-  const page = await open('staff', 'dashboard', { viewport: { width: 1440, height: 900 } });
-  await page.getByRole('button', { name: 'Fold the menu' }).press('Enter');
-  const arrow = page.getByRole('button', { name: 'Clients views' });
-  await arrow.press('Enter');
-  await page.locator('#views-clients').waitFor();
-  await page.reload();
-  await page.locator('.dashboard h1').waitFor();
-  assert.equal(await arrow.getAttribute('aria-expanded'), 'true');
-  assert.equal(await page.getByRole('button', { name: 'Fold the menu' }).isVisible(), true);
-  assert.deepEqual(page.errors, []);
 });
